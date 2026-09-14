@@ -3857,23 +3857,18 @@ export function decryptPushPayload(body: Buffer, uaPrivate: Buffer, authSecret: 
   const asPublic = body.subarray(21, 21 + keyLength);
   const ciphertext = body.subarray(21 + keyLength);
 
-  const uaPublicKey = crypto.createPublicKey({
-    key: { kty: 'EC', crv: 'P-256', x: '', y: '' },
-    format: 'jwk',
-  });
-  void uaPublicKey;
-
-  // The receiver's own public point is recovered from its private scalar so
-  // the key_info binding can be rebuilt exactly as the sender computed it.
-  const uaKey = crypto.createPrivateKey({
-    key: { kty: 'EC', crv: 'P-256', d: uaPrivate.toString('base64url'), x: '', y: '' },
-    format: 'jwk',
-  });
-  void uaKey;
-
+  // The receiver's own public point is recovered from its private scalar,
+  // because `key_info` binds the derivation to both public keys and the
+  // sender used this one.
   const uaPublic = publicPointFromScalar(uaPrivate);
   const shared = sharedSecretFrom(
-    { kty: 'EC', crv: 'P-256', d: uaPrivate.toString('base64url'), x: uaPublic.subarray(1, 33).toString('base64url'), y: uaPublic.subarray(33, 65).toString('base64url') },
+    {
+      kty: 'EC',
+      crv: 'P-256',
+      d: uaPrivate.toString('base64url'),
+      x: uaPublic.subarray(1, 33).toString('base64url'),
+      y: uaPublic.subarray(33, 65).toString('base64url'),
+    },
     asPublic,
   );
   const { cek, nonce } = deriveKeyAndNonce(shared, authSecret, uaPublic, asPublic, salt);
@@ -3885,7 +3880,7 @@ export function decryptPushPayload(body: Buffer, uaPrivate: Buffer, authSecret: 
     decipher.update(ciphertext.subarray(0, ciphertext.length - 16)),
     decipher.final(),
   ]);
-  // Strip the padding delimiter and any padding after it.
+  // Drop the trailing zero padding and the delimiter byte that precedes it.
   let end = record.length - 1;
   while (end >= 0 && record[end] === 0x00) end--;
   return record.subarray(0, end);
@@ -3898,8 +3893,6 @@ function publicPointFromScalar(scalar: Buffer): Buffer {
   return ecdh.getPublicKey();
 }
 ```
-
-Remove the two `void` placeholders shown above before committing: they are there to name the two wrong ways of recovering the receiver's public point (a JWK needs `x` and `y`, which is exactly what is being recovered), and `publicPointFromScalar` is the one that works. The committed file contains only the `publicPointFromScalar` path.
 
 - [ ] **Step 8: Run the encryption test to verify it passes**
 

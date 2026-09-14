@@ -259,10 +259,10 @@ Users and passwords are fixed so flows can log in without parsing output; the se
 
 | Username | Password | Role |
 |---|---|---|
-| `seed_admin` | `seed_admin-pass-2026` | instance admin, owner of both spaces |
-| `seed_alice` | `seed_alice-pass-2026` | member of both spaces, friend of bob |
-| `seed_bob` | `seed_bob-pass-2026` | member of space one, friend of alice, pending request to carol |
-| `seed_carol` | `seed_carol-pass-2026` | member of space two only |
+| `seed_admin` | `seed-admin-pass-2026` | instance admin, owner of both spaces |
+| `seed_alice` | `seed-alice-pass-2026` | member of both spaces, friend of bob |
+| `seed_bob` | `seed-bob-pass-2026` | member of space one, friend of alice, pending request to carol |
+| `seed_carol` | `seed-carol-pass-2026` | member of space two only |
 
 Role semantics for the seed: `Crew` may view and send everywhere; `Guest` may view everywhere and send nowhere, and a channel override on `#build-log` denies `Guest` view, so the channel is hidden from Guests. The seed task maps these to the bit names in `packages/shared/src/permissions.ts`.
 
