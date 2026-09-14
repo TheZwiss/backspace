@@ -594,11 +594,14 @@ and the run continues around it.
    independently; the median must reach the thresholds. Judges see the PNGs,
    not the code.
 4. **Merge gate.** A merge agent, serialised by a lock on the integration
-   worktree, rebases the task branch on the integration branch, runs `pnpm
-   typecheck`, `pnpm -r test`, Playwright, and the `pnpm dev` smoke script
-   (server and web start, `/api/health` answers, the Vite dev server serves
-   `index.html`, both exit clean), then squashes the task into one commit. A
-   conflict goes to a fix-up agent with both diffs.
+   worktree (pid and age, reclaimed when dead or stale), rebases the task
+   branch on the integration branch, runs `pnpm typecheck`, the touched
+   packages' tests, and the `pnpm dev` smoke script (server and web start,
+   `/api/health` answers, the Vite dev server serves `index.html`, both exit
+   clean), then squashes the task into one commit. A conflict goes to a
+   fix-up agent with both diffs, once; a second conflict parks the task.
+   After every dependency level and at phase end a level gate runs the full
+   monorepo suite, the web build and Playwright on both projects.
 
 A completeness critic runs at the end of every phase with the phase's results
 and the track contracts, and answers one question: what is missing or
@@ -615,17 +618,21 @@ actually happened.
 | Phase | Content | Concurrency |
 |---|---|---|
 | P0 | T0 tooling, sequential where installs conflict, the smoke flow at the end | 3 |
-| P1 | T1a to T1d and the first T2 tasks: module skeleton and router, rubric, service worker conversion, tab bar and Spaces screen, chat screen, Messages and Friends screens, You screen with push opt-in | 5 |
-| P2 | T3 in full, the remaining T2 tasks (voice screens, settings drill-down, admin panel, sheets, deletion of the old layout), completeness critic for T1 and T2 | 5 |
-| P3 | T4 and T5, T2 rework from P2 judges | 5 |
-| P4 | T6, T7, final completeness pass, `RUN.md` summary | 5 |
+| P1 | T1a to T1d and the first T2 tasks: module skeleton and router, rubric, service worker conversion, tab bar and Spaces screen, chat screen, Messages and Friends screens, You screen with push opt-in | 3 |
+| P2 | T3 in full, the remaining T2 tasks (voice screens, settings drill-down, admin panel, sheets, deletion of the old layout), completeness critic for T1 and T2 | 3 |
+| P3 | T4 and T5, T2 rework from P2 judges | 3 |
+| P4 | T6, T7, final completeness pass, `RUN.md` summary | 3 |
 
-Concurrency is a machine limit: ten cores, 32 GB, one Android emulator and
-one iOS simulator at two to four gigabytes each, and the federation harness
-spawning several server processes per suite. Five task agents at a time,
-vitest at two workers per task, and exactly one device-gated task at a time
-through the device lock; the phase script schedules device-gated tasks last
-in each pipeline so the other slots stay busy.
+Concurrency counts task pipelines, each of which fans out to three
+reviewers and, for screens, three judges. The Workflow runtime caps all
+concurrent agents at eight on this machine (ten cores, 32 GB, one Android
+emulator and one iOS simulator at two to four gigabytes each, the federation
+harness spawning several server processes per suite), so three task
+pipelines keep the machine busy without starving the panels. Vitest runs at
+two workers per task, and exactly one device-gated task runs at a time
+through the device lock; device-gated tasks are placed last in their level.
+Tasks are grouped into dependency levels; every task of a level is merged
+before the next level starts (master plan, phase map).
 
 ### 6.2 Agents
 
