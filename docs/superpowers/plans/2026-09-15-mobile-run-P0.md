@@ -27,6 +27,36 @@
 - Task worktrees run `pnpm install --offline`, retry online once, never a symlinked `node_modules`.
 - Installs in this phase are user level. No `sudo`, no Docker, no change to the Java 25 already on `PATH`.
 
+## Levels and gating
+
+The master plan's dependency rule is now levels rather than per-task "after"
+lists. Every task in a level merges before the next level starts.
+
+| Level | Tasks | Why |
+|---|---|---|
+| L0 | Task 1 (P0.1), Task 2 (P0.2), Task 3 (P0.3), Task 5 (P0.5) | No task here needs another's output. Task 5 sources `env.sh`, which is written in task 1 but not consumed until the script is run, so the two can be implemented in parallel and are only ordered at the level gate. |
+| L1 | Task 4 (P0.4), Task 6 (P0.6), Task 7 (P0.7) | Task 4 needs the seed from task 3, task 6 needs the LiveKit install from task 1, and task 7 needs the boot scripts from task 1 and the lock from task 2. |
+
+The per-task "after" lines in the task headers stay: they say what a task reads,
+which an implementer needs even when the schedule is level based.
+
+**Per-task merge stage.** The merge agent runs, in the integration worktree,
+only: `pnpm typecheck`, the vitest suites of the packages the task touched with
+`--maxWorkers=2`, and `scripts/mobile/dev-smoke.sh` once that script exists
+(from task 5 on). It then squashes the task branch into one commit with the
+task's subject.
+
+**Level gate.** After every level, and again at the end of the phase, the phase
+process runs `pnpm -r test`, `pnpm --filter @backspace/web build`, and, once
+task 4 has merged, `pnpm --filter @backspace/web e2e`. The full block in
+"Verification of P0 as a whole" is the phase-end form of this gate.
+
+**Merge lock.** Merges are serialised by `/tmp/backspace-merge.lock/`, a
+directory holding `pid` and `started`, released by a shell trap, and reclaimed
+by the next waiter when the owning pid is dead or the lock is older than twenty
+minutes. This is the same shape as the device lock in task 2, for the same
+reason.
+
 ## Corrections to the master plan, decided here
 
 These four points in the master plan do not match the repository. Each is resolved as stated and is repeated in the phase report so the master plan can be fixed.
@@ -70,7 +100,7 @@ packages/web/
   playwright.config.ts    projects mobile-android (Pixel 7, Chromium) and mobile-ios (iPhone 15, WebKit)
   tsconfig.e2e.json       typechecks e2e/ with node types, which the src-only tsconfig.json cannot
   e2e/fixtures/instance.ts  boots one seeded server on an ephemeral port serving the built bundle
-  e2e/smoke.spec.ts       logs in as seed-alice on both projects
+  e2e/smoke.spec.ts       logs in as seed_alice on both projects
 ```
 
 ---
@@ -84,7 +114,6 @@ packages/web/
 - Create: `scripts/mobile/boot-ios.sh`
 - Create: `scripts/mobile/livekit-dev.sh`
 - Create: `scripts/mobile/env.test.sh`
-- Commit as-is: `scripts/mobile/run-phase.sh` (already on disk, untracked)
 - Verify present, create only if missing: `RUN.md`, `HANDOFF.md`, `reports/.gitkeep`
 
 **Interfaces:**
@@ -613,7 +642,7 @@ printf '%s P0.1 toolchain installed: temurin 21, android sdk 36, avd backspace-p
 ```bash
 git add scripts/mobile/env.sh scripts/mobile/env.test.sh scripts/mobile/devices.env \
         scripts/mobile/boot-android.sh scripts/mobile/boot-ios.sh \
-        scripts/mobile/livekit-dev.sh scripts/mobile/run-phase.sh
+        scripts/mobile/livekit-dev.sh
 git -c user.name="Jannis Braun" -c user.email="151788261+TheZwiss@users.noreply.github.com" \
   commit -m "chore(mobile): add the device environment and boot scripts" -m \
 "env.sh is the one place the mobile run learns where Java 21, the Android SDK,
@@ -895,7 +924,7 @@ test covers serialisation, reclaim, the busy exit and status pass-through."
 ```ts
 // packages/server/scripts/seed-dev.ts
 export interface SeedAccount { username: string; password: string; displayName: string }
-export const SEED_ACCOUNTS: readonly SeedAccount[]   // seed-admin, seed-alice, seed-bob, seed-carol
+export const SEED_ACCOUNTS: readonly SeedAccount[]   // seed_admin, seed_alice, seed_bob, seed_carol
 export interface SeedCounts {
   users: number; spaces: number; categories: number; channels: number; roles: number;
   messages: number; reactions: number; attachments: number; thumbnails: number; embeds: number;
@@ -1033,7 +1062,7 @@ describe('seedDatabase', () => {
         expect(await bcrypt.compare(account.password, row!.hash)).toBe(true);
       }
       const admin = db.prepare('SELECT is_admin AS isAdmin FROM users WHERE username = ?')
-        .get('seed-admin') as { isAdmin: number };
+        .get('seed_admin') as { isAdmin: number };
       expect(admin.isAdmin).toBe(1);
     } finally {
       db.close();
@@ -1279,10 +1308,10 @@ export interface SeedAccount {
 
 /** Fixed so flows can log in without parsing output. Master plan I7. */
 export const SEED_ACCOUNTS: readonly SeedAccount[] = [
-  { username: 'seed-admin', password: 'seed-admin-pass-2026', displayName: 'Seed Admin', avatarColor: 'mint', bio: 'Keeps the lights on.' },
-  { username: 'seed-alice', password: 'seed-alice-pass-2026', displayName: 'Alice', avatarColor: 'lavender', bio: 'Builds things and writes them down.' },
-  { username: 'seed-bob', password: 'seed-bob-pass-2026', displayName: 'Bob', avatarColor: 'sky', bio: 'Here for the voice channels.' },
-  { username: 'seed-carol', password: 'seed-carol-pass-2026', displayName: 'Carol', avatarColor: 'amber', bio: 'Runs the guild.' },
+  { username: 'seed_admin', password: 'seed-admin-pass-2026', displayName: 'Seed Admin', avatarColor: 'mint', bio: 'Keeps the lights on.' },
+  { username: 'seed_alice', password: 'seed-alice-pass-2026', displayName: 'Alice', avatarColor: 'lavender', bio: 'Builds things and writes them down.' },
+  { username: 'seed_bob', password: 'seed-bob-pass-2026', displayName: 'Bob', avatarColor: 'sky', bio: 'Here for the voice channels.' },
+  { username: 'seed_carol', password: 'seed-carol-pass-2026', displayName: 'Carol', avatarColor: 'amber', bio: 'Runs the guild.' },
 ] as const;
 
 export interface SeedCounts {
@@ -1409,7 +1438,7 @@ const SPACE_PLANS: readonly SpacePlan[] = [
     description: 'The main crew space. Builds, voice and everything in between.',
     visibility: 'public',
     inviteCode: 'orbitstn',
-    members: ['seed-admin', 'seed-alice', 'seed-bob'],
+    members: ['seed_admin', 'seed_alice', 'seed_bob'],
     categories: [
       { key: 'general', name: 'general' },
       { key: 'projects', name: 'projects' },
@@ -1430,7 +1459,7 @@ const SPACE_PLANS: readonly SpacePlan[] = [
     description: 'Small guild space. Quests on Fridays.',
     visibility: 'request',
     inviteCode: 'koboldgd',
-    members: ['seed-admin', 'seed-alice', 'seed-carol'],
+    members: ['seed_admin', 'seed_alice', 'seed_carol'],
     categories: [{ key: 'guild', name: 'guild' }],
     channels: [
       { key: 'tavern', name: 'tavern', type: 'text', category: 'guild', topic: 'The common room', messages: 18 },
@@ -1578,7 +1607,7 @@ export async function seedDatabase(options: { dbPath: string; uploadDir: string 
           avatarColor: account.avatarColor,
           bio: account.bio,
           status: 'offline',
-          isAdmin: account.username === 'seed-admin' ? 1 : 0,
+          isAdmin: account.username === 'seed_admin' ? 1 : 0,
           discoverable: 1,
           createdAt: userCreatedAt + index * 60_000,
         }).run();
@@ -1602,7 +1631,7 @@ export async function seedDatabase(options: { dbPath: string; uploadDir: string 
         tx.insert(schema.spaces).values({
           id: spaceId,
           name: plan.name,
-          ownerId: users.get('seed-admin')!.id,
+          ownerId: users.get('seed_admin')!.id,
           inviteCode: plan.inviteCode,
           visibility: plan.visibility,
           description: plan.description,
@@ -1698,7 +1727,7 @@ export async function seedDatabase(options: { dbPath: string; uploadDir: string 
       roleIds.set('guest', guestId);
       counts.roles += 1;
 
-      for (const username of ['seed-alice', 'seed-bob']) {
+      for (const username of ['seed_alice', 'seed_bob']) {
         tx.insert(schema.memberRoles).values({
           spaceId: orbitId,
           userId: users.get(username)!.id,
@@ -1807,10 +1836,10 @@ export async function seedDatabase(options: { dbPath: string; uploadDir: string 
       // reactors and a flaky fixture is worse than an explicit one.
       const tavernFirst = placed.find(m => m.channelKey === 'tavern');
       if (!tavernFirst) throw new Error('no message was placed in #tavern');
-      for (const username of ['seed-admin', 'seed-alice', 'seed-bob', 'seed-carol']) {
+      for (const username of ['seed_admin', 'seed_alice', 'seed_bob', 'seed_carol']) {
         const user = users.get(username)!;
         // Carol is not in Orbit Station, so hers has to land in #tavern.
-        const target = username === 'seed-carol'
+        const target = username === 'seed_carol'
           ? tavernFirst
           : placed.find(m => m.channelKey === 'general' && m.authorId !== user.id)!;
         tx.insert(schema.reactions).values({
@@ -1892,10 +1921,10 @@ export async function seedDatabase(options: { dbPath: string; uploadDir: string 
     }
 
     // ── DMs, friendship and read states ──────────────────────────────────
-    const alice = users.get('seed-alice')!;
-    const bob = users.get('seed-bob')!;
-    const admin = users.get('seed-admin')!;
-    const carol = users.get('seed-carol')!;
+    const alice = users.get('seed_alice')!;
+    const bob = users.get('seed_bob')!;
+    const admin = users.get('seed_admin')!;
+    const carol = users.get('seed_carol')!;
 
     const DM_PLANS: { name: string | null; owner: UserRow | null; members: UserRow[]; messages: number }[] = [
       { name: null, owner: null, members: [alice, bob], messages: 14 },
@@ -2093,8 +2122,8 @@ Append a section after the table inventory:
 
 `packages/server/scripts/seed-dev.ts`, run as `pnpm --filter @backspace/server seed`
 with `DB_PATH` and `UPLOAD_DIR` pointing at the target instance, fills an empty
-database with a fixed fixture: four accounts (`seed-admin`, `seed-alice`,
-`seed-bob`, `seed-carol`), two spaces with categories, text and voice channels,
+database with a fixed fixture: four accounts (`seed_admin`, `seed_alice`,
+`seed_bob`, `seed_carol`), two spaces with categories, text and voice channels,
 three roles plus `@everyone` and one channel override, 204 messages with replies
 and reactions, four image attachments with generated thumbnails, three link
 embeds written as rows rather than scraped, two one-on-one DMs, one group DM and
@@ -2214,7 +2243,7 @@ test('the seed is present and the instance reports itself', async ({ request, in
   expect((await info.json()).name).toBe('Backspace Seed');
 });
 
-test('seed-alice can log in and reach the app', async ({ page, instance }) => {
+test('seed_alice can log in and reach the app', async ({ page, instance }) => {
   await page.goto(`${instance.origin}/login`);
 
   // The login inputs carry no id, name or associated label, so autocomplete is
@@ -2224,7 +2253,7 @@ test('seed-alice can log in and reach the app', async ({ page, instance }) => {
   const password = page.locator('input[autocomplete="current-password"]');
   await expect(username).toBeVisible();
 
-  await username.fill('seed-alice');
+  await username.fill('seed_alice');
   await password.fill('seed-alice-pass-2026');
   await page.locator('button[type="submit"]').click();
 
@@ -3484,15 +3513,15 @@ scripts/mobile/livekit-dev.sh stop
 
 **Spec section 9 fallbacks.** The emulator boot fallback to an API 35 `google_apis` image appears in task 1, step 2 and again in task 7, step 6. The Maestro selection fallback appears in task 7, steps 6 and 7. The "Capacitor wants a newer JDK or SDK component than T0 installed" risk is answered by reading the template in task 1, step 2. The dead-lock-holder fallback is the reclaim in task 2.
 
-**Master plan I7.** Usernames, passwords and roles match the table exactly. Spaces, categories, channels, roles, the `#build-log` override, the message volume, the four attachments, the three embed rows, the two DMs, the group DM `Weekend Plans` and the pending `seed-bob` to `seed-carol` request all appear in `SPACE_PLANS`, `ATTACHMENT_PLANS`, `EMBED_PLANS` and `DM_PLANS`. The command is `pnpm --filter @backspace/server seed` with `DB_PATH`, and the refusal on a populated database is `DatabaseNotEmptyError`. Two additions beyond I7, both deliberate and both documented in `database.md`: read states for `seed-alice` so the unread affordances the rubric scores are visible on a fresh login, and an accepted `friend_requests` row alongside the friendship, because that is what the accept path leaves behind.
+**Master plan I7.** Usernames, passwords and roles match the table exactly. Spaces, categories, channels, roles, the `#build-log` override, the message volume, the four attachments, the three embed rows, the two DMs, the group DM `Weekend Plans` and the pending `seed_bob` to `seed_carol` request all appear in `SPACE_PLANS`, `ATTACHMENT_PLANS`, `EMBED_PLANS` and `DM_PLANS`. The command is `pnpm --filter @backspace/server seed` with `DB_PATH`, and the refusal on a populated database is `DatabaseNotEmptyError`. Two additions beyond I7, both deliberate and both documented in `database.md`: read states for `seed_alice` so the unread affordances the rubric scores are visible on a fresh login, and an accepted `friend_requests` row alongside the friendship, because that is what the accept path leaves behind.
 
 **Master plan I8.** Every file name, the lock directory layout, the twenty-minute staleness, the thirty-minute wait and exit 75 are implemented verbatim in tasks 1 and 2.
 
-**Master plan I9.** `RUN.md`, `HANDOFF.md`, `reports/P<n>.md` and `run-phase.sh` are all present; `run-phase.sh` already exists on disk untracked and is committed by task 1, step 15.
+**Master plan I9.** `RUN.md`, `HANDOFF.md`, `reports/P<n>.md` and `run-phase.sh` are all present; `run-phase.sh` was already committed as `8bc845bb`, so this phase adds nothing there.
 
 **Type consistency check.** `SeedCounts` field names are identical in the interface block, the implementation and all eight assertions in `seed-dev.test.ts`. `SeededInstance` fields (`origin`, `port`, `dbPath`, `uploadDir`, `logPath`) are identical in the interface block, the fixture and the smoke spec. `livekit_url_for` takes the same four targets in `env.sh`, `env.test.sh` and `voice.md`. The lock's four environment variables (`BACKSPACE_DEVICE_LOCK_ROOT`, `_WAIT_SECS`, `_STALE_SECS`, `_POLL_SECS`) are spelled the same in `with-device.sh` and `with-device.test.sh`.
 
 **Known risks carried forward, not defects in this plan.**
 
-- `seed-admin` and the other seeded usernames contain a hyphen, which `POST /api/auth/register` rejects (`/^[a-z0-9_]+$/`). They are written as rows, and `POST /api/auth/login` does not validate the character set, so logging in works. A later phase's registration flow must not try to create an account with one of these names.
+- The seeded usernames use underscores (`seed_admin` and so on) precisely so they satisfy `POST /api/auth/register`'s `/^[a-z0-9_]+$/`. The passwords keep their hyphens, which nothing validates. A later phase may therefore register a fifth account by hand without hitting a name rule, but it must not reuse one of these four names: the seed writes them directly and a second registration would collide on the unique index.
 - The login page's inputs carry no `id`, `name` or associated `<label>`, so the smoke selects them by `autocomplete`. Task P2.7's accessibility-name sweep covers the mobile layout, not the auth screens; if it is widened, the smoke's selectors become the second-best handle rather than the only one.
