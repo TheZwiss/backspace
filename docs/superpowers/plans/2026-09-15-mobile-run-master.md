@@ -42,7 +42,7 @@ Dependency rule, expressed as levels so it is implementable with `pipeline()` an
 
 | Phase | L0 | L1 | L2 |
 |---|---|---|---|
-| P0 | P0.1, P0.2, P0.3, P0.5 | P0.4, P0.6, P0.7 | |
+| P0 | P0.1, P0.2, P0.3 | P0.4, P0.5, P0.6, P0.7 | |
 | P1 | P1.1, P1.3, P1.4, P1.6, P1.9 | P1.2, P1.5, P1.7, P1.10, P1.11, P1.12, P1.13 | P1.8, P1.14 |
 
 P2 to P4 levels are derived the same way by the phase's plan-writing stage from the "After" columns below.
@@ -264,7 +264,7 @@ Users and passwords are fixed so flows can log in without parsing output; the se
 | `seed_bob` | `seed-bob-pass-2026` | member of space one, friend of alice, pending request to carol |
 | `seed_carol` | `seed-carol-pass-2026` | member of space two only |
 
-Role semantics for the seed: `Crew` may view and send everywhere; `Guest` may view everywhere and send nowhere, and a channel override on `#build-log` denies `Guest` view, so the channel is hidden from Guests. The seed task maps these to the bit names in `packages/shared/src/permissions.ts`.
+Role semantics for the seed, expressed in a way permission resolution can produce (resolution starts from the `@everyone` role and ORs assigned roles, it never subtracts): Orbit Station's `@everyone` role carries only `VIEW_CHANNEL | READ_MESSAGE_HISTORY`; `Crew` adds the send and reaction rights; `Guest` adds nothing, so Guests can read and not send; a role-scoped channel override on `#build-log` denies `VIEW_CHANNEL` to `Guest`, so the channel is hidden from Guests. The seed test asserts the resolved bits for a Guest in `#general` and in `#build-log`. Permission helpers are imported from `@backspace/shared/src/permissions.js`, the only subpath that exports them.
 
 Spaces: `Orbit Station` (categories `general`, `projects`, `voice`; text channels `#welcome`, `#general`, `#random`, `#build-log`; voice channels `Lounge`, `Focus Room`; roles `Crew` with send permission, `Guest` read-only with a channel override on `#build-log`) and `Kobold Guild` (channels `#tavern`, `#quests`; voice `Campfire`). Messages: about two hundred across the text channels with replies, reactions from every user, four image attachments from `packages/server/scripts/seed-assets/`, three link embeds inserted as rows. DMs: alice with bob, alice with admin; group DM `Weekend Plans` with alice, bob, admin. Friend requests: bob to carol pending.
 
@@ -283,7 +283,7 @@ scripts/mobile/boot-android.sh   boots the AVD headless with -no-window -gpu swi
 scripts/mobile/boot-ios.sh       boots IOS_UDID, waits for the springboard
 ```
 
-Lock directory: `/tmp/backspace-device-<name>.lock/` containing `pid` and `started`. Reclaim when `kill -0 $pid` fails or `started` is older than twenty minutes; wait at most thirty minutes.
+Lock directory: `/tmp/backspace-device-<name>.lock/` containing `pid` and `heartbeat`. The holder refreshes `heartbeat` every sixty seconds from a background refresher that the exit trap kills. A waiter reclaims the lock when `kill -0 $pid` fails, or when `heartbeat` is older than ten minutes (a live holder cannot be that stale), and logs the reclaim. Wait at most thirty minutes, then exit 75. Every boot wait inside the lock has its own deadline; nothing inside the lock may block without one.
 
 ### I9. Phase process and reports
 
@@ -318,7 +318,7 @@ Every phase workflow is the same pipeline over its task list, in dependency orde
 2. **Build gate** (same worktree, separate agent): run `pnpm typecheck`, the touched packages' tests with `--maxWorkers=2`, `pnpm --filter @backspace/web build` if web was touched; return `{ pass, failures }`. On fail, one implement round with the failures, then re-gate; two fails park.
 3. **Review panel** (three agents in parallel, each with a lens, each told to refute; a finding survives with two confirmations): return `{ findings: { file, line, claim, severity }[] }`. Surviving findings go back to implement, at most two rounds.
 4. **Screen gate** (only for tasks with a screen; three judge agents read PNGs): the task's Playwright screenshot spec is run in the worktree, and from P2 the Maestro flow under the device lock; return `{ median, scores }`. Below threshold goes back to implement, at most two rounds.
-5. **Merge** (single merge agent, serialised by the merge lock): fetch the task branch into `~/backspace-mobile`, rebase onto `feat/mobile-app`, run `pnpm typecheck`, the vitest suites of the packages the task touched with `--maxWorkers=2`, and `scripts/mobile/dev-smoke.sh` when it exists, squash into one commit with the task's subject, delete the task branch, append to `RUN.md`; return `{ commit }`. A conflict goes to a fix-up agent with both diffs, once; a second conflict parks the task and releases the lock. The merge lock is `/tmp/backspace-merge.lock/` holding `pid` and `started`, released by a `trap ... EXIT`, reclaimed by the next waiter when the pid is dead or `started` is older than twenty minutes, with the reclaim logged to `RUN.md`. A gate script that does not exist yet (`scripts/mobile/dev-smoke.sh` before P0.5, the `e2e` script before P0.4) is skipped and the skip is logged, which is how P0 bootstraps them.
+5. **Merge** (single merge agent, serialised by the merge lock): fetch the task branch into `~/backspace-mobile`, rebase onto `feat/mobile-app`, run `pnpm install --offline || pnpm install` (the integration worktree's `node_modules` must follow the lockfile the task brought), then `pnpm typecheck`, the vitest suites of the packages the task touched with `--maxWorkers=2`, and `scripts/mobile/dev-smoke.sh` when it exists, squash into one commit with the task's subject, delete the task branch, append to `RUN.md`; return `{ commit }`. A conflict goes to a fix-up agent with both diffs, once; a second conflict parks the task and releases the lock. The merge lock is `/tmp/backspace-merge.lock/` holding `pid` and `heartbeat`, refreshed and released exactly like the device lock in I8, with the reclaim logged to `RUN.md`. A gate script that does not exist yet (`scripts/mobile/dev-smoke.sh` before P0.5, the `e2e` script before P0.4) is skipped and the skip is logged, which is how P0 bootstraps them.
 6. **Level gate** after every level's merges and again at phase end: `pnpm -r test`, `pnpm --filter @backspace/web build`, `pnpm --filter @backspace/web e2e` on both projects. A failure here goes to a fix-up agent against the integration branch and blocks the next level until green.
 7. **Completeness critic** at the end of the phase with all results.
 
@@ -334,7 +334,7 @@ Implementation note for the phase process: the Workflow tool's per-agent worktre
 | P0.2 | Device lock `with-device.sh` with PID and age reclaim, busy exit 75; shell test `scripts/mobile/with-device.test.sh` | `scripts/mobile/with-device.sh`, test | none | test passes: two concurrent holders serialise, a dead-PID lock is reclaimed, a live lock times out with 75 |
 | P0.3 | Seed script and assets per I7; vitest `packages/server/scripts/seed-dev.test.ts` seeds a temp DB and asserts counts and the refusal on a populated DB | `packages/server/scripts/seed-dev.ts`, `seed-assets/`, `package.json` script | none | test passes; `pnpm typecheck` |
 | P0.4 | Playwright: add `@playwright/test` (dependency warming, lockfile), `playwright.config.ts` with `mobile-android` and `mobile-ios`, fixture `e2e/fixtures/instance.ts` booting a seeded server that serves the built bundle, `e2e/smoke.spec.ts` logging in as alice on both projects, `pnpm --filter @backspace/web e2e`; the dead `e2e:identity-deletion` script is removed | `packages/web/playwright.config.ts`, `packages/web/e2e/**`, `packages/web/package.json`, lockfile, `flatpak/node-sources.json` | P0.3 | smoke passes on both projects |
-| P0.5 | Dev smoke `scripts/mobile/dev-smoke.sh`: starts `pnpm dev`, waits for `/api/health` on 3005 and `index.html` on 5173, exits clean; documented in `docs/systems/deployment.md` | `scripts/mobile/dev-smoke.sh` | none | runs green on the integration branch |
+| P0.5 | Dev smoke `scripts/mobile/dev-smoke.sh`: starts `pnpm dev`, waits for `/api/health` on 3005 and `index.html` on 5173, kills the whole process tree, exits clean; documented in `docs/systems/deployment.md` | `scripts/mobile/dev-smoke.sh` | P0.1 | runs green on the integration branch |
 | P0.6 | LiveKit dev check: a Node script `scripts/mobile/livekit-check.mjs` that mints a token with `livekit-server-sdk` against the dev keys, connects with `livekit-client` in Node (or verifies the `/rtc/validate` endpoint) and exits 0; the env block in `docs/systems/voice.md` | `scripts/mobile/livekit-check.mjs`, `docs/systems/voice.md` | P0.1 | exits 0 |
 | P0.7 | Emulator smoke: a throwaway Capacitor hello app in the scratchpad (not committed), installed on the AVD and the simulator through the lock, one Maestro flow per platform with `takeScreenshot`, a PNG header check; writes `reports/P0-smoke/` | scratchpad, `reports/` | P0.1, P0.2 | two readable PNGs |
 
