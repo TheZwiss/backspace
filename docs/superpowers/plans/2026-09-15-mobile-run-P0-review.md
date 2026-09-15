@@ -1,8 +1,9 @@
 # P0 plan: review findings still to apply
 
-The P0 plan was cold-reviewed on 2026-09-15. The author agent was applying
-these when the session was closed, so the file may be partly updated. Before
-P0 launches, check each item against the plan and apply what is missing.
+The P0 plan was cold-reviewed on 2026-09-15 and the author agent reported all
+items applied just before the session closed. Before P0 launches, spot-check
+the items below against the plan; the commit that carries the applied
+changes is the one titled "docs: P0 plan with review findings applied".
 The master plan (I7, I8, workflow shape) already reflects items 2, 7, 8, 10.
 
 1. Seed imports permission helpers from `@backspace/shared/src/permissions.js` (root export is types only).
