@@ -34,28 +34,39 @@ lists. Every task in a level merges before the next level starts.
 
 | Level | Tasks | Why |
 |---|---|---|
-| L0 | Task 1 (P0.1), Task 2 (P0.2), Task 3 (P0.3), Task 5 (P0.5) | No task here needs another's output. Task 5 sources `env.sh`, which is written in task 1 but not consumed until the script is run, so the two can be implemented in parallel and are only ordered at the level gate. |
-| L1 | Task 4 (P0.4), Task 6 (P0.6), Task 7 (P0.7) | Task 4 needs the seed from task 3, task 6 needs the LiveKit install from task 1, and task 7 needs the boot scripts from task 1 and the lock from task 2. |
+| L0 | Task 1 (P0.1), Task 2 (P0.2), Task 3 (P0.3) | No task here needs another's output. |
+| L1 | Task 4 (P0.4), Task 5 (P0.5), Task 6 (P0.6), Task 7 (P0.7) | Task 4 needs the seed from task 3; task 5 sources `env.sh` from task 1; task 6 needs the LiveKit install from task 1; task 7 needs the boot scripts from task 1 and the lock from task 2. |
 
 The per-task "after" lines in the task headers stay: they say what a task reads,
 which an implementer needs even when the schedule is level based.
 
-**Per-task merge stage.** The merge agent runs, in the integration worktree,
-only: `pnpm typecheck`, the vitest suites of the packages the task touched with
-`--maxWorkers=2`, and `scripts/mobile/dev-smoke.sh` once that script exists
-(from task 5 on). It then squashes the task branch into one commit with the
-task's subject.
+**Per-task merge stage.** After the rebase onto `feat/mobile-app`, the merge
+agent runs `pnpm install --offline || pnpm install` first, because the
+integration worktree's `node_modules` has to follow the lockfile the task
+brought (task 4 changes it). Then, and only then: `pnpm typecheck`, the vitest
+suites of the packages the task touched with `--maxWorkers=2`, and
+`scripts/mobile/dev-smoke.sh` once that script exists (from task 5 on). It then
+squashes the task branch into one commit with the task's subject. A gate script
+that does not exist yet is skipped and the skip is logged, which is how this
+phase bootstraps its own gates.
 
-**Level gate.** After every level, and again at the end of the phase, the phase
-process runs `pnpm -r test`, `pnpm --filter @backspace/web build`, and, once
-task 4 has merged, `pnpm --filter @backspace/web e2e`. The full block in
+**Level gate.** After every level's merges, and again at the end of the phase,
+the phase process runs `pnpm install --offline || pnpm install`, then
+`pnpm -r test`, `pnpm --filter @backspace/web build`, and, once task 4 has
+merged, `pnpm --filter @backspace/web e2e` on both projects. The full block in
 "Verification of P0 as a whole" is the phase-end form of this gate.
 
 **Merge lock.** Merges are serialised by `/tmp/backspace-merge.lock/`, a
-directory holding `pid` and `started`, released by a shell trap, and reclaimed
-by the next waiter when the owning pid is dead or the lock is older than twenty
-minutes. This is the same shape as the device lock in task 2, for the same
-reason.
+directory holding `pid` and `heartbeat`, with the heartbeat refreshed every
+sixty seconds by a background refresher the exit trap kills. A waiter reclaims
+it when the owning pid is dead or the heartbeat is older than ten minutes, and
+logs the reclaim to `RUN.md`. This is the same shape as the device lock in task
+2, for the same reason.
+
+**Exit 2 from `dev-smoke.sh` is not a merge failure.** It means port 3005 or
+5173 was already in use on this machine, which is an operator condition and not
+a regression. The merge agent logs the line to `RUN.md`, frees the port or waits,
+and retries the script once.
 
 ## Corrections to the master plan, decided here
 
@@ -130,12 +141,17 @@ packages/web/
 Run each line and read its output. No `sudo` anywhere. Java 25 stays on `PATH` untouched; only `JAVA_HOME` points elsewhere.
 
 ```bash
-brew install --cask temurin@21 android-commandlinetools android-platform-tools
+brew install --cask android-commandlinetools android-platform-tools
 brew install livekit
 curl -fsSL "https://get.maestro.mobile.dev" | bash
+/usr/libexec/java_home -v 21
 ```
 
+Two notes on that block.
+
 The Maestro line is the vendor installer, not `brew install maestro`: homebrew's `maestro` is a cask for an unrelated product (see "Corrections to the master plan", point 4). It installs into `$HOME/.maestro`.
+
+No JDK is installed. A JDK 21 is already present on this machine, which the last line proves by printing its home, and a JDK cask would run `sudo installer` for something already there. This phase installs nothing that needs a password. If `java_home -v 21` prints nothing, install a JDK 21 then and record it in `RUN.md`; the version assertion in `env.test.sh` is what catches the difference either way.
 
 - [ ] **Step 2: Install the Android SDK components the Capacitor 8.5 template names**
 
@@ -154,12 +170,17 @@ yes | "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --licenses
   "system-images;android-36;google_apis;arm64-v8a"
 ```
 
-If `system-images;android-36;google_apis;arm64-v8a` is not offered, take the spec section 9 fallback and install `system-images;android-35;google_apis;arm64-v8a` instead, then use that string in `devices.env` in step 4 and write one line in `RUN.md` saying the image was moved to API 35.
+If `system-images;android-36;google_apis;arm64-v8a` is not offered, take the spec section 9 fallback and install `system-images;android-35;google_apis;arm64-v8a` instead, then use that string in `devices.env` in step 4 and write one line in `RUN.md` saying the image was moved to API 35. The fallback's `avdmanager create avd` needs `ANDROID_HOME` and `ANDROID_SDK_ROOT` exported in the same shell, exactly as step 3 does.
 
 - [ ] **Step 3: Create the AVD**
 
+`avdmanager` has no `--sdk_root` flag; it reads `ANDROID_HOME` and
+`ANDROID_SDK_ROOT` from the environment, so both must be exported in the same
+shell or it writes into the wrong SDK and the emulator cannot find the image.
+
 ```bash
 export ANDROID_HOME="$HOME/Library/Android/sdk"
+export ANDROID_SDK_ROOT="$ANDROID_HOME"
 AVDMANAGER=/opt/homebrew/share/android-commandlinetools/cmdline-tools/latest/bin/avdmanager
 echo no | "$AVDMANAGER" --silent create avd \
   --name backspace-pixel \
@@ -299,8 +320,8 @@ cat > scripts/mobile/env.sh <<'EOF'
 # Android tooling read JAVA_HOME and the Capacitor 8.5 template compiles against
 # Java 21 (sourceCompatibility VERSION_21 in the template's build.gradle).
 
-# Temurin 21 from the homebrew cask. java_home is asked rather than hardcoding
-# the path so a cask update that changes the directory name does not break this.
+# A JDK 21, wherever it lives. java_home is asked rather than hardcoding a path
+# so this works with the JDK that is already installed and with a later one.
 if [ -z "${JAVA_HOME:-}" ] || ! printf '%s' "${JAVA_HOME}" | grep -q '21'; then
   JAVA_HOME="$(/usr/libexec/java_home -v 21 2>/dev/null || true)"
 fi
@@ -397,12 +418,18 @@ start() {
   printf '%s\n' "$!" > "$pid_file"
   log "emulator pid $(cat "$pid_file"), log $log_file"
 
-  adb wait-for-device
+  # NOT `adb wait-for-device`: that call has no timeout, and this runs inside
+  # the device lock, where anything that blocks forever holds the lock forever.
+  # Polling keeps the single deadline below in charge of both waits.
   local deadline
   deadline=$(( $(date -u +%s) + boot_timeout ))
   until booted; do
     if [ "$(date -u +%s)" -ge "$deadline" ]; then
-      log "sys.boot_completed did not reach 1 within ${boot_timeout}s; see $log_file"
+      if ! adb devices | grep -q "device$"; then
+        log "no device attached within ${boot_timeout}s; see $log_file"
+      else
+        log "sys.boot_completed did not reach 1 within ${boot_timeout}s; see $log_file"
+      fi
       return 1
     fi
     sleep 3
@@ -599,15 +626,19 @@ EOF
 chmod +x scripts/mobile/livekit-dev.sh
 ```
 
-- [ ] **Step 12: Prove the three lifecycle scripts work**
+- [ ] **Step 12: Prove the LiveKit script works**
+
+`livekit-dev.sh` touches no device, so it can be exercised here. The two boot
+scripts are deliberately NOT run in this task: booting a device outside
+`with-device.sh` is the one thing the lock exists to prevent, and this task does
+not own the lock. Task 7 boots both, through the lock, and that is their proof.
 
 ```bash
 scripts/mobile/livekit-dev.sh start && scripts/mobile/livekit-dev.sh status
-scripts/mobile/boot-ios.sh start && scripts/mobile/boot-ios.sh status
-scripts/mobile/boot-android.sh start && scripts/mobile/boot-android.sh status
+scripts/mobile/livekit-dev.sh stop
 ```
 
-Expected: `running <pid>`, then `booted`, then `booted`. Leave all three up; task 7 uses them.
+Expected: `running <pid>`, then `[livekit-dev] ... stopped`.
 
 - [ ] **Step 13: Initialise the run files and confirm the exclude entries**
 
@@ -667,7 +698,7 @@ here instead of in the middle of a later phase."
 **Interfaces:**
 - Consumes: nothing from task 1 at runtime; the lock is deliberately free of `env.sh` so it can be tested without a toolchain.
 - Produces, per master plan I8:
-  - `scripts/mobile/with-device.sh android|ios <command...>`. Holds `${BACKSPACE_DEVICE_LOCK_ROOT:-/tmp}/backspace-device-<name>.lock/`, a directory containing `pid` and `started` (a UTC epoch second). Reclaims a lock whose `pid` is gone, whose files are incomplete, or whose `started` is at least `BACKSPACE_DEVICE_STALE_SECS` (default 1200) old, logging the reclaim. Waits at most `BACKSPACE_DEVICE_WAIT_SECS` (default 1800), polling every `BACKSPACE_DEVICE_POLL_SECS` (default 5). On timeout it exits **75**, which callers report as "device busy" and never as a test failure. Otherwise it exits with the command's own status.
+  - `scripts/mobile/with-device.sh android|ios <command...>`. Holds `${BACKSPACE_DEVICE_LOCK_ROOT:-/tmp}/backspace-device-<name>.lock/`, a directory containing `pid` and `heartbeat` (a UTC epoch second). The holder refreshes `heartbeat` every `BACKSPACE_DEVICE_HEARTBEAT_SECS` (default 60) from a background refresher the exit trap kills, so a live holder is never stale no matter how long its command legitimately runs. A waiter reclaims the lock when `kill -0 $pid` fails, when the bookkeeping is incomplete, or when `heartbeat` is at least `BACKSPACE_DEVICE_STALE_SECS` (default 600, ten minutes) old, and logs the reclaim. It waits at most `BACKSPACE_DEVICE_WAIT_SECS` (default 1800), polling every `BACKSPACE_DEVICE_POLL_SECS` (default 5). On timeout it exits **75**, which callers report as "device busy" and never as a test failure. Otherwise it exits with the command's own status. This is master plan I8 verbatim.
 
 - [ ] **Step 1: Write the failing test**
 
@@ -690,6 +721,7 @@ export BACKSPACE_DEVICE_POLL_SECS=1
 failures=0
 fail() { printf 'FAIL %s\n' "$*" >&2; failures=$((failures + 1)); }
 ok()   { printf 'ok   %s\n' "$*"; }
+now()  { date -u +%s; }
 
 # ── 1. Two concurrent holders serialise ────────────────────────────────────
 # Each writes its start and end marker to the same file. If the lock works, the
@@ -716,11 +748,11 @@ fi
 
 # ── 2. A dead-pid lock is reclaimed ────────────────────────────────────────
 stale="$work/backspace-device-ios.lock"
-mkdir -p "$stale"
+rm -rf "$stale"; mkdir -p "$stale"
 # A pid that cannot be alive: start a shell, record it, wait for it to exit.
 bash -c 'exit 0' & dead=$!; wait "$dead" 2>/dev/null
 printf '%s\n' "$dead" > "$stale/pid"
-date -u +%s > "$stale/started"
+now > "$stale/heartbeat"
 
 reclaim_log="$work/reclaim.log"
 if BACKSPACE_DEVICE_WAIT_SECS=10 "$sut" ios true 2>"$reclaim_log"; then
@@ -731,31 +763,68 @@ fi
 grep -q 'reclaiming' "$reclaim_log" \
   && ok "the reclaim was logged" || fail "the reclaim was logged"
 
-# ── 3. A live lock times out with 75 ───────────────────────────────────────
+# ── 3. A live holder with a STALE heartbeat is reclaimed ───────────────────
+# This is the case the heartbeat exists for: the pid is alive, but the process
+# stopped refreshing, so it is wedged rather than working.
+wedged="$work/backspace-device-ios.lock"
+rm -rf "$wedged"; mkdir -p "$wedged"
+sleep 60 & wedged_pid=$!
+printf '%s\n' "$wedged_pid" > "$wedged/pid"
+printf '%s\n' "$(( $(now) - 3600 ))" > "$wedged/heartbeat"
+
+if BACKSPACE_DEVICE_WAIT_SECS=10 BACKSPACE_DEVICE_STALE_SECS=600 "$sut" ios true 2>/dev/null; then
+  ok "a stale heartbeat is reclaimed even with a live pid"
+else
+  fail "a stale heartbeat is reclaimed even with a live pid"
+fi
+kill "$wedged_pid" 2>/dev/null; wait "$wedged_pid" 2>/dev/null
+
+# ── 4. A live holder with a FRESH heartbeat is never reclaimed ─────────────
 held="$work/backspace-device-android.lock"
 rm -rf "$held"; mkdir -p "$held"
 sleep 60 & holder=$!
 printf '%s\n' "$holder" > "$held/pid"
-date -u +%s > "$held/started"
+now > "$held/heartbeat"
 
-BACKSPACE_DEVICE_WAIT_SECS=2 BACKSPACE_DEVICE_STALE_SECS=3600 "$sut" android true
+BACKSPACE_DEVICE_WAIT_SECS=2 BACKSPACE_DEVICE_STALE_SECS=600 "$sut" android true
 busy_status=$?
+[ "$busy_status" -eq 75 ] && ok "a fresh heartbeat is respected and the waiter exits 75" \
+  || fail "a fresh heartbeat is respected and the waiter exits 75 (got $busy_status)"
+[ -d "$held" ] && ok "the respected lock still exists" || fail "the respected lock still exists"
 kill "$holder" 2>/dev/null; wait "$holder" 2>/dev/null
-[ "$busy_status" -eq 75 ] && ok "a live lock exits 75" || fail "a live lock exits 75 (got $busy_status)"
+rm -rf "$held"
 
-# ── 4. The command's own exit status is passed through ─────────────────────
+# ── 5. The holder actually refreshes its heartbeat ─────────────────────────
+refresh_lock="$work/backspace-device-android.lock"
+rm -rf "$refresh_lock"
+BACKSPACE_DEVICE_WAIT_SECS=10 BACKSPACE_DEVICE_HEARTBEAT_SECS=1 "$sut" android \
+  bash -c 'cat '"$refresh_lock"'/heartbeat > '"$work"'/hb-first; sleep 4; cat '"$refresh_lock"'/heartbeat > '"$work"'/hb-last'
+first="$(cat "$work/hb-first" 2>/dev/null || printf 0)"
+last="$(cat "$work/hb-last" 2>/dev/null || printf 0)"
+[ "$last" -gt "$first" ] && ok "the heartbeat advances while the lock is held" \
+  || fail "the heartbeat advances while the lock is held ($first -> $last)"
+
+# ── 6. The command's own exit status is passed through ─────────────────────
 rm -rf "$work/backspace-device-ios.lock"
 BACKSPACE_DEVICE_WAIT_SECS=5 "$sut" ios bash -c 'exit 3'
 pass_status=$?
 [ "$pass_status" -eq 3 ] && ok "the command status is passed through" \
   || fail "the command status is passed through (got $pass_status)"
 
-# ── 5. The lock is released even when the command fails ────────────────────
+# ── 7. The lock is released even when the command fails ────────────────────
 [ ! -d "$work/backspace-device-ios.lock" ] \
   && ok "the lock is released after a failing command" \
   || fail "the lock is released after a failing command"
 
-# ── 6. A bad device name is a usage error, not a wait ───────────────────────
+# ── 8. No refresher survives the run ───────────────────────────────────────
+sleep 1
+if pgrep -f "backspace-device-.*heartbeat-refresher" >/dev/null 2>&1; then
+  fail "no refresher process is left behind"
+else
+  ok "no refresher process is left behind"
+fi
+
+# ── 9. A bad device name is a usage error, not a wait ──────────────────────
 "$sut" toaster true >/dev/null 2>&1
 usage_status=$?
 [ "$usage_status" -eq 2 ] && ok "an unknown device is exit 2" \
@@ -784,10 +853,11 @@ cat > scripts/mobile/with-device.sh <<'EOF'
 # Serialises every emulator and simulator use across the agents of the run.
 # Usage: with-device.sh android|ios <command> [args...]
 #
-# There is one Android emulator and one iOS simulator on this machine and five
-# task agents at a time, so two agents running `maestro test` at once would
-# interleave taps on the same device and produce failures that look like product
-# bugs. This wraps every such command in a directory lock.
+# There is one Android emulator and one iOS simulator on this machine, three
+# task pipelines in flight and an eight-agent runtime cap, so two agents running
+# `maestro test` at once would interleave taps on the same device and produce
+# failures that look like product bugs. This wraps every such command in a
+# directory lock.
 #
 # Exit codes:
 #   75  the device stayed busy for the whole wait. Callers report "device busy"
@@ -812,8 +882,13 @@ esac
 lock_root="${BACKSPACE_DEVICE_LOCK_ROOT:-/tmp}"
 lock="$lock_root/backspace-device-$device.lock"
 wait_secs="${BACKSPACE_DEVICE_WAIT_SECS:-1800}"
-stale_secs="${BACKSPACE_DEVICE_STALE_SECS:-1200}"
+# Ten minutes, not twenty: a live holder refreshes every sixty seconds, so ten
+# stale minutes means the holder is wedged, not merely slow.
+stale_secs="${BACKSPACE_DEVICE_STALE_SECS:-600}"
 poll_secs="${BACKSPACE_DEVICE_POLL_SECS:-5}"
+heartbeat_secs="${BACKSPACE_DEVICE_HEARTBEAT_SECS:-60}"
+owner=$$
+refresher=""
 
 now() { date -u +%s; }
 log() { printf '[with-device] %s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*" >&2; }
@@ -822,30 +897,48 @@ log() { printf '[with-device] %s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*" >&2
 # directory, so there is no window between testing and taking the lock.
 acquire() {
   mkdir "$lock" 2>/dev/null || return 1
-  printf '%s\n' "$$" > "$lock/pid"
-  now > "$lock/started"
+  printf '%s\n' "$owner" > "$lock/pid"
+  now > "$lock/heartbeat"
   return 0
 }
 
-# A lock is reclaimable when its owner is gone, when it is missing its
-# bookkeeping, or when it is older than stale_secs. An agent killed mid-run
-# leaves the first case; a machine that slept through a long Gradle build
-# leaves the third.
-reclaim_if_stale() {
-  local pid started age reason=''
-  pid="$(cat "$lock/pid" 2>/dev/null || printf '')"
-  started="$(cat "$lock/started" 2>/dev/null || printf '')"
+# A background refresher rather than a single start time, because a legitimate
+# hold can be long: a cold Gradle build plus a Maestro suite runs past any fixed
+# age limit, and a start-time rule would have another agent reclaim the device
+# out from under it. A stale heartbeat means the holder stopped running, which
+# is the only case worth reclaiming.
+start_refresher() {
+  # exec -a names the process so the test can assert none is left behind.
+  exec -a "backspace-device-${device}-heartbeat-refresher" bash -c '
+    lock="$1"; owner="$2"; interval="$3"
+    while :; do
+      sleep "$interval"
+      [ -d "$lock" ] || exit 0
+      [ "$(cat "$lock/pid" 2>/dev/null || printf "")" = "$owner" ] || exit 0
+      date -u +%s > "$lock/heartbeat"
+    done
+  ' _ "$lock" "$owner" "$heartbeat_secs" &
+  refresher=$!
+}
 
-  if [ -z "$pid" ] || [ -z "$started" ]; then
-    reason='the lock is missing its pid or start time'
-  elif ! printf '%s' "$started" | grep -Eq '^[0-9]+$'; then
-    reason='the lock has an unreadable start time'
+# A lock is reclaimable when its owner is gone, when it is missing its
+# bookkeeping, or when its heartbeat has not moved for stale_secs. An agent
+# killed mid-run leaves the first case; a machine that slept leaves the third.
+reclaim_if_stale() {
+  local pid heartbeat age reason=''
+  pid="$(cat "$lock/pid" 2>/dev/null || printf '')"
+  heartbeat="$(cat "$lock/heartbeat" 2>/dev/null || printf '')"
+
+  if [ -z "$pid" ] || [ -z "$heartbeat" ]; then
+    reason='the lock is missing its pid or heartbeat'
+  elif ! printf '%s' "$heartbeat" | grep -Eq '^[0-9]+$'; then
+    reason='the lock has an unreadable heartbeat'
   elif ! kill -0 "$pid" 2>/dev/null; then
     reason="the owner pid $pid is gone"
   else
-    age=$(( $(now) - started ))
+    age=$(( $(now) - heartbeat ))
     if [ "$age" -ge "$stale_secs" ]; then
-      reason="pid $pid has held it for ${age}s, past the ${stale_secs}s limit"
+      reason="pid $pid is alive but its heartbeat is ${age}s old, past the ${stale_secs}s limit"
     fi
   fi
 
@@ -856,9 +949,14 @@ reclaim_if_stale() {
 }
 
 # Only the owner releases. If this process was itself reclaimed as stale, the
-# lock now belongs to somebody else and must not be removed.
+# lock now belongs to somebody else and must not be removed. The refresher dies
+# either way, so a reclaimed holder cannot keep writing a heartbeat.
 release() {
-  if [ "$(cat "$lock/pid" 2>/dev/null || printf '')" = "$$" ]; then
+  if [ -n "$refresher" ]; then
+    kill "$refresher" 2>/dev/null || true
+    wait "$refresher" 2>/dev/null || true
+  fi
+  if [ "$(cat "$lock/pid" 2>/dev/null || printf '')" = "$owner" ]; then
     rm -rf "$lock"
   fi
 }
@@ -875,6 +973,7 @@ while :; do
 done
 
 trap release EXIT INT TERM
+start_refresher
 
 "$@"
 exit $?
@@ -885,7 +984,7 @@ chmod +x scripts/mobile/with-device.sh
 - [ ] **Step 4: Run the test to verify it passes**
 
 Run: `scripts/mobile/with-device.test.sh`
-Expected: PASS, nine `ok` lines, final line `with-device.test.sh: all checks passed`, exit status 0.
+Expected: PASS, twelve `ok` lines, final line `with-device.test.sh: all checks passed`, exit status 0.
 
 - [ ] **Step 5: Commit**
 
@@ -893,15 +992,18 @@ Expected: PASS, nine `ok` lines, final line `with-device.test.sh: all checks pas
 git add scripts/mobile/with-device.sh scripts/mobile/with-device.test.sh
 git -c user.name="Jannis Braun" -c user.email="151788261+TheZwiss@users.noreply.github.com" \
   commit -m "chore(mobile): add the device lock with pid and age reclaim" -m \
-"One emulator and one simulator serve five task agents at a time, so every
-simctl, adb and maestro call in the run goes through this wrapper. The lock is a
-directory, which makes taking it atomic, and it carries the owner's pid and
-start time so a waiter can tell a crashed owner from a slow one.
+"One emulator and one simulator serve three task pipelines under an eight-agent
+cap, so every simctl, adb and maestro call in the run goes through this wrapper.
+The lock is a directory, which makes taking it atomic, and it carries the
+owner's pid and a heartbeat the holder refreshes every sixty seconds from a
+background process the exit trap kills.
 
-A waiter reclaims a lock whose owner is gone or which has been held past the
-age limit, and logs that it did. Giving up exits 75 rather than 1, so a busy
-device is reported as busy instead of being read as a failing test. The shell
-test covers serialisation, reclaim, the busy exit and status pass-through."
+The heartbeat rather than a start time is the point: a cold Gradle build plus a
+Maestro suite is a legitimately long hold, and a fixed age limit would have
+another agent reclaim the device out from under it. A waiter reclaims only when
+the owner is gone or the heartbeat has not moved for ten minutes, and logs that
+it did. Giving up exits 75 rather than 1, so a busy device is reported as busy
+instead of being read as a failing test."
 ```
 
 ---
@@ -1010,12 +1112,26 @@ Expected: four lines `wrote packages/server/scripts/seed-assets/<name>.png (<n> 
 
 ```bash
 cat > packages/server/scripts/seed-dev.test.ts <<'EOF'
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, afterAll } from 'vitest';
 import { mkdtempSync, rmSync, existsSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import Database from 'better-sqlite3';
 import { seedDatabase, DatabaseNotEmptyError, SEED_ACCOUNTS } from './seed-dev.js';
+
+/**
+ * One test drives the server's own permission resolver, and that resolver goes
+ * through getDb(), which reads config.dbPath once at module-evaluation time.
+ * These assignments therefore have to happen before anything imports config,
+ * which is why the resolver is loaded with a dynamic import inside the test and
+ * its database is named here rather than in a beforeEach. seed-dev.ts itself
+ * opens its own handle and does not read config, so the other tests are free to
+ * use a fresh directory each.
+ */
+const RESOLVER_DIR = mkdtempSync(path.join(tmpdir(), 'backspace-seed-perm-'));
+process.env.DB_PATH = path.join(RESOLVER_DIR, 'resolver.db');
+process.env.UPLOAD_DIR = path.join(RESOLVER_DIR, 'uploads');
+process.env.BACKUP_DISABLED = 'true';
 
 /**
  * The seed is what every screenshot in the mobile run shows and what the phone
@@ -1037,6 +1153,10 @@ describe('seedDatabase', () => {
 
   afterEach(() => {
     rmSync(workDir, { recursive: true, force: true });
+  });
+
+  afterAll(() => {
+    rmSync(RESOLVER_DIR, { recursive: true, force: true });
   });
 
   function open(): Database.Database {
@@ -1098,7 +1218,10 @@ describe('seedDatabase', () => {
       const override = db.prepare(
         'SELECT allow, deny FROM channel_overrides WHERE channel_id = ? AND target_type = ?',
       ).get(buildLog.id, 'role') as { allow: string; deny: string };
-      expect(BigInt(override.deny) > 0n).toBe(true);
+      expect(override.allow).toBe('0');
+      // 1n << 1n is VIEW_CHANNEL. Written out rather than imported so the
+      // assertion cannot drift with the constant it is checking.
+      expect(BigInt(override.deny)).toBe(2n);
     } finally {
       db.close();
     }
@@ -1215,6 +1338,54 @@ describe('seedDatabase', () => {
     }
   });
 
+  it('resolves Guest and Crew permissions the way the server does', async () => {
+    const dbPathForResolver = process.env.DB_PATH!;
+    const uploadDirForResolver = process.env.UPLOAD_DIR!;
+    await seedDatabase({ dbPath: dbPathForResolver, uploadDir: uploadDirForResolver });
+
+    // Loaded here, not at the top: importing it evaluates config.ts, which
+    // reads DB_PATH once and never again.
+    const { computePermissions, PermissionBits } = await import('../src/utils/permissions.js');
+
+    const reader = new Database(dbPathForResolver, { readonly: true });
+    let orbitId: string;
+    let generalId: string;
+    let buildLogId: string;
+    let aliceId: string;
+    let bobId: string;
+    try {
+      orbitId = (reader.prepare('SELECT id FROM spaces WHERE name = ?').get('Orbit Station') as { id: string }).id;
+      generalId = (reader.prepare('SELECT id FROM channels WHERE space_id = ? AND name = ?')
+        .get(orbitId, 'general') as { id: string }).id;
+      buildLogId = (reader.prepare('SELECT id FROM channels WHERE space_id = ? AND name = ?')
+        .get(orbitId, 'build-log') as { id: string }).id;
+      aliceId = (reader.prepare('SELECT id FROM users WHERE username = ?').get('seed_alice') as { id: string }).id;
+      bobId = (reader.prepare('SELECT id FROM users WHERE username = ?').get('seed_bob') as { id: string }).id;
+    } finally {
+      reader.close();
+    }
+
+    const has = (bits: bigint, bit: bigint) => (bits & bit) === bit;
+
+    // seed_bob is a Guest: reads #general, writes nothing.
+    const bobInGeneral = computePermissions(bobId, orbitId, generalId);
+    expect(has(bobInGeneral, PermissionBits.VIEW_CHANNEL)).toBe(true);
+    expect(has(bobInGeneral, PermissionBits.READ_MESSAGE_HISTORY)).toBe(true);
+    expect(has(bobInGeneral, PermissionBits.SEND_MESSAGES)).toBe(false);
+    expect(has(bobInGeneral, PermissionBits.ADD_REACTIONS)).toBe(false);
+
+    // The role-scoped override hides #build-log from Guests entirely.
+    const bobInBuildLog = computePermissions(bobId, orbitId, buildLogId);
+    expect(has(bobInBuildLog, PermissionBits.VIEW_CHANNEL)).toBe(false);
+
+    // seed_alice is Crew: @everyone's read rights ORed with Crew's write rights.
+    const aliceInGeneral = computePermissions(aliceId, orbitId, generalId);
+    expect(has(aliceInGeneral, PermissionBits.VIEW_CHANNEL)).toBe(true);
+    expect(has(aliceInGeneral, PermissionBits.SEND_MESSAGES)).toBe(true);
+    expect(has(aliceInGeneral, PermissionBits.ADD_REACTIONS)).toBe(true);
+    expect(has(computePermissions(aliceId, orbitId, buildLogId), PermissionBits.VIEW_CHANNEL)).toBe(true);
+  });
+
   it('refuses to run on a database that already has users', async () => {
     await seedDatabase({ dbPath, uploadDir });
     await expect(seedDatabase({ dbPath, uploadDir })).rejects.toBeInstanceOf(DatabaseNotEmptyError);
@@ -1283,11 +1454,14 @@ import { fileURLToPath } from 'node:url';
 import Database from 'better-sqlite3';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
+// NOT from '@backspace/shared': that package's root export is types.ts only.
+// The permission helpers live behind an explicit subpath, which is how
+// packages/server/src/utils/permissions.ts imports them too.
 import {
   DEFAULT_EVERYONE_PERMISSIONS,
   PermissionBits,
   permissionsToString,
-} from '@backspace/shared';
+} from '@backspace/shared/src/permissions.js';
 import * as schema from '../src/db/schema.js';
 import { ensureDefaults } from '../src/db/migrate.js';
 import { setWorkerId, generateSnowflake } from '../src/utils/snowflake.js';
@@ -1418,6 +1592,8 @@ interface ChannelPlan {
   category: string;
   topic: string | null;
   messages: number;
+  /** Restricts authorship to these usernames. Defaults to every space member. */
+  authors?: string[];
 }
 
 interface SpacePlan {
@@ -1448,7 +1624,9 @@ const SPACE_PLANS: readonly SpacePlan[] = [
       { key: 'welcome', name: 'welcome', type: 'text', category: 'general', topic: 'Start here', messages: 12 },
       { key: 'general', name: 'general', type: 'text', category: 'general', topic: 'Anything and everything', messages: 90 },
       { key: 'random', name: 'random', type: 'text', category: 'general', topic: 'Off topic', messages: 48 },
-      { key: 'build-log', name: 'build-log', type: 'text', category: 'projects', topic: 'What landed today', messages: 26 },
+      // seed_bob holds the Guest role and a channel override hides this
+      // channel from Guests, so he cannot be one of its authors.
+      { key: 'build-log', name: 'build-log', type: 'text', category: 'projects', topic: 'What landed today', messages: 26, authors: ['seed_admin', 'seed_alice'] },
       { key: 'lounge', name: 'Lounge', type: 'voice', category: 'voice', topic: null, messages: 0 },
       { key: 'focus', name: 'Focus Room', type: 'voice', category: 'voice', topic: null, messages: 0 },
     ],
@@ -1641,13 +1819,25 @@ export async function seedDatabase(options: { dbPath: string; uploadDir: string 
         counts.spaces += 1;
 
         // @everyone is keyed by the space id, matching routes/spaces.ts.
+        //
+        // Resolution starts from @everyone and ORs the assigned roles; it never
+        // subtracts (packages/server/src/utils/permissions.ts). So a space that
+        // wants a read-only tier has to put the floor in @everyone and the
+        // extra rights in a role, not the other way round. Orbit Station does
+        // exactly that: @everyone can view and read history and nothing else,
+        // Crew adds the writing rights, and Guest adds nothing. Kobold Guild
+        // keeps the product default so a flow can send there without a role.
         tx.insert(schema.roles).values({
           id: spaceId,
           spaceId,
           name: '@everyone',
           color: '#b9bbbe',
           position: 0,
-          permissions: permissionsToString(DEFAULT_EVERYONE_PERMISSIONS),
+          permissions: permissionsToString(
+            plan.key === 'orbit'
+              ? PermissionBits.VIEW_CHANNEL | PermissionBits.READ_MESSAGE_HISTORY
+              : DEFAULT_EVERYONE_PERMISSIONS,
+          ),
           createdAt: spaceCreatedAt,
         }).run();
         counts.roles += 1;
@@ -1702,9 +1892,11 @@ export async function seedDatabase(options: { dbPath: string; uploadDir: string 
         name: 'Crew',
         color: '#8fd9c0',
         position: 2,
+        // Only what Crew ADDS on top of @everyone. View and history already
+        // come from there, and repeating them would hide the fact that this
+        // role is what makes the difference between reading and writing.
         permissions: permissionsToString(
-          PermissionBits.VIEW_CHANNEL | PermissionBits.SEND_MESSAGES |
-          PermissionBits.READ_MESSAGE_HISTORY | PermissionBits.ADD_REACTIONS |
+          PermissionBits.SEND_MESSAGES | PermissionBits.ADD_REACTIONS |
           PermissionBits.ATTACH_FILES | PermissionBits.CONNECT | PermissionBits.SPEAK,
         ),
         createdAt: spaceCreatedAt,
@@ -1719,21 +1911,29 @@ export async function seedDatabase(options: { dbPath: string; uploadDir: string 
         name: 'Guest',
         color: '#c3b0e8',
         position: 1,
-        permissions: permissionsToString(
-          PermissionBits.VIEW_CHANNEL | PermissionBits.READ_MESSAGE_HISTORY,
-        ),
+        // Adds nothing. Its whole effect is the channel override below: a Guest
+        // reads what @everyone reads, writes nothing, and cannot see #build-log.
+        // A role that granted a subset of @everyone would have no effect at all,
+        // because resolution only ever ORs.
+        permissions: permissionsToString(0n),
         createdAt: spaceCreatedAt,
       }).run();
       roleIds.set('guest', guestId);
       counts.roles += 1;
 
-      for (const username of ['seed_alice', 'seed_bob']) {
-        tx.insert(schema.memberRoles).values({
-          spaceId: orbitId,
-          userId: users.get(username)!.id,
-          roleId: crewId,
-        }).run();
-      }
+      tx.insert(schema.memberRoles).values({
+        spaceId: orbitId,
+        userId: users.get('seed_alice')!.id,
+        roleId: crewId,
+      }).run();
+      // seed_bob is a Guest. His messages in #welcome, #general and #random are
+      // history from before the demotion, which is what a real instance looks
+      // like; he authors nothing in #build-log, which he cannot see.
+      tx.insert(schema.memberRoles).values({
+        spaceId: orbitId,
+        userId: users.get('seed_bob')!.id,
+        roleId: guestId,
+      }).run();
 
       // Guest cannot see #build-log. allow and deny are decimal strings of a
       // bigint, which is how permissions.ts stores every bitfield.
@@ -1772,12 +1972,15 @@ export async function seedDatabase(options: { dbPath: string; uploadDir: string 
         for (const channel of spacePlan.channels) {
           if (channel.type !== 'text' || channel.messages === 0) continue;
           const channelId = channelIds.get(channel.key)!;
+          const channelAuthors = channel.authors
+            ? channel.authors.map(username => users.get(username)!)
+            : authors;
           const inChannel: PlacedMessage[] = [];
           const attachments = attachmentByChannel.get(channel.key) ?? [];
           const embeds = embedByChannel.get(channel.key) ?? [];
 
           for (let index = 0; index < channel.messages; index++) {
-            const author = pick(random, authors);
+            const author = pick(random, channelAuthors);
             clock += 60_000 + Math.floor(random() * 3_600_000);
 
             let content: string;
@@ -1816,8 +2019,8 @@ export async function seedDatabase(options: { dbPath: string; uploadDir: string 
             // Reactions on roughly one message in four, from a member of the
             // space so the reaction is one the permission model allows.
             if (random() < 0.25) {
-              const reactors = authors.filter(u => u.id !== author.id);
-              const reactor = pick(random, reactors.length > 0 ? reactors : authors);
+              const reactors = channelAuthors.filter(u => u.id !== author.id);
+              const reactor = pick(random, reactors.length > 0 ? reactors : channelAuthors);
               tx.insert(schema.reactions).values({
                 id: generateSnowflake(),
                 messageId: id,
@@ -2083,7 +2286,7 @@ Then edit `packages/server/package.json`:
 - [ ] **Step 6: Run the test to verify it passes**
 
 Run: `pnpm --filter @backspace/server exec vitest run scripts/seed-dev.test.ts`
-Expected: PASS, 8 tests passed.
+Expected: PASS, 9 tests passed.
 
 - [ ] **Step 7: Run the seed once by hand and read the output**
 
@@ -2137,6 +2340,16 @@ single row in one direction, and embed rows carry the classifier's `embed_type`,
 `provider` and `embed_url`. Message content is byte-identical on every run;
 timestamps are anchored to the start of the current UTC day so relative labels
 in screenshots stay stable.
+
+The role tiers are shaped the way resolution can actually produce them. Because
+`computePermissions` starts from `@everyone` and ORs the assigned roles, never
+subtracting, Orbit Station's `@everyone` carries only `VIEW_CHANNEL` and
+`READ_MESSAGE_HISTORY`, `Crew` adds the writing rights, and `Guest` adds
+nothing, so a Guest reads and does not write. A role-scoped channel override on
+`#build-log` denies `VIEW_CHANNEL` to `Guest`, which is what hides the channel.
+`seed_alice` holds `Crew` and `seed_bob` holds `Guest`; bob's older messages in
+the other channels are history from before the demotion. Kobold Guild keeps the
+product default in its `@everyone` so a flow can post there without a role.
 ```
 
 - [ ] **Step 10: Commit**
@@ -2172,6 +2385,7 @@ typecheck."
 - Create: `packages/web/e2e/smoke.spec.ts`
 - Modify: `packages/web/package.json` (add `@playwright/test` and `@types/node`, replace `e2e:identity-deletion` with `e2e`, extend `typecheck`)
 - Modify: `packages/web/tsconfig.json` (pin `types` so the new `@types/node` does not leak into `src`)
+- Modify: `packages/web/vite.config.ts` (exclude `e2e/**` from vitest's default include)
 - Modify: `pnpm-lock.yaml` (from the dependency add)
 - Modify: `.gitignore` (ignore the Playwright artifacts directory)
 
@@ -2190,11 +2404,15 @@ export interface SeededInstance {
   uploadDir: string;
   logPath: string;
 }
+// `instance` is a WORKER fixture, so it belongs in the second type parameter,
+// which is where the implementation puts it too:
+//   base.extend<Record<string, never>, { instance: SeededInstance }>(...)
 export const test: import('@playwright/test').TestType<
-  { instance: SeededInstance } & import('@playwright/test').PlaywrightTestArgs
+  import('@playwright/test').PlaywrightTestArgs
     & import('@playwright/test').PlaywrightTestOptions,
   import('@playwright/test').PlaywrightWorkerArgs
     & import('@playwright/test').PlaywrightWorkerOptions
+    & { instance: SeededInstance }
 >;
 export { expect } from '@playwright/test';
 ```
@@ -2288,12 +2506,17 @@ import { defineConfig, devices } from '@playwright/test';
  */
 export default defineConfig({
   testDir: './e2e',
-  outputDir: './e2e/.artifacts',
+  // Outside testDir on purpose: Playwright writes traces and failure
+  // screenshots here, and a directory of artifacts inside testDir is one
+  // careless glob away from being collected as tests.
+  outputDir: './e2e-artifacts',
   // One worker: every worker boots a server plus a browser, and five task
   // agents share this machine. The suite is small enough that serial is fine.
   workers: 1,
   fullyParallel: false,
-  forbidOnly: true,
+  // Only a CI run should refuse a stray test.only; locally it is a normal way
+  // to iterate, and failing the whole suite for it wastes a gate round.
+  forbidOnly: !!process.env.CI,
   retries: 0,
   timeout: 90_000,
   expect: { timeout: 15_000 },
@@ -2319,7 +2542,7 @@ import { test as base, expect } from '@playwright/test';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createServer } from 'node:net';
 import { createWriteStream, existsSync, mkdirSync } from 'node:fs';
-import { rm } from 'node:fs/promises';
+import { readFile, rm } from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
@@ -2332,6 +2555,15 @@ const WEB_DIST = path.join(WEB_ROOT, 'dist');
 
 const READY_TIMEOUT_MS = 90_000;
 const SEED_TIMEOUT_MS = 120_000;
+
+/**
+ * How many extra ports a boot may try before giving up. Same reason as
+ * packages/server/test/helpers/twoInstanceHarness.ts: the port is handed to a
+ * child through the environment, so the listening socket cannot be passed along
+ * and the check-to-use window cannot be closed. Sized to absorb an unlucky
+ * burst, not to paper over a permanently occupied port.
+ */
+const PORT_COLLISION_RETRIES = 4;
 
 export interface SeededInstance {
   origin: string;
@@ -2411,6 +2643,20 @@ async function waitForReady(origin: string, proc: ChildProcess, logPath: string)
   }
 }
 
+/**
+ * True when a spawned instance died because something else owned its port.
+ * Read from the log rather than the exit code: the child exits 1 for every fatal
+ * boot error, so the code alone cannot tell a lost race from a real failure, and
+ * retrying a real failure turns one clear error into five.
+ */
+async function exitedOnPortCollision(logPath: string): Promise<boolean> {
+  try {
+    return /EADDRINUSE/.test(await readFile(logPath, 'utf8'));
+  } catch {
+    return false;
+  }
+}
+
 async function startSeededInstance(): Promise<RunningInstance> {
   if (!existsSync(path.join(WEB_DIST, 'index.html'))) {
     throw new Error(
@@ -2440,43 +2686,56 @@ async function startSeededInstance(): Promise<RunningInstance> {
     cwd: REPO_ROOT, env: seedEnv, timeoutMs: SEED_TIMEOUT_MS, label: 'seed',
   });
 
-  const port = await allocateEphemeralPort();
-  const origin = `http://127.0.0.1:${port}`;
-  const env: NodeJS.ProcessEnv = {
-    ...seedEnv,
-    NODE_ENV: 'test',
-    PORT: String(port),
-    HOST: '127.0.0.1',
-    DOMAIN: 'e2e.test.local',
-    // Spec section 3 T0 pins the LiveKit dev values for every instance the run
-    // boots; 127.0.0.1 is the Playwright form.
-    LIVEKIT_URL: 'ws://127.0.0.1:7880',
-    LIVEKIT_API_KEY: 'devkey',
-    LIVEKIT_API_SECRET: 'secret',
-    // No outbox loop, no health prober, no telemetry timer: this instance has
-    // no peers and the workers only add noise to the log.
-    DISABLE_FEDERATION_WORKERS: '1',
-    DISABLE_RATE_LIMITS: '1',
-  };
+  let lastError: unknown;
+  for (let attempt = 0; attempt <= PORT_COLLISION_RETRIES; attempt++) {
+    const port = await allocateEphemeralPort();
+    const origin = `http://127.0.0.1:${port}`;
+    const env: NodeJS.ProcessEnv = {
+      ...seedEnv,
+      NODE_ENV: 'test',
+      PORT: String(port),
+      HOST: '127.0.0.1',
+      DOMAIN: 'e2e.test.local',
+      // Spec section 3 T0 pins the LiveKit dev values for every instance the
+      // run boots; 127.0.0.1 is the Playwright form.
+      LIVEKIT_URL: 'ws://127.0.0.1:7880',
+      LIVEKIT_API_KEY: 'devkey',
+      LIVEKIT_API_SECRET: 'secret',
+      // No outbox loop, no health prober, no telemetry timer: this instance has
+      // no peers and the workers only add noise to the log.
+      DISABLE_FEDERATION_WORKERS: '1',
+      DISABLE_RATE_LIMITS: '1',
+    };
 
-  const proc = spawn('pnpm', ['exec', 'tsx', 'src/index.ts'], {
-    cwd: SERVER_ROOT,
-    env,
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  const logStream = createWriteStream(logPath);
-  proc.stdout?.pipe(logStream);
-  proc.stderr?.pipe(logStream);
+    const proc = spawn('pnpm', ['exec', 'tsx', 'src/index.ts'], {
+      cwd: SERVER_ROOT,
+      env,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    const logStream = createWriteStream(logPath);
+    proc.stdout?.pipe(logStream);
+    proc.stderr?.pipe(logStream);
 
-  try {
-    await waitForReady(origin, proc, logPath);
-  } catch (err) {
-    if (proc.exitCode === null && proc.signalCode === null) proc.kill('SIGKILL');
-    await rm(runDir, { recursive: true, force: true });
-    throw err;
+    try {
+      await waitForReady(origin, proc, logPath);
+      return { origin, port, dbPath, uploadDir, logPath, proc, runDir };
+    } catch (err) {
+      // Never leave a half-booted child behind: a survivor holds its port and
+      // makes the next allocation likelier to collide.
+      if (proc.exitCode === null && proc.signalCode === null) proc.kill('SIGKILL');
+      if (!(await exitedOnPortCollision(logPath))) {
+        await rm(runDir, { recursive: true, force: true });
+        throw err;
+      }
+      lastError = err;
+    }
   }
 
-  return { origin, port, dbPath, uploadDir, logPath, proc, runDir };
+  await rm(runDir, { recursive: true, force: true });
+  throw new Error(
+    `The fixture instance lost the port race ${PORT_COLLISION_RETRIES + 1} times in a row. ` +
+    `Last failure: ${lastError instanceof Error ? lastError.message : String(lastError)}`,
+  );
 }
 
 async function stopInstance(instance: RunningInstance): Promise<void> {
@@ -2505,7 +2764,41 @@ export { expect };
 EOF
 ```
 
-- [ ] **Step 6: Wire the scripts and the typecheck**
+- [ ] **Step 6: Keep vitest out of the Playwright directory**
+
+Vitest's default `include` is `**/*.{test,spec}.?(c|m)[jt]s?(x)`, so
+`e2e/smoke.spec.ts` is collected by `pnpm --filter @backspace/web test` and fails
+there: it imports `@playwright/test`, which refuses to run outside the Playwright
+runner. Exclude the directory in `packages/web/vite.config.ts`.
+
+Add the import at the top of the file, next to the existing ones:
+
+```ts
+import { configDefaults } from 'vitest/config';
+```
+
+and extend the existing `test` block:
+
+```ts
+  test: {
+    globals: true,
+    environment: 'jsdom',
+    setupFiles: ['./src/test/setup.ts'],
+    css: false,
+    // Playwright specs live in e2e/ and are run by `pnpm e2e`. Vitest's default
+    // include would collect them, and importing @playwright/test outside the
+    // Playwright runner throws. Spreading configDefaults.exclude keeps
+    // node_modules and .git excluded, which a bare array would drop.
+    exclude: [...configDefaults.exclude, 'e2e/**'],
+  },
+```
+
+- [ ] **Step 7: Prove the Playwright spec is no longer collected by vitest**
+
+Run: `pnpm --filter @backspace/web test`
+Expected: PASS, and no file named `e2e/smoke.spec.ts` in the reporter's list. Confirm with `pnpm --filter @backspace/web test 2>&1 | grep -c 'e2e/smoke.spec.ts'`, which must print `0`.
+
+- [ ] **Step 8: Wire the scripts and the typecheck**
 
 Edit `packages/web/package.json`: delete `"e2e:identity-deletion"` (its spec file does not exist, so the script has never run) and add:
 
@@ -2545,29 +2838,30 @@ cat > packages/web/tsconfig.e2e.json <<'EOF'
 EOF
 ```
 
-Add the artifacts directory to `.gitignore`, next to the other build output entries:
+Add the artifacts directories to `.gitignore`, next to the other build output entries:
 
 ```
-packages/web/e2e/.artifacts/
+packages/web/e2e-artifacts/
 packages/web/playwright-report/
+packages/web/test-results/
 ```
 
-- [ ] **Step 7: Run the smoke on both projects to verify it passes**
+- [ ] **Step 9: Run the smoke on both projects to verify it passes**
 
 Run: `pnpm --filter @backspace/web e2e`
 Expected: PASS, `6 passed` (three tests on each of `mobile-android` and `mobile-ios`).
 
-- [ ] **Step 8: Run the root typecheck**
+- [ ] **Step 10: Run the root typecheck**
 
 Run: `pnpm typecheck`
 Expected: PASS. If `tsc -p tsconfig.e2e.json` reports that `@playwright/test` types conflict with the DOM lib, it means the `lib` line above was dropped; restore it rather than widening `types`.
 
-- [ ] **Step 9: Commit**
+- [ ] **Step 11: Commit**
 
 ```bash
 git add packages/web/playwright.config.ts packages/web/tsconfig.e2e.json \
         packages/web/tsconfig.json packages/web/package.json packages/web/e2e \
-        pnpm-lock.yaml .gitignore
+        packages/web/vite.config.ts pnpm-lock.yaml .gitignore
 git -c user.name="Jannis Braun" -c user.email="151788261+TheZwiss@users.noreply.github.com" \
   commit -m "test(web): add the mobile Playwright projects and a seeded instance fixture" -m \
 "The screen gate of every later phase scores screenshots taken here, so the
@@ -2592,6 +2886,8 @@ lockfile on every run."
 ---
 
 ### Task 5: The `pnpm dev` smoke
+
+**After:** task 1 (it sources `env.sh`).
 
 **Files:**
 - Create: `scripts/mobile/dev-smoke.sh`
@@ -2673,6 +2969,12 @@ cat > scripts/mobile/dev-smoke.sh <<'EOF'
 # It starts `pnpm dev`, waits for the server's /api/health on 3005 and for the
 # Vite dev server's index.html on 5173, then shuts everything down.
 #
+# It BINDS 3005 and 5173, because that is what `pnpm dev` is configured to use
+# and the point of the check is that the real command works. Two of these cannot
+# run at once, and a leftover dev server blocks it. That case exits 2, not 1: it
+# is an operator condition, not a regression, and the merge agent logs the line
+# to RUN.md and retries rather than failing the merge.
+#
 # Exit codes:
 #   0  both halves came up
 #   1  one of them did not, or the process died
@@ -2681,8 +2983,11 @@ set -uo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$(cd "$here/../.." && pwd)"
+# Guarded: this script has to keep working in a task worktree where env.sh has
+# not been merged yet, and `set -u` would otherwise abort on the first unbound
+# variable it would have set.
 # shellcheck source=/dev/null
-. "$here/env.sh"
+[ -f "$here/env.sh" ] && . "$here/env.sh"
 
 server_port="${BACKSPACE_DEV_SERVER_PORT:-3005}"
 web_port="${BACKSPACE_DEV_WEB_PORT:-5173}"
@@ -2713,7 +3018,7 @@ set -m
 # `pnpm dev` runs the server with tsx, which needs a JWT secret and a database.
 # There is no .env in this worktree by design, so the values come from here and
 # the smoke never writes into the real data directory.
-export JWT_SECRET="$BACKSPACE_DEV_JWT_SECRET"
+export JWT_SECRET="${BACKSPACE_DEV_JWT_SECRET:-backspace-dev-smoke-fallback-jwt-signing-key-0000}"
 export DOMAIN="${DOMAIN:-dev.test.local}"
 export DB_PATH="${BACKSPACE_DEV_SMOKE_DB:-/tmp/backspace-dev-smoke/dev.db}"
 export UPLOAD_DIR="${BACKSPACE_DEV_SMOKE_UPLOADS:-/tmp/backspace-dev-smoke/uploads}"
@@ -2804,8 +3109,14 @@ process group down. Exit 0 means both halves came up, 1 means one did not, and
 2 means a required port was already in use before it started, which is a
 different problem from a broken server.
 
-It needs no `.env`: it exports a development `JWT_SECRET`, a `DOMAIN`, and a
-`DB_PATH` and `UPLOAD_DIR` under `/tmp`, so it never writes into `data/`.
+It binds 3005 and 5173 itself, because those are the ports `pnpm dev` is
+configured for and the point is that the real command works; two runs cannot
+overlap, and a leftover dev server is what exit 2 reports.
+
+It needs no `.env` and no `scripts/mobile/env.sh`: it sources `env.sh` only when
+that file is present, and otherwise falls back to its own development
+`JWT_SECRET`, `DOMAIN`, `DB_PATH` and `UPLOAD_DIR` under `/tmp`, so it never
+writes into `data/`.
 Override any of them with `BACKSPACE_DEV_SMOKE_DB`, `BACKSPACE_DEV_SMOKE_UPLOADS`,
 `BACKSPACE_DEV_SERVER_PORT`, `BACKSPACE_DEV_WEB_PORT` or
 `BACKSPACE_DEV_SMOKE_TIMEOUT`.
@@ -2823,8 +3134,10 @@ starts pnpm dev under job control so the whole process group can be taken down,
 waits for the health endpoint and for Vite's index.html, and exits.
 
 A port that is already in use exits 2 rather than 1, because that is an
-operator problem and not a regression. The script supplies its own JWT secret,
-domain, database and upload directory, so it works in a worktree with no .env
+operator problem and not a regression: the merge agent logs it and retries
+instead of failing the merge. The script sources scripts/mobile/env.sh only if
+that file is present and otherwise supplies its own JWT secret, domain, database
+and upload directory, so it works in a worktree that does not have env.sh yet
 and never writes into data/."
 ```
 
@@ -3245,7 +3558,16 @@ Expected: PASS, `# pass 5`, `# fail 0`.
 
 Not committed. It exists only to prove that a Capacitor shell builds, installs and is drivable on both devices before phase 2 depends on it.
 
+`npx cap add android` runs `./gradlew` immediately when `~/Library/Android/sdk`
+exists, and Gradle 8.14.3 does not run on the Java 25 that is first on `PATH`.
+So `env.sh` has to be sourced before the block, not after it: it is what sets
+`JAVA_HOME` to the JDK 21 and `ANDROID_HOME` to the SDK root.
+
 ```bash
+cd /Users/jbraun/backspace-mobile
+. scripts/mobile/env.sh
+. scripts/mobile/devices.env
+
 rm -rf /tmp/backspace-p0-smoke
 mkdir -p /tmp/backspace-p0-smoke/hello/www
 cd /tmp/backspace-p0-smoke/hello
@@ -3289,6 +3611,11 @@ Expected: `cap add android` and `cap add ios` both report success and `ls androi
 
 - [ ] **Step 6: Build, install and screenshot on the Android emulator, through the lock**
 
+Maestro rejects an absolute path in `takeScreenshot`; the name is relative and
+the artifacts land under the run's output directory. So the flow uses a bare
+name, the run names an output directory, and the PNG is located and copied
+afterwards.
+
 ```bash
 cd /Users/jbraun/backspace-mobile
 mkdir -p reports/P0-smoke
@@ -3303,23 +3630,54 @@ appId: com.backspace.smoke
 - extendedWaitUntil:
     visible: "Backspace smoke"
     timeout: 20000
-- takeScreenshot: /Users/jbraun/backspace-mobile/reports/P0-smoke/android
+- takeScreenshot: android
 YAML
 
 cd /tmp/backspace-p0-smoke/hello/android
-JAVA_HOME="$JAVA_HOME" ./gradlew --no-daemon assembleDebug
+./gradlew --no-daemon assembleDebug
 cd /Users/jbraun/backspace-mobile
 
+rm -rf /tmp/backspace-p0-smoke/out-android
 scripts/mobile/with-device.sh android bash -c '
   set -euo pipefail
+  cd /Users/jbraun/backspace-mobile
+  . scripts/mobile/env.sh
+  . scripts/mobile/devices.env
   scripts/mobile/boot-android.sh start
   adb install -r /tmp/backspace-p0-smoke/hello/android/app/build/outputs/apk/debug/app-debug.apk
-  maestro test /tmp/backspace-p0-smoke/flows/smoke-android.yaml
+  maestro test --test-output-dir /tmp/backspace-p0-smoke/out-android \
+    /tmp/backspace-p0-smoke/flows/smoke-android.yaml
 '
 echo "android smoke exit $?"
 ```
 
-Expected: Gradle prints `BUILD SUCCESSFUL`, `adb install` prints `Success`, Maestro prints a passing flow, and `reports/P0-smoke/android.png` exists.
+Expected: Gradle prints `BUILD SUCCESSFUL`, `adb install` prints `Success`, and Maestro prints a passing flow.
+
+`with-device.sh` runs the command with `exec`-style argument passing, not through
+a login shell, so the environment is not inherited from the caller. Sourcing
+`env.sh` and `devices.env` inside the `bash -c` block is what gives the boot
+script its `ANDROID_HOME` and the Gradle-free `adb` its `PATH`.
+
+- [ ] **Step 6b: Find the screenshot and copy it into the evidence directory**
+
+Maestro's artifact layout has changed between releases, so locate the file
+rather than assuming a path.
+
+```bash
+maestro --version
+find /tmp/backspace-p0-smoke/out-android -name '*.png' -print
+cp "$(find /tmp/backspace-p0-smoke/out-android -name 'android*.png' -print -quit)" \
+  reports/P0-smoke/android.png
+ls -l reports/P0-smoke/android.png
+```
+
+Expected: `find` prints at least one path ending in `android.png` (older Maestro
+versions place it directly in the output directory, newer ones under a
+per-flow subdirectory), and the copy lands a non-empty file. If `find` prints
+nothing, the version in use writes screenshots to the working directory instead:
+re-run the flow with `cd /tmp/backspace-p0-smoke/out-android` inside the locked
+block, then copy from there and record which layout applied in
+`reports/P0-smoke/notes.md`.
 
 If `extendedWaitUntil` cannot find the text, take spec section 9's fallback: the WebView accessibility tree did not expose it. Drop the `extendedWaitUntil` step, replace it with `- waitForAnimationToEnd: { timeout: 5000 }`, rerun, and write one line in `reports/P0-smoke/notes.md` saying the text assertion was dropped and why. The gate is a readable PNG, not the assertion.
 
@@ -3336,7 +3694,7 @@ appId: com.backspace.smoke
 - extendedWaitUntil:
     visible: "Backspace smoke"
     timeout: 20000
-- takeScreenshot: /Users/jbraun/backspace-mobile/reports/P0-smoke/ios
+- takeScreenshot: ios
 YAML
 
 cd /tmp/backspace-p0-smoke/hello
@@ -3352,18 +3710,25 @@ cd /Users/jbraun/backspace-mobile
 
 . scripts/mobile/env.sh
 . scripts/mobile/devices.env
+rm -rf /tmp/backspace-p0-smoke/out-ios
 scripts/mobile/with-device.sh ios bash -c '
   set -euo pipefail
+  cd /Users/jbraun/backspace-mobile
   . scripts/mobile/env.sh
   . scripts/mobile/devices.env
   scripts/mobile/boot-ios.sh start
   xcrun simctl install "$IOS_UDID" /tmp/backspace-p0-smoke/ios-build/Build/Products/Debug-iphonesimulator/App.app
-  maestro --device "$IOS_UDID" test /tmp/backspace-p0-smoke/flows/smoke-ios.yaml
+  maestro --device "$IOS_UDID" test --test-output-dir /tmp/backspace-p0-smoke/out-ios \
+    /tmp/backspace-p0-smoke/flows/smoke-ios.yaml
 '
 echo "ios smoke exit $?"
+
+cp "$(find /tmp/backspace-p0-smoke/out-ios -name 'ios*.png' -print -quit)" \
+  reports/P0-smoke/ios.png
+ls -l reports/P0-smoke/ios.png
 ```
 
-Expected: `** BUILD SUCCEEDED **`, a passing Maestro flow, and `reports/P0-smoke/ios.png` exists.
+Expected: `** BUILD SUCCEEDED **`, a passing Maestro flow, and a non-empty `reports/P0-smoke/ios.png`. The same artifact-layout fallback as step 6b applies here.
 
 If `xcodebuild` cannot resolve the Swift packages, run `xcodebuild -resolvePackageDependencies -project ios/App/App.xcodeproj -scheme App` once and repeat. If the app installs but Maestro cannot drive it, apply the same fallback as step 6 and note it.
 
@@ -3432,6 +3797,9 @@ cd /Users/jbraun/backspace-mobile
 . scripts/mobile/env.sh
 . scripts/mobile/devices.env
 
+# 0. The integration worktree follows the lockfile the merged tasks brought.
+pnpm install --offline || pnpm install
+
 # 1. The AVD exists and is listed.
 emulator -list-avds | grep -qx backspace-pixel && echo "1 OK avd listed"
 
@@ -3471,15 +3839,16 @@ node scripts/mobile/check-png.mjs reports/P0-smoke/android.png --min-width 300 -
   && node scripts/mobile/check-png.mjs reports/P0-smoke/ios.png --min-width 300 --min-height 600 \
   && echo "10 OK two readable screenshots"
 
-# 11. The repository itself is still whole.
+# 11. The repository itself is still whole. This is the level gate's full form.
 pnpm typecheck && echo "11 OK typecheck"
 pnpm -r test && echo "11b OK all package tests"
+pnpm --filter @backspace/web build && echo "11c OK web build"
 
 # 12. Nothing stray is staged or left behind.
 git status --short --untracked-files=all
 ```
 
-Expected output markers, in order: `1 OK avd listed`, `2 OK avd bootable`, `3 OK simulator booted`, `4 OK environment`, `5a OK usage exit 2`, `5 OK lock test green`, `6 OK seed test green`, `7 OK playwright green on both projects` (preceded by `6 passed` from Playwright: three tests on `mobile-android` and three on `mobile-ios`), `8 OK dev smoke green`, `9 OK livekit exit 0`, `10 OK two readable screenshots`, `11 OK typecheck`, `11b OK all package tests`, and an empty `git status`.
+Expected output markers, in order: `1 OK avd listed`, `2 OK avd bootable`, `3 OK simulator booted`, `4 OK environment`, `5a OK usage exit 2`, `5 OK lock test green`, `6 OK seed test green`, `7 OK playwright green on both projects` (preceded by `6 passed` from Playwright: three tests on `mobile-android` and three on `mobile-ios`), `8 OK dev smoke green`, `9 OK livekit exit 0`, `10 OK two readable screenshots`, `11 OK typecheck`, `11b OK all package tests`, `11c OK web build`, and an empty `git status`. An exit 2 from step 8 is a busy port, not a failure: free 3005 and 5173 and rerun that line.
 
 Teardown after the block, so the phase does not leave two devices running for hours:
 
@@ -3499,8 +3868,8 @@ scripts/mobile/livekit-dev.sh stop
 
 - Temurin 21, command-line tools, platform tools, the SDK components named by the Capacitor template, one `backspace-pixel` AVD on a Pixel 7 profile, `JAVA_HOME` at Temurin 21 with Java 25 left alone: task 1, steps 1 to 3. The template values are read rather than assumed and are quoted in step 2.
 - Maestro and `livekit-server --dev`, and the four `LIVEKIT_URL` hosts: task 1, steps 1 and 7 (`livekit_url_for`), task 6's documentation step.
-- One iOS simulator booted and pinned by UDID in `devices.env`: task 1, steps 4 and 12.
-- The device lock with pid and age reclaim, a thirty-minute wait and a distinct busy exit code: task 2 in full.
+- One iOS simulator booted and pinned by UDID in `devices.env`: pinned in task 1, step 4; booted in task 7, step 7, which is the first place a device is touched and the first place the lock is held.
+- The device lock with a pid, a refreshed heartbeat, a thirty-minute wait and a distinct busy exit code: task 2 in full.
 - Playwright with both mobile projects, browsers installed, the WebKit caveat, the dead script replaced: task 4.
 - The fixture instance on an ephemeral port with an isolated SQLite file, using the `twoInstanceHarness.ts` child-process pattern and the real production shape: task 4, step 5.
 - The seed with an admin and three users, two spaces, categories, text and voice channels, roles with overrides, about two hundred messages with replies, reactions, attachments with thumbnails through the existing pipeline, embeds inserted as rows, two one-on-one DMs, one group DM, pending friend requests, passwords printed once: task 3 in full.
@@ -3513,13 +3882,13 @@ scripts/mobile/livekit-dev.sh stop
 
 **Spec section 9 fallbacks.** The emulator boot fallback to an API 35 `google_apis` image appears in task 1, step 2 and again in task 7, step 6. The Maestro selection fallback appears in task 7, steps 6 and 7. The "Capacitor wants a newer JDK or SDK component than T0 installed" risk is answered by reading the template in task 1, step 2. The dead-lock-holder fallback is the reclaim in task 2.
 
-**Master plan I7.** Usernames, passwords and roles match the table exactly. Spaces, categories, channels, roles, the `#build-log` override, the message volume, the four attachments, the three embed rows, the two DMs, the group DM `Weekend Plans` and the pending `seed_bob` to `seed_carol` request all appear in `SPACE_PLANS`, `ATTACHMENT_PLANS`, `EMBED_PLANS` and `DM_PLANS`. The command is `pnpm --filter @backspace/server seed` with `DB_PATH`, and the refusal on a populated database is `DatabaseNotEmptyError`. Two additions beyond I7, both deliberate and both documented in `database.md`: read states for `seed_alice` so the unread affordances the rubric scores are visible on a fresh login, and an accepted `friend_requests` row alongside the friendship, because that is what the accept path leaves behind.
+**Master plan I7.** Usernames, passwords and roles match the table exactly, including the underscore form the register route's `[a-z0-9_]` rule requires. The role semantics follow I7's resolution rule: Orbit Station's `@everyone` carries only `VIEW_CHANNEL | READ_MESSAGE_HISTORY`, `Crew` adds the writing rights, `Guest` adds nothing, and the role-scoped `VIEW_CHANNEL` deny on `#build-log` is what hides the channel. `seed_alice` holds `Crew`, `seed_bob` holds `Guest`, and the seed test asserts the resolved bits for both in `#general` and `#build-log` through `computePermissions` from `packages/server/src/utils/permissions.ts`. The permission helpers are imported from `@backspace/shared/src/permissions.js`, the only subpath that exports them. Spaces, categories, channels, roles, the `#build-log` override, the message volume, the four attachments, the three embed rows, the two DMs, the group DM `Weekend Plans` and the pending `seed_bob` to `seed_carol` request all appear in `SPACE_PLANS`, `ATTACHMENT_PLANS`, `EMBED_PLANS` and `DM_PLANS`. The command is `pnpm --filter @backspace/server seed` with `DB_PATH`, and the refusal on a populated database is `DatabaseNotEmptyError`. Two additions beyond I7, both deliberate and both documented in `database.md`: read states for `seed_alice` so the unread affordances the rubric scores are visible on a fresh login, and an accepted `friend_requests` row alongside the friendship, because that is what the accept path leaves behind.
 
-**Master plan I8.** Every file name, the lock directory layout, the twenty-minute staleness, the thirty-minute wait and exit 75 are implemented verbatim in tasks 1 and 2.
+**Master plan I8.** Every file name, the lock directory layout (`pid` plus `heartbeat`), the sixty-second refresher killed by the exit trap, the ten-minute staleness, the thirty-minute wait and exit 75 are implemented verbatim in tasks 1 and 2. I8's rule that nothing inside the lock may block without a deadline is why `boot-android.sh` polls `adb devices` inside its own deadline instead of calling `adb wait-for-device`.
 
 **Master plan I9.** `RUN.md`, `HANDOFF.md`, `reports/P<n>.md` and `run-phase.sh` are all present; `run-phase.sh` was already committed as `8bc845bb`, so this phase adds nothing there.
 
-**Type consistency check.** `SeedCounts` field names are identical in the interface block, the implementation and all eight assertions in `seed-dev.test.ts`. `SeededInstance` fields (`origin`, `port`, `dbPath`, `uploadDir`, `logPath`) are identical in the interface block, the fixture and the smoke spec. `livekit_url_for` takes the same four targets in `env.sh`, `env.test.sh` and `voice.md`. The lock's four environment variables (`BACKSPACE_DEVICE_LOCK_ROOT`, `_WAIT_SECS`, `_STALE_SECS`, `_POLL_SECS`) are spelled the same in `with-device.sh` and `with-device.test.sh`.
+**Type consistency check.** `SeedCounts` field names are identical in the interface block, the implementation and all eight assertions in `seed-dev.test.ts`. `SeededInstance` fields (`origin`, `port`, `dbPath`, `uploadDir`, `logPath`) are identical in the interface block, the fixture and the smoke spec. `livekit_url_for` takes the same four targets in `env.sh`, `env.test.sh` and `voice.md`. The lock's five environment variables (`BACKSPACE_DEVICE_LOCK_ROOT`, `_WAIT_SECS`, `_STALE_SECS`, `_POLL_SECS`, `_HEARTBEAT_SECS`) are spelled the same in `with-device.sh` and `with-device.test.sh`, and the worker-scoped `instance` fixture sits in the worker type parameter in both the `Produces` block and the implementation.
 
 **Known risks carried forward, not defects in this plan.**
 

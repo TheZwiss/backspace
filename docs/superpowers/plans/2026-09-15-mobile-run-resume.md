@@ -10,13 +10,34 @@ about the run lives in a conversation; everything is in the worktree
 |---|---|
 | `docs/superpowers/specs/2026-09-15-mobile-app-run-design.md` | the approved design |
 | `docs/superpowers/plans/2026-09-15-mobile-run-master.md` | interfaces, task map, phase levels, workflow shape, report contract |
-| `docs/superpowers/plans/2026-09-15-mobile-run-P0.md`, `-P1.md` | detailed plans; `-P2.md` to `-P4.md` are written by each phase's first stage |
+| `docs/superpowers/plans/2026-09-15-mobile-run-P0.md` | the P0 plan, written with full code before the format was corrected; treat it as a verified reference for the tricky details (SDK ids, flags, selectors), not as a transcript |
+| `docs/superpowers/plans/2026-09-15-mobile-run-P0-review.md` | review findings still to apply to the P0 plan before P0 launches |
 | `docs/decisions/0001-mobile-client-architecture.md` | the ADR the run implements |
 | `OVERSEER.md` (git-excluded) | the prompt for the next phase process; its first line `Phase: P<n>` says which phase is next |
 | `RUN.md` (git-excluded) | the journal; the last lines say where the run stands |
 | `HANDOFF.md` (git-excluded) | what Jannis has to do on a phone, if anything, and where to write the result |
 | `reports/P<n>.md`, `reports/P<n>.json` (git-excluded) | one report per finished phase |
 | `scripts/mobile/run-phase.sh` | the launcher |
+
+## Decisions taken at close on 2026-09-15
+
+- **Plans are task briefs, not code.** Jannis's rule: the plan launches agents,
+  the agents write the code. Every phase plan from P1 on is a set of briefs of
+  thirty to sixty lines per task (files, interfaces consumed and produced,
+  tests to add, docs to update, acceptance criteria, commit subject), written
+  by the phase's first workflow stage from the master plan's task table. The
+  P1 plan that was being written in the old format was stopped and deleted.
+  Do not write code into plans again.
+- **All agents run on Opus.** The launcher passes `--model opus` to the phase
+  process and workflow agents inherit it.
+- **Token cost is the constraint.** Planning alone cost about 850k tokens,
+  mostly in code-heavy plans and repo-verifying reviews. A phase of the run
+  will cost several million. Before the first launch, decide a per-phase
+  ceiling and write it into `OVERSEER.md`; the phase process reads its own
+  usage from the workflow `budget` and stops cleanly when it is reached.
+- The session was closed by Jannis before P0 launched because the plan quota
+  was spent. Nothing has been executed: no tool installed, no code in the
+  repo, no phase launched.
 
 ## Starting a session
 

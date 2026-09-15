@@ -29,6 +29,7 @@ nohup caffeinate -dims \
   claude -p "$(cat OVERSEER.md)" \
     --output-format json \
     --dangerously-skip-permissions \
+    --model opus \
     > "$json" 2> "$log" &
 echo $! > "reports/P${phase}.pid"
 echo "P${phase} launched, pid $(cat "reports/P${phase}.pid"), result -> $json, stderr -> $log"
