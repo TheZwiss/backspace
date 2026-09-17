@@ -38,7 +38,7 @@ case "$mode" in
   resume)
     session="$(cat "$session_file")"
     run_id="$(grep -o 'run id wf_[a-z0-9-]*' RUN.md | tail -1 | cut -d' ' -f3)"
-    prompt="The previous process of this phase was terminated while its workflow ${run_id} was running. Continue phase P${phase} exactly as OVERSEER.md describes: relaunch the workflow now with the Workflow tool using the scriptPath recorded in RUN.md and resumeFromRunId '${run_id}'; completed agents return cached, interrupted ones run again. Task worktrees of interrupted agents have been removed and their branches deleted, so implementers start clean; do not reuse their commits. Then carry on to the phase end as OVERSEER.md says. Do not end your turn while the workflow is running."
+    prompt="The previous process of this phase was terminated while its workflow ${run_id} was running (usually the plan's usage limit; the limit has reset). Continue phase P${phase} exactly as OVERSEER.md describes: relaunch the workflow now with the Workflow tool using the scriptPath recorded in RUN.md and resumeFromRunId '${run_id}'; completed agents return cached, failed and interrupted ones run again. Stale task worktrees have been removed; task branches remain at their last commit, and any uncommitted work of an interrupted agent is gone, so that agent starts from its branch again. Then carry on to the phase end as OVERSEER.md says. Do not end your turn while the workflow is running."
     session_args=(--resume "$session")
     printf '%s resume P%s session %s workflow %s\n' "$started" "$phase" "$session" "$run_id" >> RUN.md
     ;;
