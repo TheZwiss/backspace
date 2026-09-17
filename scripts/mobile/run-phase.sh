@@ -37,10 +37,9 @@ case "$mode" in
     ;;
   resume)
     session="$(cat "$session_file")"
-    run_id="$(grep -o 'run id wf_[a-z0-9-]*' RUN.md | tail -1 | cut -d' ' -f3)"
-    prompt="The previous process of this phase was terminated while its workflow ${run_id} was running (usually the plan's usage limit; the limit has reset). Continue phase P${phase} exactly as OVERSEER.md describes: relaunch the workflow now with the Workflow tool using the scriptPath recorded in RUN.md and resumeFromRunId '${run_id}'; completed agents return cached, failed and interrupted ones run again. Stale task worktrees have been removed; task branches remain at their last commit, and any uncommitted work of an interrupted agent is gone, so that agent starts from its branch again. Then carry on to the phase end as OVERSEER.md says. Do not end your turn while the workflow is running."
+    prompt="The previous process of this phase was terminated while its workflow was running (usually the plan's usage limit; the limit has reset). Continue phase P${phase} exactly as OVERSEER.md describes. Find the most recent workflow you recorded in RUN.md and relaunch it now with the Workflow tool, using its scriptPath and resumeFromRunId so completed agents return cached. If the cache chain would replay stages that already finished (it is order-sensitive across parallel tasks), do what you did before instead: hand-author a continuation script that embeds the recorded state and starts each task at its next stage. Stale task worktrees have been removed; task branches remain at their last commit, and any uncommitted work of an interrupted agent is gone, so that agent starts from its branch again. Then carry on to the phase end as OVERSEER.md says. Do not end your turn while the workflow is running."
     session_args=(--resume "$session")
-    printf '%s resume P%s session %s workflow %s\n' "$started" "$phase" "$session" "$run_id" >> RUN.md
+    printf '%s resume P%s session %s\n' "$started" "$phase" "$session" >> RUN.md
     ;;
   *)
     echo "unknown mode $mode" >&2
