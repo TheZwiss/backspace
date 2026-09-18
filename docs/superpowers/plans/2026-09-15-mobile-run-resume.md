@@ -39,6 +39,34 @@ about the run lives in a conversation; everything is in the worktree
   was spent. Nothing has been executed: no tool installed, no code in the
   repo, no phase launched.
 
+## State on 2026-09-18 (P0 launched, stopped by hand at the end of L0)
+
+- P0 launched 2026-09-17. Level L0 (toolchain, device scripts, seed) ran
+  its implement, build gate and review stages; the plan's usage limit
+  interrupted the fix rounds once, and the phase process continued with a
+  hand-authored continuation workflow. Jannis asked for a stop, so the
+  phase was killed at the end of L0. L1 (P0.4 to P0.7) has not started.
+  `RUN.md` has the exact position; `reports/P0.md` does not exist yet.
+- `scripts/mobile/supervise-phase.sh <n> [start|resume]` now owns a phase:
+  it launches or resumes, waits, and on a usage-limit exit (HTTP 429)
+  cleans stale task worktrees and resumes the same session every thirty
+  minutes until accepted. It stops on `P<n> DONE` or `P<n> STOPPED`, and on
+  any other exit it writes the reason to `RUN.md` and stops for a human.
+  Run it detached: `nohup caffeinate -is scripts/mobile/supervise-phase.sh 0 resume > reports/P0.supervisor.log 2>&1 &`
+- The launcher sets `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0`; without it,
+  print mode kills the background workflow 600 s after the model's turn
+  ends. It also pins a session id per phase in `reports/P<n>.session`, so a
+  resume continues the same session and the phase process keeps its context.
+- Workflow resume is order-sensitive across parallel tasks: a plain
+  `resumeFromRunId` replayed implement stages. The phase process handles
+  that itself by hand-authoring a continuation script from the journal
+  (its resume prompt says so). Expect one such switch per interruption.
+- The runaway guard in `OVERSEER.md` is 12M output tokens per phase and is
+  never mentioned to agents; a healthy phase uses a fraction of it.
+- Cost so far: the first P0 process cost about 17 dollars API-equivalent
+  reading documents before it was replaced; the phase itself was at about
+  86 dollars when the limit first hit, with L0 nearly through review.
+
 ## Starting a session
 
 Start Claude Code in `~/backspace-public` (that is where the project memory
@@ -50,7 +78,7 @@ Continue the mobile app run. Read docs/superpowers/plans/2026-09-15-mobile-run-r
 
 The session then reads `RUN.md` and `OVERSEER.md`, decides whether a phase is
 running, finished or needs launching, and acts. It never does phase work
-itself; it launches phase processes and reads their reports.
+itself; it starts the supervisor for a phase and reads the phase's report.
 
 ## Before the first launch (once)
 
@@ -62,10 +90,11 @@ itself; it launches phase processes and reads their reports.
 
 ```
 cd ~/backspace-mobile
-scripts/mobile/run-phase.sh <n>
+nohup caffeinate -is scripts/mobile/supervise-phase.sh <n> start > reports/P<n>.supervisor.log 2>&1 &
 ```
 
-The script refuses unless `OVERSEER.md` names `Phase: P<n>`. It starts a
+The supervisor calls `scripts/mobile/run-phase.sh <n>` and resumes it across
+usage-limit windows. The launcher refuses unless `OVERSEER.md` names `Phase: P<n>`. It starts a
 headless process in the background, writes its pid to `reports/P<n>.pid`, its
 JSON result to `reports/P<n>.json` and its stderr to `reports/P<n>.launch.log`,
 and stamps the launch in `RUN.md`. The process appends to `RUN.md` while it
@@ -81,7 +110,8 @@ kill -0 "$(cat ~/backspace-mobile/reports/P<n>.pid)" && echo running || echo exi
 
 ## Pausing
 
-Kill the phase process: `kill "$(cat reports/P<n>.pid)"`. Task worktrees
+Kill the supervisor first (`pkill -f "supervise-phase.sh <n>"`), then the
+phase process: `kill "$(cat reports/P<n>.pid)"`. Task worktrees
 under the Claude worktree directory keep their branches; the workflow can be
 resumed with the run id recorded in `RUN.md`. Merged tasks are already on
 `feat/mobile-app`. Nothing else needs saving.
@@ -89,9 +119,9 @@ resumed with the run id recorded in `RUN.md`. Merged tasks are already on
 ## Resuming after a pause
 
 Say the starting sentence above. The session sees the launch stamp without a
-matching `DONE` line, checks the pid, and either relaunches the phase (the
-next process resumes the workflow from its recorded run id, completed agents
-return cached) or, if the phase actually finished, moves to the next one.
+matching `DONE` line, checks the pid, and either starts the supervisor in
+`resume` mode (the phase process resumes or continues its workflow, finished
+agents return cached) or, if the phase actually finished, moves to the next one.
 
 ## After a phase finishes
 
