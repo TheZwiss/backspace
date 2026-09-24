@@ -88,7 +88,8 @@ scripts/mobile/
   with-device.test.sh     shell test for the lock: serialisation, dead-pid reclaim, busy exit 75
   boot-android.sh         boots the AVD headless, waits for sys.boot_completed
   boot-ios.sh             boots the pinned simulator, waits for SpringBoard
-  livekit-dev.sh          start and stop livekit-server --dev with a pid file
+  livekit-dev.sh          start and stop livekit-server --dev with a pid file, serialised by a kernel flock
+  livekit-dev.test.sh     shell test for it: killed-holder lock, concurrent starts, busy exit 75, foreign listener
   livekit-check.mjs       mints a token and proves the dev server accepts it; exit 0 on success
   livekit-check.test.mjs  node --test cover for its argument and failure handling
   dev-smoke.sh            starts pnpm dev, proves /api/health and the Vite index.html, exits clean
@@ -125,6 +126,7 @@ packages/web/
 - Create: `scripts/mobile/boot-android.sh`
 - Create: `scripts/mobile/boot-ios.sh`
 - Create: `scripts/mobile/livekit-dev.sh`
+- Create: `scripts/mobile/livekit-dev.test.sh`
 - Create: `scripts/mobile/env.test.sh`
 - Verify present, create only if missing: `RUN.md`, `HANDOFF.md`, `reports/.gitkeep`
 
@@ -132,10 +134,10 @@ packages/web/
 - Consumes: nothing.
 - Produces, per master plan I8:
   - `scripts/mobile/env.sh`, sourced not executed, exports `JAVA_HOME`, `ANDROID_HOME`, `ANDROID_SDK_ROOT`, `ANDROID_AVD_HOME`, an extended `PATH`, `LIVEKIT_API_KEY=devkey`, `LIVEKIT_API_SECRET=secret`, `LIVEKIT_PORT=7880`, `LIVEKIT_URL`, `BACKSPACE_DEV_JWT_SECRET`, and the shell functions `mobile_lan_ip()` and `livekit_url_for <playwright|android|ios|lan>`.
-  - `scripts/mobile/devices.env`, sourced after `env.sh`, defines `AVD_NAME=backspace-pixel`, `ANDROID_SYSTEM_IMAGE`, `ANDROID_DEVICE_PROFILE`, `IOS_DEVICE_NAME`, `IOS_RUNTIME`, `IOS_UDID`.
+  - `scripts/mobile/devices.env`, sourced after `env.sh`, defines `AVD_NAME=backspace-pixel`, `ANDROID_SYSTEM_IMAGE`, `ANDROID_DEVICE_PROFILE`, `ANDROID_EMULATOR_PORT=5580`, `IOS_DEVICE_NAME`, `IOS_RUNTIME`, `IOS_UDID`, and exports `ANDROID_SERIAL=emulator-5580`. The adb client reads `ANDROID_SERIAL`; Maestro does not, so every Android `maestro` call passes `--device "$ANDROID_SERIAL"`, as the iOS calls pass `--device "$IOS_UDID"`.
   - `scripts/mobile/boot-android.sh` boots the AVD headless and exits 0 once `sys.boot_completed` is `1`; `stop` shuts it down.
   - `scripts/mobile/boot-ios.sh` boots `IOS_UDID` and exits 0 once SpringBoard is up; `stop` shuts it down.
-  - `scripts/mobile/livekit-dev.sh start|stop|status`, pid file `/tmp/backspace-livekit.pid`, log `/tmp/backspace-livekit.log`.
+  - `scripts/mobile/livekit-dev.sh start|stop|status`, pid file `/tmp/backspace-livekit.pid`, log `/tmp/backspace-livekit.log`. Exit 75 means port 7880 is held by a server this script did not start (waited on for `BACKSPACE_LIVEKIT_BUSY_TIMEOUT`, default 60 s, never adopted, never killed) or the start/stop lock stayed held; it is an operator condition, so wait and retry. Exit 1 means the server it launched did not come up.
 
 - [ ] **Step 1: Install the toolchain**
 
@@ -164,6 +166,7 @@ mkdir -p "$ANDROID_HOME"
 SDKMANAGER=/opt/homebrew/share/android-commandlinetools/cmdline-tools/latest/bin/sdkmanager
 yes | "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --licenses
 "$SDKMANAGER" --sdk_root="$ANDROID_HOME" \
+  "cmdline-tools;latest" \
   "platform-tools" \
   "platforms;android-36" \
   "build-tools;36.0.0" \
@@ -171,18 +174,21 @@ yes | "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --licenses
   "system-images;android-36;google_apis;arm64-v8a"
 ```
 
+`cmdline-tools;latest` is in that list because `avdmanager` and `sdkmanager` derive the SDK root from their own location (`-Dcom.android.sdkmanager.toolsdir` in their launchers) and ignore `ANDROID_HOME`: the homebrew copy sees none of the platforms and images installed under `$ANDROID_HOME` and cannot create the AVD. The homebrew cask is only the bootstrap that installs the SDK root's own copy; `env.sh` puts that copy first on `PATH`, and step 3 uses it.
+
 If `system-images;android-36;google_apis;arm64-v8a` is not offered, take the spec section 9 fallback and install `system-images;android-35;google_apis;arm64-v8a` instead, then use that string in `devices.env` in step 4 and write one line in `RUN.md` saying the image was moved to API 35. The fallback's `avdmanager create avd` needs `ANDROID_HOME` and `ANDROID_SDK_ROOT` exported in the same shell, exactly as step 3 does.
 
 - [ ] **Step 3: Create the AVD**
 
-`avdmanager` has no `--sdk_root` flag; it reads `ANDROID_HOME` and
-`ANDROID_SDK_ROOT` from the environment, so both must be exported in the same
-shell or it writes into the wrong SDK and the emulator cannot find the image.
+`avdmanager` has no `--sdk_root` flag and takes its SDK root from its own
+location, so the copy step 2 installed inside the SDK root is the one that sees
+the system image. `ANDROID_HOME` and `ANDROID_SDK_ROOT` are still exported in
+the same shell because the emulator reads them to find that image.
 
 ```bash
 export ANDROID_HOME="$HOME/Library/Android/sdk"
 export ANDROID_SDK_ROOT="$ANDROID_HOME"
-AVDMANAGER=/opt/homebrew/share/android-commandlinetools/cmdline-tools/latest/bin/avdmanager
+AVDMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager"
 echo no | "$AVDMANAGER" --silent create avd \
   --name backspace-pixel \
   --package "system-images;android-36;google_apis;arm64-v8a" \
@@ -328,14 +334,18 @@ if [ -z "${JAVA_HOME:-}" ] || ! printf '%s' "${JAVA_HOME}" | grep -q '21'; then
 fi
 export JAVA_HOME
 
-# A user-owned SDK root. The homebrew cask only supplies cmdline-tools; every
-# other component is installed here by sdkmanager --sdk_root.
+# A user-owned SDK root. Every component is installed here by sdkmanager
+# --sdk_root, including cmdline-tools;latest: avdmanager and sdkmanager derive
+# the SDK root from their own location and ignore ANDROID_HOME, so only the
+# copy inside the SDK root sees what is installed here. The homebrew cask's
+# copy stays on PATH behind it as the bootstrap for a fresh machine.
 export ANDROID_HOME="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
 export ANDROID_SDK_ROOT="$ANDROID_HOME"
 export ANDROID_AVD_HOME="${ANDROID_AVD_HOME:-$HOME/.android/avd}"
 
-BACKSPACE_CMDLINE_TOOLS=/opt/homebrew/share/android-commandlinetools/cmdline-tools/latest/bin
-export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$BACKSPACE_CMDLINE_TOOLS:$HOME/.maestro/bin:$PATH"
+BACKSPACE_SDK_CMDLINE_TOOLS="$ANDROID_HOME/cmdline-tools/latest/bin"
+BACKSPACE_BOOTSTRAP_CMDLINE_TOOLS=/opt/homebrew/share/android-commandlinetools/cmdline-tools/latest/bin
+export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$BACKSPACE_SDK_CMDLINE_TOOLS:$BACKSPACE_BOOTSTRAP_CMDLINE_TOOLS:$HOME/.maestro/bin:$PATH"
 
 # LiveKit dev credentials. `livekit-server --dev` hardcodes this pair; they are
 # not a secret and only ever reach a server bound to this machine.
@@ -639,7 +649,21 @@ scripts/mobile/livekit-dev.sh start && scripts/mobile/livekit-dev.sh status
 scripts/mobile/livekit-dev.sh stop
 ```
 
-Expected: `running <pid>`, then `[livekit-dev] ... stopped`.
+Expected: `running <pid>`, then `[livekit-dev] ... stopped pid <pid>`.
+
+The committed `livekit-dev.sh` goes beyond the block in step 11: `start` and
+`stop` are serialised by a kernel `flock` taken with `lockf(1)` on a descriptor
+the script holds, so a killed holder leaves no stale lock and concurrent starts
+share one server; a server is only "running" when the recorded pid is the
+listener; a foreign listener is waited on and reported with exit 75. Its shell
+test runs the real server on the real port under a private state prefix, and
+exits 75 without touching anything when port 7880 is already taken:
+
+```bash
+scripts/mobile/livekit-dev.test.sh
+```
+
+Expected: every line `ok`, final line `livekit-dev.test.sh: all checks passed`, exit status 0.
 
 - [ ] **Step 13: Initialise the run files and confirm the exclude entries**
 
@@ -3311,6 +3335,11 @@ chmod +x scripts/mobile/livekit-check.mjs
 Run: `scripts/mobile/livekit-dev.sh start && node --test scripts/mobile/livekit-check.test.mjs`
 Expected: PASS, `# pass 3`, `# fail 0`.
 
+If `livekit-dev.sh start` exits 75, port 7880 is held by a server it did not
+start (another run, a docker LiveKit) whose keys it cannot know. That is the
+spec section 9 operator condition, not a failure of this task: wait and rerun,
+never kill that process.
+
 Then the check on its own, the way the phase process runs it:
 
 ```bash
@@ -3646,13 +3675,18 @@ scripts/mobile/with-device.sh android bash -c '
   . scripts/mobile/devices.env
   scripts/mobile/boot-android.sh start
   adb install -r /tmp/backspace-p0-smoke/hello/android/app/build/outputs/apk/debug/app-debug.apk
-  maestro test --test-output-dir /tmp/backspace-p0-smoke/out-android \
+  maestro --device "$ANDROID_SERIAL" test --test-output-dir /tmp/backspace-p0-smoke/out-android \
     /tmp/backspace-p0-smoke/flows/smoke-android.yaml
 '
 echo "android smoke exit $?"
 ```
 
 Expected: Gradle prints `BUILD SUCCESSFUL`, `adb install` prints `Success`, and Maestro prints a passing flow.
+
+`--device "$ANDROID_SERIAL"` is required, not decoration. Maestro reads no
+`ANDROID_SERIAL`; without the flag it lists every connected device, and with
+more than one (a handoff phone, a second emulator, the booted iOS simulator) it
+stops on an interactive picker that never times out, inside the device lock.
 
 `with-device.sh` runs the command with `exec`-style argument passing, not through
 a login shell, so the environment is not inherited from the caller. Sourcing

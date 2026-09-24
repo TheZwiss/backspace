@@ -276,12 +276,14 @@ Files outside `src/` (`packages/server/scripts/**`, `packages/web/e2e/**`) are c
 
 ```
 scripts/mobile/env.sh            exports JAVA_HOME, ANDROID_HOME, PATH additions, LIVEKIT_* dev values
-scripts/mobile/devices.env       AVD_NAME=backspace-pixel, IOS_UDID=<pinned>
+scripts/mobile/devices.env       AVD_NAME=backspace-pixel, ANDROID_EMULATOR_PORT=5580, exported ANDROID_SERIAL=emulator-5580, IOS_UDID=<pinned>
 scripts/mobile/with-device.sh    usage: with-device.sh android|ios <command...>; exit 75 on busy timeout
-scripts/mobile/livekit-dev.sh    starts livekit-server --dev in the background, prints its pid file
+scripts/mobile/livekit-dev.sh    start|stop|status; starts livekit-server --dev in the background, prints its pid file; exit 75 when port 7880 stays held by a server it did not start (BACKSPACE_LIVEKIT_BUSY_TIMEOUT, default 60 s) or its flock stays held
 scripts/mobile/boot-android.sh   boots the AVD headless with -no-window -gpu swiftshader_indirect, waits for sys.boot_completed
 scripts/mobile/boot-ios.sh       boots IOS_UDID, waits for the springboard
 ```
+
+`ANDROID_SERIAL` pins adb only. Maestro ignores it and, with more than one device connected, blocks on an interactive picker, so every Android `maestro` call passes `--device "$ANDROID_SERIAL"` and every iOS call `--device "$IOS_UDID"`.
 
 Lock directory: `/tmp/backspace-device-<name>.lock/` containing `pid` and `heartbeat`. The holder refreshes `heartbeat` every sixty seconds from a background refresher that the exit trap kills. A waiter reclaims the lock when `kill -0 $pid` fails, or when `heartbeat` is older than ten minutes (a live holder cannot be that stale), and logs the reclaim. Wait at most thirty minutes, then exit 75. Every boot wait inside the lock has its own deadline; nothing inside the lock may block without one.
 
