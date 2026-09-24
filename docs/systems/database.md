@@ -589,3 +589,63 @@ Per-remote credential this user's client presents when registering or logging in
 **Lifecycle:** created get-or-create with `onConflictDoNothing` + re-read (first-writer-wins — a racing write never replaces a stored secret). Deleted by `tombstoneUser` (explicitly: a tombstone keeps the `users` row, so the CASCADE never fires and live credentials would otherwise outlive the account) and by `POST /api/users/@me/federation-identity/delete` in `soft`/`full` mode. **Not** deleted in `leave` mode — the remote account survives and keeps authenticating with the secret.
 
 **Migration note:** `0011` is a bare `CREATE TABLE`. It reads and rewrites nothing, so it is forward-safe on a populated database and idempotent on re-run. Restoring a **pre-**`0011` backup into a **post-**`0011` deployment works — `migrate()` re-applies `0011` on boot — but any credential rows written after the snapshot are lost, and the client will mint fresh secrets for those origins. Recovery is automatic while a remote token is still valid (`provisioned_at` comes back NULL, so `ensureRemoteCredential` rotates the remote onto the new secret); otherwise the user re-authenticates through the per-instance login form once. See `deployment.md`.
+
+## Development seed
+
+`packages/server/scripts/seed-dev.ts`, run as `pnpm --filter @backspace/server seed`
+with `DB_PATH` and `UPLOAD_DIR` pointing at the target instance, fills an empty
+database with a fixed fixture: four accounts (`seed_admin`, `seed_alice`,
+`seed_bob`, `seed_carol`), two spaces with categories, text and voice channels,
+two named roles (`Crew`, `Guest`) plus one `@everyone` per space and one channel
+override, 204 messages with replies and reactions, four image attachments with
+generated thumbnails, three link embeds written as rows rather than scraped, two
+one-on-one DMs, one group DM and one pending friend request. The paths are
+resolved through `config.ts`, so the repository `.env` and the `data/` defaults
+mean the same file to the seed as to the server.
+
+It refuses to run against a database that already holds a user row, and the
+refusal is a read on a read-only connection. The journal-mode switch, the
+migrations, `ensureDefaults` and the upload directory all come after that
+check, and a read-only connection never checkpoints, so the refusal writes
+nothing: the main file and any WAL a crashed server left behind stay byte for
+byte as found. Opening a WAL database read-only can still leave SQLite's empty
+`-wal` and `-shm` sidecars next to it; they hold no data.
+
+It can seed the empty database of a running server. A server holds one idle
+WAL connection on its file for its whole life, so the seed never asks for sole
+ownership of the file: it writes in WAL mode next to that connection, the
+refusal of a populated file answers at once, and the server sees the fixture
+without a restart. Seeds of the same file serialise on a lock of their own, an
+empty SQLite file in the OS temporary directory named after a hash of the
+target's real path, held for the whole run. The second seed waits there (up to
+30 s), then sees the finished fixture and refuses. The operating system drops
+that lock when its holder exits, so a crashed seed leaves nothing to reclaim;
+the empty lock file stays and is reused. Every row is written in one
+`BEGIN IMMEDIATE` transaction after the thumbnails exist, which counts users
+again first, so a user registered through a running server in the meantime
+still makes it refuse, and a failure leaves an empty database and no stray
+uploads rather than a half-seeded one. A target that stays write-locked by
+someone else for more than 5 s (a server mid-migration, a database browser
+with unsaved changes) ends the run with an error that says so.
+
+It writes through Drizzle directly, but every row matches what the routes would
+have written: `@everyone` is keyed by the space id, permission bitfields are
+decimal strings, one-on-one DM channels carry a null `owner_id`, friendship is a
+single row in one direction, embed rows carry the classifier's `embed_type`,
+`provider` and `embed_url`, and no DM message predates its channel. Message
+content, ordering and counts are identical on every run; ids are ordinary
+snowflakes and differ per run. Timestamps are offsets from the start of the
+current UTC day: the conversation covers twenty days, the channels and DMs
+interleave over overlapping windows of that span, and the newest message lands
+six hours before the day boundary, so it is always dated yesterday and relative
+labels in screenshots stay stable whenever they are taken.
+
+The role tiers are shaped the way resolution can actually produce them. Because
+`computePermissions` starts from `@everyone` and ORs the assigned roles, never
+subtracting, Orbit Station's `@everyone` carries only `VIEW_CHANNEL` and
+`READ_MESSAGE_HISTORY`, `Crew` adds the writing rights, and `Guest` adds
+nothing, so a Guest reads and does not write. A role-scoped channel override on
+`#build-log` denies `VIEW_CHANNEL` to `Guest`, which is what hides the channel.
+`seed_alice` holds `Crew` and `seed_bob` holds `Guest`; bob's older messages in
+the other channels are history from before the demotion. Kobold Guild keeps the
+product default in its `@everyone` so a flow can post there without a role.

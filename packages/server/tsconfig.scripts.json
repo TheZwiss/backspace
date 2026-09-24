@@ -1,0 +1,11 @@
+{
+  // Type-checks packages/server/scripts/, which the main tsconfig cannot: it
+  // sets rootDir to ./src because that is what `pnpm build` emits, and a file
+  // outside rootDir is a hard error. Same pattern as tsconfig.e2e.json.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "rootDir": "."
+  },
+  "include": ["src/**/*", "scripts/**/*"]
+}
