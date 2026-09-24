@@ -30,7 +30,7 @@
 
 | Phase | Detailed plan | Tasks | Concurrency | Device-gated tasks |
 |---|---|---|---|---|
-| P0 | written now | P0.1 to P0.7 | 3 | P0.7 |
+| P0 | written now | P0.1 to P0.8 | 3 | P0.7, P0.8 |
 | P1 | written now | P1.1 to P1.14 | 3 | none (Playwright only) |
 | P2 | written at phase start | P2.1 to P2.14 | 3 | P2.5, P2.6, P2.9, P2.10 |
 | P3 | written at phase start | P3.1 to P3.7 | 3 | P3.2, P3.5, P3.6 |
@@ -42,7 +42,7 @@ Dependency rule, expressed as levels so it is implementable with `pipeline()` an
 
 | Phase | L0 | L1 | L2 |
 |---|---|---|---|
-| P0 | P0.1, P0.2, P0.3 | P0.4, P0.5, P0.6, P0.7 | |
+| P0 | P0.1, P0.2, P0.3 | P0.4, P0.5, P0.6, P0.7 | P0.8 |
 | P1 | P1.1, P1.3, P1.4, P1.6, P1.9 | P1.2, P1.5, P1.7, P1.10, P1.11, P1.12, P1.13 | P1.8, P1.14 |
 
 P2 to P4 levels are derived the same way by the phase's plan-writing stage from the "After" columns below.
@@ -337,6 +337,8 @@ Implementation note for the phase process: the Workflow tool's per-agent worktre
 | P0.5 | Dev smoke `scripts/mobile/dev-smoke.sh`: starts `pnpm dev`, waits for `/api/health` on 3005 and `index.html` on 5173, kills the whole process tree, exits clean; documented in `docs/systems/deployment.md` | `scripts/mobile/dev-smoke.sh` | P0.1 | runs green on the integration branch |
 | P0.6 | LiveKit dev check: a Node script `scripts/mobile/livekit-check.mjs` that mints a token with `livekit-server-sdk` against the dev keys, connects with `livekit-client` in Node (or verifies the `/rtc/validate` endpoint) and exits 0; the env block in `docs/systems/voice.md` | `scripts/mobile/livekit-check.mjs`, `docs/systems/voice.md` | P0.1 | exits 0 |
 | P0.7 | Emulator smoke: a throwaway Capacitor hello app in the scratchpad (not committed), installed on the AVD and the simulator through the lock, one Maestro flow per platform with `takeScreenshot`, a PNG header check; writes `reports/P0-smoke/` | scratchpad, `reports/` | P0.1, P0.2 | two readable PNGs |
+
+| P0.8 | Native feasibility spike, emulator only: does a UnifiedPush notification arrive with the app force-stopped and no Google services, and does native LiveKit audio survive a foreground service with the screen off for five minutes; a spike, so the only commit is the findings document | `docs/superpowers/specs/2026-09-24-native-feasibility-spike.md`, `reports/P0-spike/` (excluded), scratchpad | P0.6, P0.7 | the document carries one verdict line per question with evidence paths that exist |
 
 `RUN.md`, `HANDOFF.md`, `OVERSEER.md` and `reports/` already exist in the integration worktree and are listed in the repository's `info/exclude`; P0 does not create them.
 

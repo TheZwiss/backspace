@@ -36,6 +36,7 @@ lists. Every task in a level merges before the next level starts.
 |---|---|---|
 | L0 | Task 1 (P0.1), Task 2 (P0.2), Task 3 (P0.3) | No task here needs another's output. |
 | L1 | Task 4 (P0.4), Task 5 (P0.5), Task 6 (P0.6), Task 7 (P0.7) | Task 4 needs the seed from task 3; task 5 sources `env.sh` from task 1; task 6 needs the LiveKit install from task 1; task 7 needs the boot scripts from task 1 and the lock from task 2. |
+| L2 | Task 8 (P0.8) | The spike reuses the throwaway app, the emulator and the flows from task 7, and the LiveKit dev server from task 6. |
 
 The per-task "after" lines in the task headers stay: they say what a task reads,
 which an implementer needs even when the schedule is level based.
@@ -3785,6 +3786,72 @@ It was written for the phase-0 smoke, where a throwaway Capacitor app was built,
 installed and driven on both the emulator and the simulator through the device
 lock, and it is what every later screen gate runs before a judge sees a PNG."
 ```
+
+---
+
+### Task 8: Native feasibility spike (P0.8)
+
+**This task is a spike.** Its deliverable is an answer, not shipped code.
+Nothing it builds is committed except the findings document. It exists because
+the two hardest native unknowns otherwise surface first in phase 3, after two
+phases of work, and each one can move the run's finish line.
+
+**After:** task 6 (LiveKit dev server), task 7 (throwaway app, booted emulator,
+Maestro flows, device lock).
+
+**Files:**
+- Create: `docs/superpowers/specs/2026-09-24-native-feasibility-spike.md` (the only commit)
+- Scratchpad only, never committed: the throwaway app from task 7, extended
+- Write: `reports/P0-spike/` for logs, screenshots and `logcat` extracts
+
+**Interfaces:** consumes nothing from the run's interface blocks. Produces no
+code interface. Produces the findings document that the phase 3 plan-writing
+stage reads before it writes its briefs.
+
+**Question 1: does a push arrive with the app not running, without Google services?**
+The AVD uses a `google_apis` image, which has no Play Store and no Firebase
+messaging, and that is deliberate: the ADR's decision D6 is a Web Push wire
+format delivered by UnifiedPush, so the run must not depend on Google's
+transport. Install a UnifiedPush distributor on the emulator from an APK
+(`ntfy` publishes one; the F-Droid build is fine), register the throwaway app
+against it, force-stop the app, publish a message to the topic, and record
+whether the notification arrives, how long it took, and the payload size limit
+the distributor enforces. Run the distributor against a **locally run ntfy
+server**, reached from the emulator at `10.0.2.2`. Do not publish anything to
+the public `ntfy.sh` instance and put no real data in a test payload; if no
+local server can be installed, record that the question is unanswered rather
+than sending test traffic to a third party.
+
+**Question 2: does native LiveKit audio survive a foreground service?**
+With `livekit-server --dev` running on the host, have the throwaway app connect
+as a participant, publish a synthetic audio track, start a foreground service,
+then background the app and turn the screen off for five minutes. Record
+whether the track is still published at the end, whether the server still sees
+the participant, what the audio-focus and routing calls return on API 36, and
+any `logcat` line where the system kills or throttles the service.
+
+**What this spike cannot answer, and must say so:** real acoustic quality,
+battery cost, doze behaviour on your actual phone's OEM Android, and iOS push
+at all (no paid account, and the simulator has no push transport). Those stay
+with handoffs H1 to H3.
+
+**Acceptance:**
+- The findings document exists and opens with one verdict line per question:
+  `works`, `works with a caveat`, or `blocked`, each with the evidence path
+  under `reports/P0-spike/`.
+- Every verdict names the exact commands and versions that produced it, so
+  phase 3 can reproduce the result rather than trust it.
+- A `blocked` or caveated verdict ends with a proposed fallback written in the
+  shape of the spec's section 9 entries, and the task's result flags that spec
+  section 9 needs the entry added.
+- The throwaway app is not committed and the repository is clean apart from the
+  findings document.
+- No handoff is required: everything runs on the emulator, under the device lock.
+
+**Gate:** the findings document has both verdict lines with evidence paths that
+exist on disk.
+
+**Commit subject:** `docs: native feasibility spike for push and background voice`
 
 ---
 

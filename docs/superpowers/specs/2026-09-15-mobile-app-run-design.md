@@ -763,6 +763,14 @@ Decided now so no agent stalls on them at three in the morning:
   pins.
 - The UnifiedPush connector lacks Web Push key generation in the installed
   version: keys are generated in Kotlin with `java.security` ECDH on P-256.
+- The feasibility spike (P0.8) finds UnifiedPush cannot deliver without Google
+  services on the emulator: T4's push work is written against the Web Push wire
+  format anyway (it is the ADR's D6 decision and the desktop relay needs it),
+  its emulator verification becomes a handoff on the real phone, and the spike
+  document says so. If the spike finds native LiveKit cannot hold a published
+  track under a foreground service, T5 keeps the media plane but the background
+  requirement drops to foreground-only voice, recorded in `voice.md` and in the
+  ADR follow-up notes.
 - The gates park more than a third of a phase: the run stops and reports.
 - The device lock is held by a dead process: reclaimed after twenty minutes
   by the next waiter, logged.

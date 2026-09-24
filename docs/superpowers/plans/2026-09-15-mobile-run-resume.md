@@ -80,6 +80,16 @@ Where the work stands:
   `mobile/probe-wt` (59de7043) is an old throwaway probe and can be deleted.
 - L0 still owes: re-review of the fix rounds, three merges under the merge
   lock, and the L0 level gate. L1 (P0.4 to P0.7) has not started.
+- P0 gained an eighth task on 2026-09-24, after the run had stopped: P0.8, a
+  native feasibility spike in a new level L2. It answers on the emulator
+  whether a UnifiedPush notification arrives with the app force-stopped and no
+  Google services, and whether native LiveKit audio survives a foreground
+  service with the screen off. Both were otherwise first tested in phase 3,
+  two phases of work later, and either can move the finish line. It is a
+  spike, so it commits only a findings document; the phase 3 plan-writing
+  stage reads it. The spec's section 9 carries the fallbacks for a negative
+  verdict. `OVERSEER.md` names the new level, so the resumed phase picks it up
+  without any further instruction.
 - `reports/P0.md` does not exist; no phase report has been written.
 - The machine is already provisioned by P0.1: JDK 21 (Microsoft 21.0.9),
   Android SDK 36 under `~/Library/Android/sdk` with platform-tools 37.0.1,
