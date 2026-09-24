@@ -11,13 +11,16 @@ about the run lives in a conversation; everything is in the worktree
 | `docs/superpowers/specs/2026-09-15-mobile-app-run-design.md` | the approved design |
 | `docs/superpowers/plans/2026-09-15-mobile-run-master.md` | interfaces, task map, phase levels, workflow shape, report contract |
 | `docs/superpowers/plans/2026-09-15-mobile-run-P0.md` | the P0 plan, written with full code before the format was corrected; treat it as a verified reference for the tricky details (SDK ids, flags, selectors), not as a transcript |
-| `docs/superpowers/plans/2026-09-15-mobile-run-P0-review.md` | review findings still to apply to the P0 plan before P0 launches |
+| `docs/superpowers/plans/2026-09-15-mobile-run-P0-review.md` | the nineteen review findings on the P0 plan, all applied in commit 9936543c; keep for spot-checks |
 | `docs/decisions/0001-mobile-client-architecture.md` | the ADR the run implements |
 | `OVERSEER.md` (git-excluded) | the prompt for the next phase process; its first line `Phase: P<n>` says which phase is next |
 | `RUN.md` (git-excluded) | the journal; the last lines say where the run stands |
 | `HANDOFF.md` (git-excluded) | what Jannis has to do on a phone, if anything, and where to write the result |
 | `reports/P<n>.md`, `reports/P<n>.json` (git-excluded) | one report per finished phase |
-| `scripts/mobile/run-phase.sh` | the launcher |
+| `scripts/mobile/supervise-phase.sh` | the supervisor: owns a phase and resumes it across usage-limit windows |
+| `scripts/mobile/run-phase.sh` | the launcher the supervisor calls |
+| `reports/P<n>.session`, `reports/P<n>.pid` (git-excluded) | the phase's pinned session id and last process id |
+| `reports/P<n>.supervisor.log`, `reports/P<n>.launch.log` (git-excluded) | supervisor output and the phase process's stderr |
 
 ## Decisions taken at close on 2026-09-15
 
@@ -36,36 +39,105 @@ about the run lives in a conversation; everything is in the worktree
   ceiling and write it into `OVERSEER.md`; the phase process reads its own
   usage from the workflow `budget` and stops cleanly when it is reached.
 - The session was closed by Jannis before P0 launched because the plan quota
-  was spent. Nothing has been executed: no tool installed, no code in the
-  repo, no phase launched.
+  was spent. (Superseded: P0 has since launched. See the state section below.)
+- The per-phase ceiling decided at the first launch became a *runaway guard*
+  instead, for the reason recorded in the state section.
 
-## State on 2026-09-18 (P0 launched, stopped by hand at the end of L0)
+## State on 2026-09-24 (P0 launched, interrupted inside level L0)
 
-- P0 launched 2026-09-17. Level L0 (toolchain, device scripts, seed) ran
-  its implement, build gate and review stages; the plan's usage limit
-  interrupted the fix rounds once, and the phase process continued with a
-  hand-authored continuation workflow. Jannis asked for a stop, so the
-  phase was killed at the end of L0. L1 (P0.4 to P0.7) has not started.
-  `RUN.md` has the exact position; `reports/P0.md` does not exist yet.
-- `scripts/mobile/supervise-phase.sh <n> [start|resume]` now owns a phase:
-  it launches or resumes, waits, and on a usage-limit exit (HTTP 429)
-  cleans stale task worktrees and resumes the same session every thirty
-  minutes until accepted. It stops on `P<n> DONE` or `P<n> STOPPED`, and on
-  any other exit it writes the reason to `RUN.md` and stops for a human.
-  Run it detached: `nohup caffeinate -is scripts/mobile/supervise-phase.sh 0 resume > reports/P0.supervisor.log 2>&1 &`
-- The launcher sets `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0`; without it,
-  print mode kills the background workflow 600 s after the model's turn
-  ends. It also pins a session id per phase in `reports/P<n>.session`, so a
-  resume continues the same session and the phase process keeps its context.
-- Workflow resume is order-sensitive across parallel tasks: a plain
-  `resumeFromRunId` replayed implement stages. The phase process handles
-  that itself by hand-authoring a continuation script from the journal
-  (its resume prompt says so). Expect one such switch per interruption.
-- The runaway guard in `OVERSEER.md` is 12M output tokens per phase and is
-  never mentioned to agents; a healthy phase uses a fraction of it.
-- Cost so far: the first P0 process cost about 17 dollars API-equivalent
-  reading documents before it was replaced; the phase itself was at about
-  86 dollars when the limit first hit, with L0 nearly through review.
+Nothing is running. No supervisor, no phase process, no agents, no task
+worktrees. The last run activity was 2026-09-18T00:19Z.
+
+What happened, in order:
+
+1. P0 launched 2026-09-17. The first process died to the print-mode
+   background wait ceiling; the launcher now disables it.
+2. Level L0 (P0.1 toolchain, P0.2 device scripts, P0.3 seed) went through
+   implement, build gate, a three-lens review panel and adversarial
+   verification of every finding.
+3. The plan's usage limit (HTTP 429) killed the process during the review
+   fix rounds. The supervisor resumed it, and the phase process continued
+   with a hand-authored continuation workflow.
+4. Jannis asked for a stop. The supervisor was killed so nothing could
+   auto-resume, and a watcher was set to kill the phase at the L0 gate.
+   The usage limit hit first, so the phase died mid-L0 before the gate.
+   The watcher therefore never wrote a stop line; `RUN.md` ends with the
+   supervisor-stopped line, and `reports/P0.json` records the 429.
+
+Where the work stands:
+
+- Nothing is merged into `feat/mobile-app` yet. The branch holds only run
+  infrastructure and documents, and is clean.
+- All three L0 tasks kept their work on task branches, each with its review
+  fix round committed:
+
+  | Task | Branch | Commit at stop |
+  |---|---|---|
+  | P0.1 toolchain and scripts | `mobile/t0-toolchain` | 7f08af2c |
+  | P0.2 device lock | `mobile/t0-device-lock` | 6001688e |
+  | P0.3 development seed | `mobile/t0-seed` | d4e22ced |
+
+  `mobile/probe-wt` (59de7043) is an old throwaway probe and can be deleted.
+- L0 still owes: re-review of the fix rounds, three merges under the merge
+  lock, and the L0 level gate. L1 (P0.4 to P0.7) has not started.
+- `reports/P0.md` does not exist; no phase report has been written.
+- The machine is already provisioned by P0.1: JDK 21 (Microsoft 21.0.9),
+  Android SDK 36 under `~/Library/Android/sdk` with platform-tools 37.0.1,
+  build-tools 36.0.0, emulator 37.1.11, the arm64 google_apis system image,
+  and `cmdline-tools;latest` 23.0. The Homebrew command-line-tools cask is
+  only the bootstrap; `avdmanager` derives its SDK root from its own
+  location, so the copy inside `~/Library/Android/sdk` is the one that works.
+
+To resume:
+
+```
+cd ~/backspace-mobile
+nohup caffeinate -is scripts/mobile/supervise-phase.sh 0 resume > reports/P0.supervisor.log 2>&1 &
+```
+
+The phase process continues the same session, finds its latest workflow in
+`RUN.md`, and either resumes it or hand-authors a continuation. Tell it that
+the three L0 branches already carry their fix rounds so it does not redo them.
+
+## How the run survives its own environment
+
+- `scripts/mobile/supervise-phase.sh <n> [start|resume]` owns a phase: it
+  launches or resumes, waits for the process, and on a usage-limit exit
+  cleans stale task worktrees, waits thirty minutes and resumes the same
+  session, repeating until accepted. It stops on `P<n> DONE` or
+  `P<n> STOPPED`; any other exit is written to `RUN.md` and it stops for a
+  human. The interactive session cannot do this itself: the usage limit hits
+  the session and the phase process at the same moment.
+- The launcher sets `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0`. Without it,
+  print mode kills the background workflow 600 s after the model's turn ends.
+  It also pins a session id per phase in `reports/P<n>.session`.
+- Workflow `resumeFromRunId` is order-sensitive across parallel tasks: in
+  practice it replayed implement stages instead of resuming after them. The
+  phase process is told to hand-author a continuation script from the
+  workflow journal when that happens. Expect one such switch per interruption.
+- `OVERSEER.md` carries a runaway guard of 12M output tokens per phase,
+  checked only between levels, and agents are never told about it. An earlier
+  version framed it as a 3M ceiling; that was replaced because a coordinator
+  that knows a budget passes cost pressure into agent prompts and the work
+  gets cut short. A healthy phase uses a fraction of the guard.
+- Cost seen so far: about 17 dollars API-equivalent for the discarded first
+  process, and about 86 dollars for the phase up to the first limit, with L0
+  through review. Merges and the level gate were not reached.
+
+## Cleaning up before a resume
+
+The supervisor does this itself, but by hand:
+
+```
+git -C ~/backspace-public worktree list | grep wf_          # stale task worktrees
+git -C ~/backspace-public worktree remove --force <path>    # remove each
+git -C ~/backspace-public worktree prune
+rm -rf /tmp/backspace-merge.lock                            # only if its pid is dead
+```
+
+Task worktrees live under `~/backspace-public/.claude/worktrees/`, which is
+git-ignored and shares the repository. Jannis's own working tree is never
+touched by the run.
 
 ## Starting a session
 
@@ -83,6 +155,8 @@ itself; it starts the supervisor for a phase and reads the phase's report.
 ## Before the first launch (once)
 
 1. In Claude Code, set the workflow size guideline to dynamic in `/config`.
+   Without it a phase workflow is capped at fifteen agents, which is far
+   below what a phase needs.
 2. Keep the Mac on power. The launcher runs `caffeinate` itself.
 3. Optional until H3: sign in to Xcode with the free Apple ID.
 
@@ -111,10 +185,14 @@ kill -0 "$(cat ~/backspace-mobile/reports/P<n>.pid)" && echo running || echo exi
 ## Pausing
 
 Kill the supervisor first (`pkill -f "supervise-phase.sh <n>"`), then the
-phase process: `kill "$(cat reports/P<n>.pid)"`. Task worktrees
-under the Claude worktree directory keep their branches; the workflow can be
-resumed with the run id recorded in `RUN.md`. Merged tasks are already on
-`feat/mobile-app`. Nothing else needs saving.
+phase process: `kill "$(cat reports/P<n>.pid)"`. In that order, or the
+supervisor relaunches what you just killed. Task branches keep every
+committed stage, so a stopped task resumes from its branch; uncommitted work
+of an agent that was mid-edit is lost and that agent runs again. Merged tasks
+are already on `feat/mobile-app`. Nothing else needs saving.
+
+A phase that dies on the usage limit is the same situation: leave it, or
+start the supervisor in `resume` mode when the limit resets.
 
 ## Resuming after a pause
 
