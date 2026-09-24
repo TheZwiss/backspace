@@ -72,11 +72,24 @@ process.env.UPLOAD_DIR = path.join(RESOLVER_DIR, 'uploads');
 process.env.BACKUP_DISABLED = 'true';
 
 /**
+ * The budget for every test in this file that does not state a larger one.
+ * A full seed hashes the four account passwords with the register route's own
+ * helper at its production cost of 12 rounds, and bcryptjs is pure JavaScript,
+ * so one seed is about 1.2 s of CPU on an idle machine and the tests that seed
+ * twice or also verify the hashes take about 2.5 s. Vitest's 5 s default is
+ * only twice that, and a full monorepo run tests several packages at once:
+ * with the CPU shared that way these tests went past 5 s while doing nothing
+ * wrong. 30 s covers a machine several times oversubscribed and still ends a
+ * seed that really hangs well inside the run.
+ */
+const SEED_TEST_TIMEOUT_MS = 30_000;
+
+/**
  * The seed is what every screenshot in the mobile run shows and what the phone
  * handoffs sign into, so it is worth a test that actually seeds a database
  * rather than one that asserts the script parses.
  */
-describe('seedDatabase', () => {
+describe('seedDatabase', { timeout: SEED_TEST_TIMEOUT_MS }, () => {
   let workDir: string;
   let dbPath: string;
   let uploadDir: string;
@@ -400,7 +413,7 @@ describe('seedDatabase', () => {
     expect(readFileSync(dbPath).equals(dbBefore)).toBe(true);
     expect(readFileSync(walPath).equals(walBefore)).toBe(true);
     expect(existsSync(otherUploads)).toBe(false);
-  }, 30_000);
+  });
 
   it('seeds an empty database a running server holds open, then refuses it without waiting', async () => {
     // The shape of a running server's handle (src/db/index.ts): one long-lived
