@@ -120,6 +120,8 @@ packages/web/
 
 ### Task 1: Toolchain and the device environment
 
+> **Superseded by the committed files (2026-09-25).** The step blocks of this task no longer match `scripts/mobile/` as merged in `af09c769` and its fix rounds (the serial in `devices.env`, `-port` in `boot-android.sh`, the bounded `bootstatus` in `boot-ios.sh`, the JAVA_HOME check in `env.sh`, the `livekit-dev.test.sh` file). Read the scripts and master plan I8 and I8a; never copy these blocks.
+
 **Files:**
 - Create: `scripts/mobile/env.sh`
 - Create: `scripts/mobile/devices.env`

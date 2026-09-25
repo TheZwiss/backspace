@@ -37,7 +37,18 @@ case "$mode" in
     ;;
   resume)
     session="$(cat "$session_file")"
+    # The runaway guard is a prompt directive and does not carry into a resumed
+    # session on its own (P0 ran unguarded after its first session), so every
+    # resume restates the guard line from OVERSEER.md.
+    guard="$(grep -E '^\+[0-9]+k$' OVERSEER.md | head -n 1 || true)"
     prompt="The previous process of this phase was terminated while its workflow was running (usually the plan's usage limit; the limit has reset). Continue phase P${phase} exactly as OVERSEER.md describes. Find the most recent workflow you recorded in RUN.md and relaunch it now with the Workflow tool, using its scriptPath and resumeFromRunId so completed agents return cached. If the cache chain would replay stages that already finished (it is order-sensitive across parallel tasks), do what you did before instead: hand-author a continuation script that embeds the recorded state and starts each task at its next stage. Stale task worktrees have been removed; task branches remain at their last commit, and any uncommitted work of an interrupted agent is gone, so that agent starts from its branch again. Then carry on to the phase end as OVERSEER.md says. Do not end your turn while the workflow is running."
+    if [ -n "$guard" ]; then
+      prompt="${prompt}
+
+The runaway guard from OVERSEER.md, restated for this session:
+
+${guard}"
+    fi
     session_args=(--resume "$session")
     printf '%s resume P%s session %s\n' "$started" "$phase" "$session" >> RUN.md
     ;;

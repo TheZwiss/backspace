@@ -31,9 +31,9 @@
 | Phase | Detailed plan | Tasks | Concurrency | Device-gated tasks |
 |---|---|---|---|---|
 | P0 | written now | P0.1 to P0.8 | 3 | P0.7, P0.8 |
-| P1 | written at phase start | P1.1 to P1.18 | 3 | none (Playwright only) |
-| P2 | written at phase start | P2.1 to P2.14 | 3 | P2.5, P2.6 |
-| P3 | written at phase start | P3.1 to P3.7 | 3 | P3.2, P3.5, P3.6 |
+| P1 | written at phase start | P1.1 to P1.20 | 3 | none (Playwright only) |
+| P2 | written at phase start | P2.1 to P2.15 | 3 | P2.5, P2.6 |
+| P3 | written at phase start | P3.1 to P3.8 | 3 | P3.2, P3.5, P3.6 |
 | P4 | written at phase start | P4.1 to P4.8 | 3 | P4.3, P4.4 |
 
 Concurrency is the number of task pipelines running at once. The Workflow runtime caps all concurrent agents at eight on this machine; reviewers and judges queue behind that cap, which is acceptable because they run no builds.
@@ -43,7 +43,7 @@ Dependency rule, expressed as levels so it is implementable with `pipeline()` an
 | Phase | L0 | L1 | L2 | L3 |
 |---|---|---|---|---|
 | P0 | P0.1, P0.2, P0.3 | P0.4, P0.5, P0.6, P0.7 | P0.8 | |
-| P1 | P1.1, P1.3, P1.4, P1.6, P1.9, P1.15 | P1.2, P1.5, P1.7, P1.10, P1.11, P1.12, P1.13 | P1.14, P1.16, P1.17 | P1.8, P1.18 |
+| P1 | P1.1, P1.3, P1.4, P1.6, P1.9, P1.15, P1.19, P1.20 | P1.2, P1.5, P1.7, P1.10, P1.11, P1.12, P1.13 | P1.14, P1.16, P1.17 | P1.8, P1.18 |
 
 P2 to P4 levels are derived the same way by the phase's plan-writing stage from the "After" columns below.
 
@@ -144,6 +144,8 @@ export interface PushPayload {
   ts: number
 }
 ```
+
+Size cap (P0.8 spike): a UnifiedPush distributor cuts any body over 4096 bytes without an error, and a cut `aes128gcm` body no longer decrypts. Every encrypted body is therefore at most 4096 bytes, which is 3993 bytes of plaintext in one record. The payload is built to fit by construction: `params.preview` at most 200 code points, `author`, `channel` and `space` at most 100 code points each, each truncated with an ellipsis; ids are at most 64 characters. `sender.ts` asserts the encrypted length and, if it is ever exceeded, drops that push with a logged error rather than sending it. A test encrypts a payload whose every field is at its limit in four-byte characters and asserts the body is at most 4096 bytes. There is no fetch hint: a service worker holds no auth token, so it could not fetch the content.
 
 `deepLink.origin` is the origin of the instance that sent the push; the client maps it to the empty home sentinel when it equals `homeOrigin()`, and to the connected instance otherwise, so a push about a connected instance routes correctly.
 
@@ -304,6 +306,21 @@ scripts/mobile/boot-ios.sh       boots IOS_UDID, waits for the springboard
 
 Lock directory: `/tmp/backspace-device-<name>.lock/` containing `pid` and `heartbeat`. The holder refreshes `heartbeat` every sixty seconds from a background refresher that the exit trap kills. A waiter reclaims the lock when `kill -0 $pid` fails, or when `heartbeat` is older than ten minutes (a live holder cannot be that stale), and logs the reclaim. Wait at most thirty minutes, then exit 75. Every boot wait inside the lock has its own deadline; nothing inside the lock may block without one.
 
+### I8a. P0 as built (2026-09-25)
+
+What P0 committed differs from the blocks above in these points; the committed files are authoritative, and the P0 plan's Task 1 step blocks are superseded by them.
+
+- `with-device.sh` also exits 78 (EX_CONFIG) when the lock root is missing or unwritable or its bookkeeping cannot be written; reclaim is serialised by a guard symlink beside the lock directory.
+- Every lock refresher (device lock, merge lock, any future lock) is stopped with SIGKILL: under macOS bash 3.2 a SIGTERM in the refresher's fork-to-exec window is swallowed and hangs the holder.
+- `avdmanager` and `sdkmanager` come from `$ANDROID_HOME/cmdline-tools/latest` (23.0), first on `PATH` via `env.sh`; the Homebrew copy only bootstraps it.
+- `livekit-dev.sh` is serialised by `/tmp/backspace-livekit.flock`, adopts a server it already runs, and never kills a foreign listener on 7880.
+- The seed also exports `seedLockPath(dbPath)`; it refuses before writing anything; its fixture timestamps are dated yesterday.
+- `dev-smoke.sh` probes Vite on `localhost` (Vite 8 binds `::1` first), uses a per-run temporary database and uploads directory, exits 0, 1, 2, 130 or 143, and needs `lockf(1)` (macOS).
+- The Playwright fixture spawns the server as `process.execPath --import tsx`; run data lives in `tests/.tmp/e2e-<runId>/` and is removed on teardown.
+- The JDK is Microsoft OpenJDK 21.0.9, already on the machine.
+- Maestro text matching ignores case, and the app's display name is in the accessibility tree, so a flow waits for text only the web content carries before it screenshots. `check-png.mjs` accepts a blank frame; it guards against broken files only. Maestro 2.10.0 writes screenshots to `<out>/<timestamp>/<flow>/takeScreenshot/<name>.png`.
+- Unattended `xcodebuild` passes `-packageAuthorizationProvider netrc`; the default keychain provider blocks on an approval prompt.
+
 ### I9. Phase process and reports
 
 ```
@@ -405,7 +422,7 @@ Every phase workflow is the same pipeline over its task list, in dependency orde
 2. **Build gate** (same worktree, separate agent): run `pnpm typecheck`, the touched packages' tests with `--maxWorkers=2`, `pnpm --filter @backspace/web build` if web was touched; return `{ pass, failures }`. On fail, one implement round with the failures, then re-gate; two fails park.
 3. **Review panel** (three agents in parallel, each with a lens, each told to refute; a finding survives with two confirmations): return `{ findings: { file, line, claim, severity }[] }`. Surviving findings go back to implement, at most two rounds.
 4. **Screen gate** (only for tasks with a screen; three judge agents read PNGs): the task's Playwright screenshot spec is run in the worktree, and from P2 the Maestro flow under the device lock; each judge gets the task's PNGs, `mobile/rubric.md`, and the reference PNG that `rubric.md` maps each screen to, read from `/Users/jbraun/backspace-mobile/reports/design-reference/discord-2026-09/` (git-excluded, private: never copied into a worktree or quoted); return `{ median, scores }`. Implementers of a screen task get the same reference paths. Below threshold goes back to implement, at most two rounds.
-5. **Merge** (single merge agent, serialised by the merge lock): fetch the task branch into `~/backspace-mobile`, rebase onto `feat/mobile-app`, run `pnpm install --offline || pnpm install` (the integration worktree's `node_modules` must follow the lockfile the task brought), then `pnpm typecheck`, the vitest suites of the packages the task touched with `--maxWorkers=2`, and `scripts/mobile/dev-smoke.sh` when it exists, squash into one commit with the task's subject, delete the task branch, append to `RUN.md`; return `{ commit }`. A conflict goes to a fix-up agent with both diffs, once; a second conflict parks the task and releases the lock. A conflict confined to `packages/web/src/locales/*/mobile.json` is resolved by the merge agent itself as the union of both sides' keys, then validated with the catalog consistency check, and does not count as a conflict round. The merge lock is `/tmp/backspace-merge.lock/` holding `pid` and `heartbeat`, refreshed and released exactly like the device lock in I8, with the reclaim logged to `RUN.md`. A gate script that does not exist yet (`scripts/mobile/dev-smoke.sh` before P0.5, the `e2e` script before P0.4) is skipped and the skip is logged, which is how P0 bootstraps them.
+5. **Merge** (single merge agent, serialised by the merge lock): fetch the task branch into `~/backspace-mobile`, rebase onto `feat/mobile-app`, run `pnpm install --offline || pnpm install` (the integration worktree's `node_modules` must follow the lockfile the task brought), then `pnpm typecheck`, the vitest suites of the packages the task touched with `--maxWorkers=2`, and `scripts/mobile/dev-smoke.sh` when it exists, squash into one commit with the task's subject, delete the task branch, append to `RUN.md`; return `{ commit }`. A conflict goes to a fix-up agent with both diffs, once; a second conflict parks the task and releases the lock. A conflict confined to `packages/web/src/locales/*/mobile.json` is resolved by the merge agent itself as the union of both sides' keys, then validated with the catalog consistency check, and does not count as a conflict round. Once P1.19 has merged, the merge agent takes the lock only through `scripts/mobile/with-merge-lock.sh`; before that it uses a lock of its own as described here. The merge lock is `/tmp/backspace-merge.lock/` holding `pid` and `heartbeat`, refreshed and released exactly like the device lock in I8, with the reclaim logged to `RUN.md`. A gate script that does not exist yet (`scripts/mobile/dev-smoke.sh` before P0.5, the `e2e` script before P0.4) is skipped and the skip is logged, which is how P0 bootstraps them.
 6. **Level gate** after every level's merges and again at phase end: `pnpm -r test`, `pnpm --filter @backspace/web build`, `pnpm --filter @backspace/web e2e` on both projects. A failure here goes to a fix-up agent against the integration branch and blocks the next level until green.
 7. **Completeness critic** at the end of the phase with all results.
 
@@ -420,10 +437,10 @@ Implementation note for the phase process: the Workflow tool's per-agent worktre
 | P0.1 | Toolchain: Temurin 21, Android command-line tools, platform tools, SDK components from the Capacitor 8.5 template, AVD, Maestro from its own install script (the Homebrew `maestro` name is an unrelated product), livekit; `scripts/mobile/env.sh`, `devices.env`, `boot-android.sh`, `boot-ios.sh`, `livekit-dev.sh`; `caffeinate` | `scripts/mobile/*` | none | `emulator -list-avds` shows the AVD, `xcrun simctl list` shows the pinned UDID booted, `maestro --version`, `livekit-server --version` |
 | P0.2 | Device lock `with-device.sh` with PID and age reclaim, busy exit 75; shell test `scripts/mobile/with-device.test.sh` | `scripts/mobile/with-device.sh`, test | none | test passes: two concurrent holders serialise, a dead-PID lock is reclaimed, a live lock times out with 75 |
 | P0.3 | Seed script and assets per I7; vitest `packages/server/scripts/seed-dev.test.ts` seeds a temp DB and asserts counts and the refusal on a populated DB | `packages/server/scripts/seed-dev.ts`, `seed-assets/`, `package.json` script | none | test passes; `pnpm typecheck` |
-| P0.4 | Playwright: add `@playwright/test` (dependency warming, lockfile), `playwright.config.ts` with `mobile-android` and `mobile-ios`, fixture `e2e/fixtures/instance.ts` booting a seeded server that serves the built bundle, `e2e/smoke.spec.ts` logging in as alice on both projects, `pnpm --filter @backspace/web e2e`; the dead `e2e:identity-deletion` script is removed | `packages/web/playwright.config.ts`, `packages/web/e2e/**`, `packages/web/package.json`, lockfile, `flatpak/node-sources.json` | P0.3 | smoke passes on both projects |
+| P0.4 | Playwright: add `@playwright/test` (dependency warming, lockfile), `playwright.config.ts` with `mobile-android` and `mobile-ios`, fixture `e2e/fixtures/instance.ts` booting a seeded server that serves the built bundle, `e2e/smoke.spec.ts` logging in as alice on both projects, `pnpm --filter @backspace/web e2e`; the dead `e2e:identity-deletion` script is removed | `packages/web/playwright.config.ts`, `packages/web/e2e/**`, `packages/web/package.json`, lockfile | P0.3 | smoke passes on both projects |
 | P0.5 | Dev smoke `scripts/mobile/dev-smoke.sh`: starts `pnpm dev`, waits for `/api/health` on 3005 and `index.html` on 5173, kills the whole process tree, exits clean; documented in `docs/systems/deployment.md` | `scripts/mobile/dev-smoke.sh` | P0.1 | runs green on the integration branch |
 | P0.6 | LiveKit dev check: a Node script `scripts/mobile/livekit-check.mjs` that mints a token with `livekit-server-sdk` against the dev keys, connects with `livekit-client` in Node (or verifies the `/rtc/validate` endpoint) and exits 0; the env block in `docs/systems/voice.md` | `scripts/mobile/livekit-check.mjs`, `docs/systems/voice.md` | P0.1 | exits 0 |
-| P0.7 | Emulator smoke: a throwaway Capacitor hello app in the scratchpad (not committed), installed on the AVD and the simulator through the lock, one Maestro flow per platform with `takeScreenshot`, a PNG header check; writes `reports/P0-smoke/` | scratchpad, `reports/` | P0.1, P0.2 | two readable PNGs |
+| P0.7 | Emulator smoke: a throwaway Capacitor hello app in the scratchpad (not committed), installed on the AVD and the simulator through the lock, one Maestro flow per platform with `takeScreenshot`, a PNG header check committed as `scripts/mobile/check-png.mjs` with its test; writes `reports/P0-smoke/` | scratchpad, `reports/` | P0.1, P0.2 | two readable PNGs |
 
 | P0.8 | Native feasibility spike, emulator only: does a UnifiedPush notification arrive with the app force-stopped and no Google services, and does native LiveKit audio survive a foreground service with the screen off for five minutes; a spike, so the only commit is the findings document | `docs/superpowers/specs/2026-09-24-native-feasibility-spike.md`, `reports/P0-spike/` (excluded), scratchpad | P0.6, P0.7 | the document carries one verdict line per question with evidence paths that exist |
 
@@ -453,6 +470,8 @@ Implementation note for the phase process: the Workflow tool's per-agent worktre
 | P1.16 | Mentions, server and store: `resolveIdentitySet`, the `message_mentions` migration after the push migration, writes on create and edit, `mentionCounts` in `ready`, `mentionCount: 0` on the `channel_ack` echo, `GET /api/users/@me/mentions`, the `mentions` capability, `mentionStore` fed from `ready` and `message_create` across connected instances; `api.md`, `database.md`, `websocket.md`, `client-federation.md` | I11 | P1.7 | build, review |
 | P1.17 | Composer and message actions (reference `02`): the glass composer pill on `useComposer` pinned above the keyboard, reply and edit bars, mention autocomplete as a sheet above the pill, attach and emoji/GIF sheets, swipe to reply, the long-press action sheet with a reaction row, typing indicator | I5, I10 | P1.12 | build, review, screen |
 | P1.18 | Inbox and mention badges: the bell's sheet with Mentions (across connected instances, opening the chat at the message) and Requests (accept, decline); the bell badge; `mentionStore` counts wired into the rail's and channel rows' badge slots and the chat header's back badge | I5, I11 | P1.11, P1.13, P1.14, P1.16 | build, review, screen |
+| P1.19 | Merge tooling (P0 critic 3, 6): commit `scripts/mobile/with-merge-lock.sh` (the lock of workflow step 5 as a script, SIGKILL refresher, with a fast-command release test); `dev-smoke.sh` classifies `EADDRINUSE` as operator error only for its own ports and fails otherwise, validates timeouts before use, proves in its test that the lock is held for the whole run; `deployment.md` says `lockf` is macOS only | I8a | none | build, review |
+| P1.20 | Test harness hardening (P0 critic 7, 9, 10, 11): the Playwright fixture kills the seed process group on worker death and keeps the real `EADDRINUSE` tail in its error; `docs/systems/mobile-tooling.md` (new) covering the device lock and exit codes, boot scripts, `env.sh`, `devices.env`, `livekit-dev.sh`, `check-png.mjs`, the e2e harness and `playwright install chromium webkit`, with a row in the CLAUDE.md subsystem table; `env.test.sh` checks the Playwright browsers; the seed tests, `node --test` suites and e2e pass under Node 20 and 24 (`.nvmrc`, CI), with the result in the task notes; stale `backspace-seed-*` files under `$TMPDIR` and `/tmp` removed | I7, I8a | none | build, review |
 
 ---
 
@@ -461,10 +480,10 @@ Implementation note for the phase process: the Workflow tool's per-agent worktre
 | Id | Task | Interfaces | After |
 |---|---|---|---|
 | P2.1 | Dependency warming: `@capacitor/core`, `@capacitor/cli`, `@capacitor/android`, `packages/mobile/package.json`, lockfile | | none |
-| P2.2 | `packages/mobile` project: `capacitor.config.ts` (debug `androidScheme: 'http'`), build script copying the web bundle, `gradlew assembleDebug` green, `network_security_config` for debug | I6 | P2.1 |
+| P2.2 | `packages/mobile` project: `capacitor.config.ts` (debug `androidScheme: 'http'`), build script copying the web bundle, `gradlew assembleDebug` green, `network_security_config` for debug; the Android app pulls LiveKit's `audioswitch` from the JitPack repository, so the Gradle repositories include it from the start | I6 | P2.1 |
 | P2.3 | Bridge plugin Kotlin plus JS shim installing `window.backspaceShell`; `shellContract.ts`, `contract.ts`, byte-identity test; `platform/shell.ts` with `installShellProviders()` | I6, I2 | P2.2 |
 | P2.4 | Instance picker screen, capability check, switch-home flow from the own-profile sheet's Connections shortcut | I5, I6, I4 | P2.3, P1.14 |
-| P2.5 | Lifecycle sockets, back button through `handleBack`, deep links, keyboard and insets from the bridge, share and open-external; first Maestro flows (first run, pick, login, spaces, chat, DM, back at every depth, deep link, keyboard, rotation) | I5, I6 | P2.4, P1.11, P1.12, P1.13 |
+| P2.5 | Lifecycle sockets, back button through `handleBack`, deep links, keyboard and insets from the bridge, share and open-external; first Maestro flows (first run, pick, login, spaces, chat, DM, back at every depth, deep link, keyboard, rotation) | I5, I6 | P2.4, P1.11, P1.12, P1.13, P2.15 |
 | P2.6 | CSP generation from the server policy builder (`buildCspHeaderValue` in `packages/server/src/utils/csp.ts`) into the shell `index.html`, debug additions, violation-reporter test on the emulator; top-level navigation restricted to the bundled app with every other URL opened in the system browser, the analogue of the desktop `will-navigate` policy in `docs/systems/desktop-security.md`, with a Maestro flow that taps an external link | | P2.5 |
 | P2.7 | Accessibility-name sweep of every interactive mobile element; rubric criterion check | I5 | P1.11, P1.12, P1.13, P1.14, P1.17, P1.18 |
 | P2.8 | Voice (references `04`, `05`): join sheet with its control bar, full-screen voice with tiles, invite card and the expandable control bar, the voice pill above the user bar and the composer, the `callRinging` screen for DM calls | I5, I3 | P1.5, P1.9 |
@@ -474,24 +493,26 @@ Implementation note for the phase process: the Workflow tool's per-agent worktre
 | P2.12 | Delete the old layout (the sixteen `Mobile*.tsx` files, `MobileVoiceJoinSheet.tsx`, `MobileGroupDmInfo.test.tsx`, `MobileVoiceFullScreen.test.tsx`, `useSwipeGesture.ts`, `useMobileRouteSync.ts`, `useMobileRouteSync.test.tsx`) and the `uiStore` mobile fields; rewrite `mobile-ui.md`; `design-system.md` primitives section | I5 | P2.8, P2.9, P2.10 |
 | P2.13 | Completeness critic over T1 and T2 | | all above |
 | P2.14 | Rework tasks the critic and the judges produced, if any | | P2.13 |
+| P2.15 | Device lock race (P0 critic 4): make the guard put-back atomic or move to `flock`, make the INT/TERM trap exit, add a three-waiter test and pass 100 iterations | I8 | none |
 
 ## P3 tasks
 
 | Id | Task | Interfaces | After |
 |---|---|---|---|
-| P3.1 | UnifiedPush dependency warming and connector wiring, key generation, `push.register` returning a subscription, `strings.xml` in three languages; the Notifications settings page's shell-only copy (what a distributor is, link to ntfy) in the `mobile` catalog, shown when `getShell()` is present and `register` returned `null` | I6, I4, I5 | none |
+| P3.1 | UnifiedPush dependency warming and connector wiring, key generation, `push.register` returning a subscription, `strings.xml` in three languages; the Notifications settings page's shell-only copy (what a distributor is, link to ntfy) in the `mobile` catalog, shown when `getShell()` is present and `register` returned `null`; with `livekit-android` in the same app, exclude `com.google.crypto.tink:tink` from the connector and add `com.google.crypto.tink:tink-android:1.23.0` or `checkDebugDuplicateClasses` fails (P0.8); ntfy uses its default server for a new registration and falls back to ntfy.sh, and must be opened once after install, so the onboarding copy says both and the app checks the endpoint host it receives | I6, I4, I5 | none |
 | P3.2 | Push receipt: decrypt against the RFC 8291 vector, render from `strings.xml`, notification channel, tap to deep link; emulator flow with ntfy's distributor APK if installable, otherwise a local test distributor | I6 | P3.1 |
 | P3.3 | `push.md` relay interface section and the `PUSH_RELAY_URL` guarded branch | I4 | P3.1 |
-| P3.4 | LiveKit Android dependency, `ShellMediaPlane` adapter in web, Kotlin plane implementing every `ShellMediaBridge` method and event | I3, I6 | none |
+| P3.4 | LiveKit Android dependency, `ShellMediaPlane` adapter in web, Kotlin plane implementing every `ShellMediaBridge` method and event; a synthetic-tone verification turns off noise suppression and DTX (P0.8); `docs/superpowers/specs/2026-09-24-native-feasibility-spike.md` has the working foreground-service recipe | I3, I6 | P3.8 |
 | P3.5 | Foreground service with API-level branch, audio routing and focus, emulator verification script with a Node publisher | I6 | P3.4 |
 | P3.6 | End-to-end voice flow on the emulator through the web UI (join sheet to connected, mute, background five minutes) | | P3.5, P2.8 |
 | P3.7 | `HANDOFF.md` for H1 and H2 with exact commands; T2 rework from P2 | | P3.2, P3.6 |
+| P3.8 | LiveKit dev server ownership (P0 critic 5): `livekit-dev.sh stop` stops only a server the caller started (owner token), the test takes the shared flock and asserts the busy wait, no re-signalling of reaped pids, the dev server binds `127.0.0.1` unless a device needs the LAN address and says so | I8 | none |
 
 ## P4 tasks
 
 | Id | Task | Interfaces | After |
 |---|---|---|---|
-| P4.1 | `cap add ios --packagemanager SPM`, LiveKit Swift via SPM, background modes, ATS debug exception, Swift bridge plugin, `Localizable.strings`, `push.register` returns `null`; the Notifications settings page's iOS copy explaining why push is unavailable in the app, in the `mobile` catalog | I6, I5 | none |
+| P4.1 | `cap add ios --packagemanager SPM`, LiveKit Swift via SPM, background modes, ATS debug exception, Swift bridge plugin, `Localizable.strings`, `push.register` returns `null`; the Notifications settings page's iOS copy explaining why push is unavailable in the app, in the `mobile` catalog; every unattended `xcodebuild` passes `-packageAuthorizationProvider netrc` | I6, I5 | none |
 | P4.2 | `SwiftMediaPlane` | I6 | P4.1 |
 | P4.3 | Simulator build and `flows/ios/` mirroring Android; CSP violation test on the simulator | | P4.1 |
 | P4.4 | Device build recipe with a free Apple ID; `HANDOFF.md` H3 | | P4.2, P4.3 |

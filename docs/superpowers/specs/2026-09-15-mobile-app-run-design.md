@@ -963,6 +963,13 @@ Decided now so no agent stalls on them at three in the morning:
   track under a foreground service, T5 keeps the media plane but the background
   requirement drops to foreground-only voice, recorded in `voice.md` and in the
   ADR follow-up notes.
+- The UnifiedPush distributor cuts a push body longer than 4096 bytes without
+  an error (P0.8: ntfy 2.28.0 returns 200 and forwards the first 4096 bytes,
+  and a cut `aes128gcm` body no longer decrypts): every payload is built to
+  fit, preview at most 200 code points and names at most 100 each, so the
+  encrypted body stays at or under 4096 bytes (3993 bytes of plaintext in
+  one record); the sender drops and logs a push that would exceed it
+  (master plan I4). `docs/systems/push.md` records the cap.
 - The gates park more than a third of a phase: the run stops and reports.
 - The device lock is held by a dead process: reclaimed after twenty minutes
   by the next waiter, logged.
