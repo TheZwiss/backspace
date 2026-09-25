@@ -606,3 +606,59 @@ Mic publishes the output of a Web Audio graph (RNNoise, gain, AEC) — `LocalPar
 
 ### Federation
 No federation work. The LK room is at the host instance; remote peers connect to it directly. `switchActiveDevice` is room-internal and works regardless of where the room lives.
+
+## Local LiveKit for development and testing
+
+Every instance the mobile run boots for voice, including the Playwright fixture
+and the handoff instance, uses a local `livekit-server --dev` rather than
+Docker. Dev mode fixes the credential pair, so the three variables are always:
+
+```
+LIVEKIT_URL=ws://<host>:7880
+LIVEKIT_API_KEY=devkey
+LIVEKIT_API_SECRET=secret
+```
+
+`<host>` differs per consumer because each reaches the machine by a different
+name: `127.0.0.1` for Playwright, `10.0.2.2` for the Android emulator,
+`localhost` for the iOS simulator, and the Mac's LAN address for a physical
+phone. `scripts/mobile/env.sh` exports the credentials and provides
+`livekit_url_for playwright|android|ios|lan` for the host part.
+
+Lifecycle and verification:
+
+- `scripts/mobile/livekit-dev.sh start|stop|status` runs the server in the
+  background, bound to `0.0.0.0` so the emulator and the phones reach it.
+  `start` exits 75 when port 7880 stays held by a server it did not start,
+  whose keys it cannot know; that is an operator condition, and nothing kills
+  that process.
+- `node scripts/mobile/livekit-check.mjs` mints a join token with the server
+  package's own `livekit-server-sdk`, checks the grants in the payload, makes
+  an unauthenticated Twirp call to confirm that LiveKit is what answers on the
+  port, lists rooms to prove the server accepts the API credentials, presents
+  the minted token to the server's `/rtc/validate` endpoint (the token checks a
+  real join runs, without opening a session), and makes a room round trip.
+  Exit 0 means voice has a working media server; exit 1 prints one
+  `LIVEKIT CHECK FAILED:` line whose reason is one of:
+  - `LIVEKIT_URL is not a valid URL` or `expected a bare scheme://host:port`:
+    the variable is malformed or carries a path, query or fragment. Nothing
+    was sent.
+  - `could not reach the LiveKit server`: no answer at all (refused, DNS,
+    timeout), with the socket error of every address the host resolved to.
+  - `something that is not LiveKit answered`: a process on the port answered,
+    but not with a Twirp error. Another server holds the port.
+  - `rejected the API credentials`, `rejected the minted join token` or
+    `rejected a room round trip`: LiveKit answered 401 or 403, usually a wrong
+    key or secret.
+  - `failed <step>`: LiveKit answered with any other error status.
+
+  `scripts/mobile/livekit-check.test.mjs` needs the dev server running for its
+  last two tests (a wrong secret is rejected, the dev credentials pass). The
+  others run without it: the unreachable cases against a port that has just
+  been closed, and the remaining failure branches against a local HTTP stub
+  that answers the way `livekit-server --dev` does.
+
+`packages/server/verify-livekit.ts` is the older, deployment-facing variant of
+the same idea: it reads `.env` and probes a public or LAN LiveKit through the
+WSS proxy. Use it when diagnosing a deployed instance, and the script above when
+verifying the local run.
