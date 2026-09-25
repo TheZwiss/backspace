@@ -125,7 +125,7 @@ level, no sudo.
   browsers installed with `playwright install chromium webkit`. The WebKit
   project is a layout proxy only: it does not reproduce WKWebView's keyboard
   behaviour, safe-area insets, Push API absence or autoplay gating, and the
-  rubric is split accordingly (section 4.4). The dead `e2e:identity-deletion`
+  rubric is split accordingly (section 4.6). The dead `e2e:identity-deletion`
   script is replaced by a real `e2e` script.
 - Fixture instance: `packages/web/e2e/fixtures/instance.ts` boots one server
   on an ephemeral port with an isolated SQLite file, using the child-process
@@ -155,7 +155,7 @@ level, no sudo.
 
 ### T1 Protocol
 
-Four independent tasks in `packages/shared`, `packages/server` and
+Five independent tasks in `packages/shared`, `packages/server` and
 `packages/web`. Each ships value to web and desktop on its own.
 
 **T1a Message nonce (D7).** `CreateMessageRequest` and
@@ -273,7 +273,8 @@ mocked `Room` and the selector.
   their sockets. The shell closes sockets on `background` (D5).
 - `triggers.ts`: DM message, `<@id>` mention where the id is any id in the
   recipient's identity set, incoming DM call, friend request. The identity
-  set is built by a new server helper `resolveIdentitySet(userId)` from
+  set is built by the server helper `resolveIdentitySet(userId)`, which T1e
+  adds, from
   `users.homeUserId`, `homeInstance` and the replicated ids, the same
   membership rule as the client's sound filter in
   `utils/notificationFilters.ts`; that filter's `allChannels` preference has
@@ -294,11 +295,43 @@ mocked `Room` and the selector.
   D13 version floor, which stays as a constant for the message the picker
   shows.
 
+**T1e Mentions (added 2026-09-25).** The mobile inbox and the red mention
+badges of section 4.3 need mention data the server does not keep today:
+mentions are detected only in the client, to choose the message sound.
+
+- `packages/server/src/utils/identitySet.ts`: `resolveIdentitySet(userId)`,
+  the home id and every replicated id of that user (T1d's triggers consume
+  it).
+- A `message_mentions` table: `message_id`, `channel_id`, `space_id`,
+  `user_id`, `created_at`, primary key `(message_id, user_id)`, an index on
+  `(user_id, created_at)`. Written when a space message is created, for every
+  local user whose identity set contains a `<@id>` in the content and who can
+  read the channel; recomputed on edit; removed with the message. DMs write
+  no rows: a DM's badge is its unread count, as in Discord.
+- Read state: every read-state entry the server sends (the `ready` payload
+  and the read-state routes) carries `mentionCount`, the user's mentions in
+  that channel newer than the last-read message. The client adds one on a
+  `message_create` whose content mentions any id in the user's identity set
+  and clears the count when it acknowledges the channel.
+- `GET /api/users/@me/mentions?before=&limit=`: the user's mentions newest
+  first, hydrated like search results, limited to channels the user can
+  still read.
+- Federation: each instance answers for the spaces it hosts. The client
+  collects the inbox and the badges across connected instances through the
+  origin-aware API (`getApiForOrigin`), never by assuming one user id.
+- The capability registry gains `mentions`; the client hides mention badges
+  and the inbox's Mentions tab for an instance that does not report it.
+- Tests: a mention of a replicated id counts for the local user; a user who
+  cannot read the channel gets no row; edit adds and removes rows; the count
+  in `ready`; the list pages and filters by permission.
+
 ### T2 UX rebuild
 
 A new mobile client inside `packages/web`, replacing the sixteen `Mobile*.tsx`
 files, `MobileVoiceJoinSheet.tsx` and the three copies of the settings
-drill-down state machine. Section 4 is the design. The old files are deleted
+drill-down state machine. Section 4 is the design: Discord's current mobile
+structure in Backspace's materials, built as its own module on logic shared
+with desktop (4.5). The old files are deleted
 in the last T2 task, after the new layout carries every screen the old one
 had. The PWA half of Web Push belongs to this track and its service worker
 lands in the same phase as the opt-in: the strategy moves from `generateSW`
@@ -308,7 +341,7 @@ catalog and shows it, a `notificationclick` handler that focuses or opens the
 deep link, and the badge count through `navigator.setAppBadge` where
 available. `SwUpdatePrompt` keeps working through the same
 `virtual:pwa-register/react` hook and a Playwright test with a rebuilt bundle
-proves it. The opt-in lives on the You screen and in the desktop notification
+proves it. The opt-in lives on the Notifications settings page and in the desktop notification
 settings panel; the subscription is created with the instance's VAPID key and
 registered through the T1d routes, and the control is hidden when the
 instance reports no `web-push` capability.
@@ -339,7 +372,8 @@ of `packages/web`. Android API 24 to 36. Contents:
   the instance name and registration state, and hands off to the existing
   login and register screens. A wrong or old instance produces a specific
   message with the minimum version. The picker is also reachable from the
-  You screen to switch home instance, which clears sessions.
+  Connections shortcut of the own-profile sheet to switch home instance,
+  which clears sessions.
 - Lifecycle: on `background` the client closes every instance WebSocket; on
   `foreground` it reconnects and takes the fresh `ready` (D5).
 - Back button drives the mobile router: pop a screen, close a sheet, switch
@@ -386,7 +420,8 @@ of `packages/web`. Android API 24 to 36. Contents:
   connector's Web Push support if the installed version has it, otherwise
   P-256 ECDH through `java.security`), and returns the distributor endpoint
   plus keys as a subscription JSON through `push.register`. If no distributor
-  is installed the shell returns `null` and the You screen explains what a
+  is installed the shell returns `null` and the Notifications settings page
+  explains what a
   distributor is and links to ntfy.
 - Received messages are the encrypted Web Push body; the shell decrypts with
   the registration's keys (implemented against the RFC 8291 vector, the same
@@ -434,7 +469,8 @@ of `packages/web`. Android API 24 to 36. Contents:
   `playAndRecord` with `voiceChat` mode. Native strings in
   `Localizable.strings` for `en`, `de`, `ru`.
 - Push on iOS needs the relay and a paid account and is out of this run. The
-  `push.register` call returns `null` on iOS and the You screen says why. The
+  `push.register` call returns `null` on iOS and the Notifications settings
+  page says why. The
   PWA path on iOS is verifiable and is handoff H3's optional step.
 - Builds: an unsigned simulator build for the Maestro flows; a device build
   signed with a free Apple ID once Jannis has signed in to Xcode (handoff H3).
@@ -461,117 +497,256 @@ of `packages/web`. Android API 24 to 36. Contents:
 
 ## 4. UX design
 
-### 4.1 Structure
+Revised on 2026-09-25 from Jannis's direction: a complete facelift, not a
+refinement of the current mobile layout. Structure, gestures, density and
+flow are Discord's current mobile app; materials, colours and icons are
+Backspace's, as in the desktop client. Where an earlier draft of this
+section made its own choice (four bottom tabs, a You tab), Discord's
+arrangement replaces it.
+
+### 4.1 Reference screens
+
+Eight screenshots of Discord for iOS, taken 2026-09-25, are the structural
+target. They live in `~/backspace-mobile/reports/design-reference/discord-2026-09/`,
+which is git-excluded because they show a real account's email, friends and
+private messages. They are never copied into the repository, into a commit,
+a PR or a public document, and no agent quotes their text. Agents that need
+them (implementers of a screen, screen judges) read them from that absolute
+path.
+
+| File | Screen | What it pins |
+|---|---|---|
+| `01-messages-home.png` | Home with the Messages panel | rail with the Messages button on top, a divider, then spaces; panel title, search button, Add Friends button, new-message button; a horizontal row of online friends as cards; DM rows with avatar and presence, name, last-message preview prefixed with its author, relative time; floating user bar |
+| `02-chat-dm.png` | Chat, DM | header: back arrow carrying the total unread badge, avatar, name with a chevron, call, video, search; messages grouped by author with avatar, name and timestamp; date dividers; a reply shown as a quoted line above its message; a message that mentions me tinted with an accent bar on its left edge; a NEW MESSAGES divider; composer pill with attach, placeholder naming the target, emoji and a trailing action |
+| `03-space-channels-userbar.png` | Home with a space panel | space name header with a chevron; search field, invite and one more action button; collapsible categories; unread channels bold with a dot at the rail edge; voice channels with a speaker glyph; the floating user bar at the bottom: avatar with presence, display name with a chevron, status line, bell |
+| `04-voice-join-sheet.png` | Voice channel tapped, not connected | sheet over home: chevron down, channel name with a chevron, invite; who is in the channel or an empty state; a control bar with a drag handle: mic toggle, a wide Join Voice button, chat |
+| `05-voice-connected.png` | Voice connected, full screen | chevron down to minimise, channel name with a chevron, audio route, invite, chat; participant tiles; an invite card; control bar with a drag handle: camera, mic, screen share, one extra action, a red hang-up button |
+| `06-own-profile.png` | Own profile, opened from the user bar | full-height sheet: banner, large avatar with presence, custom-status bubble, display name with a chevron, username, primary Edit Profile button, tabbed content, member since, a Friends row, a private note; a floating pill of shortcuts at the bottom |
+| `07-settings-hub.png` | Settings, opened from the profile | sheet stacked over the profile: close, title, search field, grouped sections, each row an icon, a label and a chevron |
+| `08-settings-account.png` | A settings page | back arrow, title; an info banner; grouped rows with the current value on the right and a chevron; a feature card |
+
+What is not taken from them: Discord's blurple, its glyphs, its product
+surfaces (Nitro, Shop, Quests, Orbs, gifts, soundboard, events, voice
+messages, wishlist, family centre) and its brand. Every one of those either
+has no Backspace counterpart and is left out, or has one named in 4.3.
+
+### 4.2 Structure
 
 The new mobile client lives in `packages/web/src/mobile/` as its own module:
 
 ```
 mobile/
-  MobileApp.tsx           root: tabs, stack, sheets, voice overlay, insets
-  router/                 one place for tab, stack and browser-history state
-  screens/                one file per screen
-  sheets/                 bottom sheets and the action sheet
-  components/             mobile-only primitives (TabBar, ScreenHeader, ListRow, Sheet, Drawer)
-  gestures/               edge swipe back, drag to close, reply swipe
-  rubric.md               the acceptance rubric the judges score against
+  MobileApp.tsx           root: home, chat pager, pushed screens, sheet stack, voice pill, insets
+  router/                 one place for home panel, chat pane, screen stack, sheet stack and browser history
+  home/                   rail, space panel, messages panel, user bar
+  chat/                   chat pane, message list, message row, composer, message actions
+  screens/                one file per pushed screen
+  sheets/                 bottom sheets, the action sheet, profile, settings, inbox
+  settings/               the settings hub and its native pages
+  components/             mobile-only primitives (ScreenHeader, ListRow, GroupedList, Sheet, Pager, ControlBar, UserBar)
+  gestures/               pager drag, drag to close, swipe to reply
+  rubric.md               the acceptance rubric the judges score against, with the screen-to-reference map
 ```
 
 `AppLayout.tsx` keeps its breakpoint decision and renders `MobileApp` instead
 of `MobileShell`. The three history-sync sites (`uiStore.ts:141`, `:190`,
 `MobileShell.tsx:151`) collapse into `router/history.ts`. The `mobileView`
 state machine duplicated in `UserSettings.tsx`, `SpaceSettings.tsx` and
-`GroupDmSettings.tsx` is replaced by one `SettingsDrilldown` component. The
+`GroupDmSettings.tsx` is replaced by the settings sheet's drill-down. The
 mobile render path of `ContextMenuRenderer.tsx` is replaced by the action
 sheet; `Modal.tsx` keeps `mobileStyle` but routes `sheet` and `fullscreen`
-through the new `Sheet` primitive. `MessageList.tsx` is not touched.
+through the new `Sheet` primitive.
 
-### 4.2 Navigation grammar
+### 4.3 Navigation grammar
 
-Discord mobile's grammar, because that is where the users come from:
+Discord's, screen by screen, with Backspace's counterparts named where
+Discord has a product surface Backspace does not.
 
-- Four bottom tabs in a glass strip: Spaces, Messages, Friends, You.
-  Badges for unread and pending requests. The tab bar hides under pushed
-  screens and under the keyboard.
-- Spaces tab: a space rail on the left (instance badge on top, folders as
-  stacked pills, unread dots, voice-active dots) and the channel list of the
-  selected space on the right, categories collapsible, voice channels showing
-  who is in them. Tapping a channel pushes the chat screen. Long press on a
-  space or channel opens the action sheet. The rail is reachable while in
-  chat through an edge swipe from the left, which reveals rail plus channel
-  list as a drawer.
-- Chat screen: header with channel name, topic line, members button; edge
-  swipe from the right opens the members panel as a drawer; the composer is a
-  glass bubble pinned above the keyboard with attach, emoji, GIF and send;
-  reply by swiping a message to the right; long press opens the message
-  action sheet with a reaction row, reply, copy text, edit and delete
-  according to permissions; a jump-to-present pill when scrolled up; typing
-  indicator above the composer; reply and mention previews inside the
-  composer.
-- Messages tab: DM and group DM list, online friends row, search, a new
-  message button. A DM opens the same chat screen with DM affordances (call
-  button, group info).
-- Friends tab: the friends page as a screen with tabs Online, All, Pending,
-  Add.
-- You tab: profile card, presence and status, notifications with the push
-  opt-in, appearance, voice and video, connected instances, switch home
-  instance (shell only), admin panel for admins, log out.
-- Voice: tapping a voice channel opens the join sheet (device choice, mute
-  state, who is there); connected state shows a mini bar above the tab bar
-  on every screen and expands into the full-screen voice view with the
-  participant grid and the control bar; a call ringing screen for DM calls.
-- Sheets: every secondary action is a bottom sheet with drag to close; there
-  is no centre modal on mobile except destructive confirmations.
-- Screens the current layout has that the new one must also carry: settings
-  hub and every settings panel, instance admin panel with every section,
-  members list grouped by role, group DM info, folder sheet, explore and
-  join space, invite, user profile, connected instances.
+- **Home.** No bottom tab bar. The screen is the space rail on the left and a
+  panel on the right. The rail, top to bottom: the Messages button (active
+  when the panel shows DMs, badged with unread DM count), a divider, one
+  entry per connected instance's spaces with the instance badge above each
+  instance group, folders as stacked pills that expand in place, add-space
+  and explore at the end. Space entries carry an unread dot at the rail edge,
+  a mention badge (red count) and a speaker badge when someone is in voice.
+  Long press on a space opens its action sheet.
+- **Space panel** (`03`). Header: space name with a chevron that opens the
+  space sheet (invite, notification level, mark read, settings for those
+  with the permission, leave). Under it a search field (opens search scoped
+  to the space) and the invite button. Categories collapse; unread channels
+  are bold with a dot; channels with mentions carry the badge; voice
+  channels list who is connected under them. Tapping a text channel opens
+  the chat pane; tapping a voice channel opens the voice join sheet.
+- **Messages panel** (`01`). Title, search button, Add Friends button (opens
+  the Friends screen on its Add tab), new-message button (opens the
+  new-message sheet for a DM or group DM). A horizontal row of online
+  friends as cards showing their activity when they have one. The DM list:
+  avatar with presence, name, last message with its author prefix, relative
+  time; unread rows bold with a count.
+- **User bar** (`03`). A floating glass bar at the bottom of home: avatar with
+  presence, display name with a chevron, status line, bell. Tapping the name
+  opens the own-profile sheet; the chevron opens the status sheet (presence,
+  custom status); the bell opens the inbox. The user bar is hidden while the
+  chat pane is in front.
+- **Own profile** (`06`). Full-height sheet: banner, avatar, custom-status
+  bubble (tap to edit), display name, `username@instance`, Edit Profile, bio
+  and member-since, a Friends row (opens the Friends screen), a private note.
+  The floating shortcut pill carries Backspace's three: Connections
+  (connected instances and the switch-home flow in the shell), Backspace
+  (the project page), Settings.
+- **Settings** (`07`, `08`). A sheet stacked over the profile: close, title,
+  search across every setting, grouped sections with an icon per row. Pages
+  drill down inside the sheet with a back arrow. Rows show their current
+  value on the right. Sections: User (account, profile, privacy and safety,
+  connections), App (appearance, language, notifications with the push
+  opt-in, voice and video), Administration for those with the permission
+  (instance admin and each of its sections), About (version, the project
+  page, open-source licences), and log out at the end.
+- **Inbox.** The bell's sheet with two tabs: Mentions (messages that mention
+  me across every connected instance, newest first, each opening the chat at
+  that message) and Requests (incoming friend requests with accept and
+  decline).
+- **Chat** (`02`). The chat is a pane, not a pushed screen: home, chat and
+  members sit side by side in a horizontal pager. Opening a channel slides
+  chat in; a right swipe anywhere on the chat reveals home with the rail and
+  the channel list, a left swipe reveals members. Header: back arrow with
+  the total unread badge, then for a DM the avatar and name, for a channel
+  `#` and name, each with a chevron opening DM or channel info; trailing
+  actions for a DM are call, video and search, for a channel search and
+  members. The message list groups by author within a few minutes, shows
+  date dividers, the NEW MESSAGES divider at the first unread, replies as a
+  quoted line above the message, mentions of me tinted with an accent bar,
+  a jump-to-present pill when scrolled up and the typing indicator above
+  the composer. The composer is a glass pill pinned above the keyboard:
+  attach, the field with a placeholder naming the target, emoji and GIF, and
+  send once there is text. Swipe a message right to reply; long press opens
+  the message action sheet with a reaction row, reply, copy text, edit and
+  delete according to permissions.
+- **Voice** (`04`, `05`). Tapping a voice channel opens the join sheet: chevron
+  down, channel name, invite, who is there or the empty state, and a control
+  bar with mic toggle, a wide Join button and the channel's chat. Connected,
+  the full-screen voice view: chevron down minimises it into a voice pill
+  that floats above the user bar on home and above the composer in chat;
+  header with channel name, audio route, invite and chat; participant tiles;
+  an invite card while alone; control bar with camera, mic, screen share
+  where the platform supports it, deafen, and hang up. Dragging the control
+  bar up reveals the rest (settings, per-user volume). DM calls get a
+  ringing screen with accept and decline.
+- **Friends.** A pushed screen with tabs Online, All, Pending, Add.
+- **Pushed screens.** Friends, explore and join space, invite, group DM
+  info, members of a space when opened from its sheet, connected instances,
+  instance picker (shell), user profile of someone else as a sheet.
+- **Sheets.** Every secondary action is a bottom sheet with a drag handle and
+  drag to close; sheets stack (settings over profile). There is no centre
+  modal on mobile except destructive confirmations.
+- **Screens the old layout has that the new one must also carry:** settings
+  and every settings panel, instance admin with every section, space
+  settings, members grouped by role, group DM info, folder sheet, explore and
+  join, invite, user profile, connected instances.
 
-### 4.3 Design rules
+### 4.4 Design rules
 
-From `docs/systems/design-system.md` and Jannis's verdict on the first soul
-pass: solid matte surfaces for content, glass for the tab bar, the composer,
-the mini bar and sheets; motion is short and eased, never bouncy; no gloss,
-no rims, no grain, no 3D. The shared star-field background from the pending
-UI soul pass (PR #180) is not on `main` and is not recreated here; adding it
-to the space rail and the You screen is a follow-up once that PR merges.
-Touch targets at least 44 by 44 device pixels. Safe areas and the keyboard
-inset come from the shell bridge when present and from
-`useVisualViewportInset` otherwise. Everything renders in the dark palette
-only, as the rest of the client does. Every interactive element has an
-accessible name.
+Material, colour and iconography are Backspace's, from
+`docs/systems/design-system.md` and Jannis's verdicts on the soul pass and
+the brand: solid matte surfaces for content (rail, panels, chat, settings
+pages), glass for the persistent floating chrome (user bar, composer pill,
+voice pill, control bars) and for sheets; flat lavender for primary actions
+where Discord uses blurple; mint for Join and accept, rose for hang-up,
+decline and destructive actions; the pastel accents for presence, badges and
+highlights. Icons are the desktop client's own inline SVG glyphs; a glyph
+mobile needs that the desktop does not have is drawn in the same stroke and
+grid and added to one shared icon module so both clients use it. Motion is
+short and eased, never bouncy; no gloss, no rims, no grain, no 3D. The
+shared star-field background from the pending UI soul pass (PR #180) is not
+recreated here.
 
-### 4.4 Rubric
+Density follows the reference: list rows at least 56 device pixels, touch
+targets at least 44 by 44, avatars and type sizes on Discord's scale inside
+the Aether Drift type ramp. Safe areas and the keyboard inset come from the
+shell bridge when present and from `useVisualViewportInset` otherwise.
+Everything renders in the dark palette only, as the rest of the client does.
+Every interactive element has an accessible name.
+
+### 4.5 Sharing with desktop
+
+One rule decides what is shared: the brain is shared, the face is not.
+
+- **Shared and untouched by the mobile work:** stores, the API client, the
+  WebSocket layer, origin-aware routing and identity resolution, permissions,
+  the i18n catalogs and formatters, `pendingMessageStore`. Duplicating any of
+  these would split federation logic, which is the most expensive kind of
+  drift this codebase can have.
+- **Shared content renderers:** what a message contains, rendered the same on
+  both clients: `MarkdownRenderer`, `EmbedRenderer` and `embeds/`,
+  `AttachmentRenderer`, `SystemMessage`, `SpaceInviteCard`, the emoji and GIF
+  pickers' data. Mobile may wrap them and pass layout props; it does not
+  fork them.
+- **Logic extracted into shared hooks, once:** `MessageList.tsx` and
+  `MessageInput.tsx` mix behaviour with layout. Their behaviour moves into
+  `hooks/chat/useMessageFeed.ts` (pagination both ways, jump to message,
+  read-state acknowledgement, the first-unread anchor, the data the scroll
+  model needs) and `hooks/chat/useComposer.ts` (draft, reply and edit
+  targets, mention and emoji autocomplete data, uploads, send with the
+  nonce). The desktop components render on top of the hooks with no visible
+  change; their existing tests pass unchanged, which is the proof. The
+  scroll mechanics themselves (`docs/systems/message-list.md`) stay in each
+  client's list, because touch scrolling and the keyboard need their own.
+  The same pattern applies to the settings panels that get native mobile
+  pages: the panel's state and save logic move into a hook next to it, the
+  desktop panel renders on the hook unchanged, the mobile page renders on the
+  same hook.
+- **Mobile's own presentation:** everything in `packages/web/src/mobile/`.
+  Nothing there is imported by desktop code, so a desktop layout change
+  cannot break mobile and a mobile change cannot break desktop.
+- **Hosted, not rebuilt:** the administration surfaces (instance admin and
+  its sections, space settings with roles, permissions and bans, category
+  and channel settings) render the existing panel content inside a settings
+  page, with responsive fixes in those panels where they overflow at 360
+  CSS pixels. They are rare on a phone and are the most complex forms in the
+  client; a second copy would double their maintenance.
+- **Hidden on mobile:** keybinds, the desktop app panel, interface scale.
+
+### 4.6 Rubric
 
 `mobile/rubric.md` is written in the first T2 task and is the score sheet for
-every screenshot judge. Each criterion scores 0 to 2. Two subsets:
+every screenshot judge. It maps every named screen to its reference file
+from 4.1, or to the 4.3 bullet that describes it when there is no reference.
+Each criterion scores 0 to 2. Judges see the task's PNGs and the mapped
+reference PNG, never the code.
 
 Layout subset, scored from Playwright screenshots at 360, 390 and 430 CSS
 pixel widths in both projects and from emulator screenshots once a shell
-exists. Threshold 17 of 20 with no zero:
+exists. Threshold 19 of 22 with no zero:
 
-1. Primary action of the screen is in the thumb zone.
-2. One-handed navigation: back, tab switch and drawer reachable without regrip.
-3. Nothing overflows horizontally at any of the three widths.
-4. Touch targets at least 44 device pixels, list rows at least 56.
-5. Typography scale consistent with the desktop client, no text below 12 px.
-6. Material use follows the two-material rule: matte content, glass chrome.
-7. Motion: transitions under 250 ms, no layout shift after a screen settles.
-8. Empty, loading and error states exist and are designed.
-9. Every string is localised and the German and Russian layouts do not clip.
-10. Reads as Backspace, not as a Discord clone: Aether Drift colours, the
-    pastel accents, the calm.
+1. Structure matches the reference: the same regions in the same order, the
+   same controls in the same places, the same density, allowing only the
+   Backspace counterparts 4.3 names.
+2. Primary action of the screen is in the thumb zone.
+3. One-handed navigation: back, pager swipes, and closing a sheet reachable
+   without regrip.
+4. Nothing overflows horizontally at any of the three widths.
+5. Touch targets at least 44 device pixels, list rows at least 56.
+6. Typography scale consistent with the desktop client, no text below 12 px.
+7. Material follows 4.4: matte content, glass chrome and sheets.
+8. Motion: transitions under 250 ms, no layout shift after a screen settles.
+9. Empty, loading and error states exist and are designed.
+10. Every string is localised and the German and Russian layouts do not clip.
+11. Reads as Backspace in material: Aether Drift colours, flat lavender
+    primary, pastel accents, Backspace glyphs; no Discord colour, glyph or
+    product surface.
 
 Device subset, scored only from emulator screenshots taken by Maestro flows
 in P2 and later. Threshold 3 of 4 with no zero:
 
-11. Keyboard never covers the composer, the focused field or the send button.
-12. Safe areas respected top and bottom, including the home indicator.
+12. Keyboard never covers the composer, the focused field or the send button.
+13. Safe areas respected top and bottom, including the home indicator.
 
-### 4.5 What stays
+### 4.7 What stays
 
-`isMobileViewport()` and its zoom-aware breakpoint stay. `MessageList.tsx`
-stays. `pendingMessageStore` stays and gains nonce reconciliation from T1a.
-The desktop layout is not touched.
+`isMobileViewport()` and its zoom-aware breakpoint stay. `pendingMessageStore`
+stays and gains nonce reconciliation from T1a. The desktop layout does not
+change visibly; the desktop chat and settings components change only by
+rendering on the shared hooks of 4.5.
 
 ## 5. Quality gates
 
@@ -620,8 +795,8 @@ actually happened.
 | Phase | Content | Concurrency |
 |---|---|---|
 | P0 | T0 tooling, sequential where installs conflict, the smoke flow at the end | 3 |
-| P1 | T1a to T1d and the first T2 tasks: module skeleton and router, rubric, service worker conversion, tab bar and Spaces screen, chat screen, Messages and Friends screens, You screen with push opt-in | 3 |
-| P2 | T3 in full, the remaining T2 tasks (voice screens, settings drill-down, admin panel, sheets, deletion of the old layout), completeness critic for T1 and T2 | 3 |
+| P1 | T1a to T1e and the first T2 tasks: shared chat hooks, module skeleton and router, rubric, service worker conversion, home with rail, space panel and messages panel, Friends, chat pane with message list, composer and message actions, user bar with own profile, settings hub and Notifications page with push opt-in, inbox | 3 |
+| P2 | T3 in full, the remaining T2 tasks (voice sheet, full-screen voice and voice pill, native settings pages and the hosted admin surfaces, remaining screens and sheets, deletion of the old layout), completeness critic for T1 and T2 | 3 |
 | P3 | T4 and T5, T2 rework from P2 judges | 3 |
 | P4 | T6, T7, final completeness pass, `RUN.md` summary | 3 |
 
@@ -715,7 +890,7 @@ Report: pass or the step that failed, plus `adb logcat` saved by the
 checklist's command.
 
 **H2, Android push, after P3.** Install ntfy from F-Droid or Play, enable
-notifications on the You screen, confirm the app shows the ntfy endpoint
+notifications on the Notifications settings page, confirm the app shows the ntfy endpoint
 registered, lock the phone, have the checklist's command post a DM from a
 seeded user over REST: a notification must arrive within thirty seconds and
 tapping it must open that DM.

@@ -40,10 +40,10 @@ Concurrency is the number of task pipelines running at once. The Workflow runtim
 
 Dependency rule, expressed as levels so it is implementable with `pipeline()` and `parallel()`: every phase is an outer `pipeline()` over its dependency levels, each level a `parallel()` over that level's tasks (queued to the concurrency figure above), and every task in a level is merged before the next level starts. The level boundary is the barrier; nothing waits on a stage inside another task's pipeline. Device-gated tasks are placed last within their level.
 
-| Phase | L0 | L1 | L2 |
-|---|---|---|---|
-| P0 | P0.1, P0.2, P0.3 | P0.4, P0.5, P0.6, P0.7 | P0.8 |
-| P1 | P1.1, P1.3, P1.4, P1.6, P1.9 | P1.2, P1.5, P1.7, P1.10, P1.11, P1.12, P1.13 | P1.8, P1.14 |
+| Phase | L0 | L1 | L2 | L3 |
+|---|---|---|---|---|
+| P0 | P0.1, P0.2, P0.3 | P0.4, P0.5, P0.6, P0.7 | P0.8 | |
+| P1 | P1.1, P1.3, P1.4, P1.6, P1.9, P1.15 | P1.2, P1.5, P1.7, P1.10, P1.11, P1.12, P1.13 | P1.14, P1.16, P1.17 | P1.8, P1.18 |
 
 P2 to P4 levels are derived the same way by the phase's plan-writing stage from the "After" columns below.
 
@@ -149,7 +149,7 @@ export interface PushPayload {
 
 The service worker's language: the client writes `{ language }` to the IndexedDB database `backspace-sw`, store `settings`, key `language`, on every language change and at subscribe time; the worker reads it on `push` and falls back to `en`.
 
-`resolveIdentitySet` lives in `packages/server/src/utils/identitySet.ts`: `export function resolveIdentitySet(userId: string): string[]` (synchronous, better-sqlite3), returning the home id and every replicated id for that user.
+`resolveIdentitySet` is produced by P1.16 and pinned in I11; P1.8 consumes it.
 
 Catalog keys in `packages/web/src/locales/<lang>/mobile.json` under `push`: `dm`, `mention`, `call`, `friendRequest`, each with `title` and `body` using `{{author}}`, `{{channel}}`, `{{space}}`, `{{preview}}`.
 
@@ -159,47 +159,59 @@ Client device id: `localStorage['backspace.deviceId']` on web, `getDeviceId()` f
 
 ### I5. Mobile router and primitives (T2)
 
+Revised 2026-09-25 for the Discord structure of spec section 4.3: no tabs; home is a rail plus a panel, chat is a pane in a pager, sheets stack.
+
 ```ts
 // packages/web/src/mobile/router/types.ts
-export type MobileTab = 'spaces' | 'messages' | 'friends' | 'you'
+export type HomePanel = { kind: 'messages' } | { kind: 'space'; spaceId: string; origin: string }
+export interface ChatTarget { channelId: string; origin: string }
+export type ChatPane = 'home' | 'chat' | 'members'
 export type MobileScreen =
-  | { kind: 'chat'; channelId: string; origin: string }
-  | { kind: 'members'; spaceId: string; origin: string }
-  | { kind: 'settings'; panel?: string }
-  | { kind: 'instanceAdmin'; section?: string }
+  | { kind: 'friends'; tab?: 'online' | 'all' | 'pending' | 'add' }
+  | { kind: 'voice' }
   | { kind: 'groupDmInfo'; channelId: string; origin: string }
-  | { kind: 'profile'; userId: string; origin: string }
+  | { kind: 'members'; spaceId: string; origin: string }
   | { kind: 'explore' } | { kind: 'join'; code?: string } | { kind: 'invite'; spaceId: string; origin: string }
-  | { kind: 'connectedInstances' } | { kind: 'voice' } | { kind: 'instancePicker' }
+  | { kind: 'connectedInstances' } | { kind: 'instancePicker' }
 export interface ActionItem { id: string; label: string; icon?: React.ReactNode; destructive?: boolean; disabled?: boolean; onPress(): void; 'aria-label'?: string }
 export type MobileSheet =
-  | { kind: 'actions'; items: ActionItem[]; title?: string }
-  | { kind: 'reactions'; messageId: string; channelId: string; origin: string }
+  | { kind: 'actions'; items: ActionItem[]; title?: string; reactionsFor?: { messageId: string; channelId: string; origin: string } }
+  | { kind: 'ownProfile' } | { kind: 'status' }
+  | { kind: 'profile'; userId: string; origin: string }
+  | { kind: 'settings'; path: string[] }        // drill-down inside the sheet; [] is the hub
+  | { kind: 'inbox'; tab?: 'mentions' | 'requests' }
+  | { kind: 'spaceMenu'; spaceId: string; origin: string }
   | { kind: 'folder'; folderId: string }
   | { kind: 'voiceJoin'; channelId: string; origin: string }
   | { kind: 'newMessage' } | { kind: 'custom'; render: () => React.ReactNode }
 // packages/web/src/mobile/router/useMobileRouter.ts
 export function useMobileRouter(): {
-  tab: MobileTab; setTab(t: MobileTab): void
+  home: HomePanel; setHome(p: HomePanel): void
+  chat: ChatTarget | null; openChat(t: ChatTarget): void    // sets chat and pane 'chat'
+  pane: ChatPane; setPane(p: ChatPane): void
   stack: MobileScreen[]; push(s: MobileScreen): void; pop(): boolean; replace(s: MobileScreen): void; reset(): void
-  sheet: MobileSheet | null; openSheet(s: MobileSheet): void; closeSheet(): boolean
-  handleBack(): boolean   // sheet -> screen -> tab 'spaces' -> false
+  sheets: MobileSheet[]; openSheet(s: MobileSheet): void; closeSheet(): boolean; updateTopSheet(s: MobileSheet): void
+  handleBack(): boolean   // settings path pops first, then top sheet, then top screen, then pane members -> chat -> home, then false
 }
 ```
 
-The router owns browser history: one `pushState` per push and per sheet, one `popstate` listener, in `router/history.ts`. `uiStore` loses `mobileScreen`, `mobileStack`, `pushMobileScreen`, `popMobileScreen`, `setMobileTab` once the old layout is deleted (P2.12); until then both coexist and `AppLayout` renders `MobileApp`.
+The router owns browser history: one `pushState` per sheet, per settings page, per pushed screen and per pane change away from home, one `popstate` listener, in `router/history.ts`. `uiStore` loses `mobileScreen`, `mobileStack`, `pushMobileScreen`, `popMobileScreen`, `setMobileTab` once the old layout is deleted (P2.12); until then both coexist and `AppLayout` renders `MobileApp`.
 
 Primitives in `packages/web/src/mobile/components/`:
 
 ```ts
-TabBar:       { tab: MobileTab; onChange(t: MobileTab): void; badges: Partial<Record<MobileTab, number>>; hidden: boolean }
-ScreenHeader: { title: string; subtitle?: string; onBack(): void; right?: React.ReactNode }
-ListRow:      { leading?: React.ReactNode; title: string; subtitle?: string; trailing?: React.ReactNode; onPress(): void; onLongPress?(): void; unread?: boolean; 'aria-label': string }
-Sheet:        { open: boolean; onClose(): void; title?: string; children: React.ReactNode; height?: 'auto' | 'half' | 'full' }
-Drawer:       { side: 'left' | 'right'; open: boolean; onOpenChange(o: boolean): void; children: React.ReactNode; width?: number }
+ScreenHeader: { title: string; subtitle?: string; leading?: React.ReactNode; onBack?(): void; backBadge?: number; onTitlePress?(): void; right?: React.ReactNode }
+ListRow:      { leading?: React.ReactNode; title: string; subtitle?: string; trailing?: React.ReactNode; value?: string; chevron?: boolean; onPress(): void; onLongPress?(): void; unread?: boolean; 'aria-label': string }
+GroupedList:  { title?: string; children: React.ReactNode }          // a rounded matte group of ListRows with inset separators
+Sheet:        { open: boolean; onClose(): void; title?: string; children: React.ReactNode; height?: 'auto' | 'half' | 'full'; stacked?: boolean }
+Pager:        { pane: ChatPane; onPaneChange(p: ChatPane): void; home: React.ReactNode; chat: React.ReactNode | null; members: React.ReactNode | null }
+ControlBar:   { children: React.ReactNode; onExpand?(): void; expanded?: boolean; expandedContent?: React.ReactNode }   // glass bar with a drag handle
+UserBar:      { onOpenProfile(): void; onOpenStatus(): void; onOpenInbox(): void; inboxBadge: number; hidden: boolean }
 ```
 
-Gestures in `packages/web/src/mobile/gestures/`: `useEdgeSwipe(side: 'left' | 'right', onTrigger: () => void): void`; `useDragToClose(options: DragToCloseOptions): DragToCloseResult`, the existing hook moved from `hooks/useDragToClose.ts` with its signature unchanged and its current callers (`InputPopover.MobileSheet`, `MobileVoiceJoinSheet`, `MobileFolderSheet`) updated to the new import path until they are replaced; `useSwipeToReply(ref: React.RefObject<HTMLElement>, onReply: () => void): { offset: number }`.
+Gestures in `packages/web/src/mobile/gestures/`: `usePagerDrag(ref: React.RefObject<HTMLElement>, opts: { pane: ChatPane; onPaneChange(p: ChatPane): void; hasMembers: boolean }): { offset: number; dragging: boolean }`; `useDragToClose(options: DragToCloseOptions): DragToCloseResult`, the existing hook moved from `hooks/useDragToClose.ts` with its signature unchanged and its current callers (`InputPopover.MobileSheet`, `MobileVoiceJoinSheet`, `MobileFolderSheet`) updated to the new import path until they are replaced; `useSwipeToReply(ref: React.RefObject<HTMLElement>, onReply: () => void): { offset: number }`. A horizontal pager drag never starts inside a horizontally scrolling child (the online-friends row, a code block).
+
+Icons: `packages/web/src/components/ui/icons.tsx` exports the client's inline SVG glyphs as components (`{ size?: number; className?: string }`); P1.9 creates it with the glyphs mobile needs, taken from the desktop components' existing SVGs, and later tasks add to it rather than inlining new SVGs.
 
 ### I6. Shell bridge contract v1 (T3, T5, T6)
 
@@ -310,6 +322,65 @@ Workflow result schema every phase returns:
 { tasks: { id: string; status: 'merged' | 'parked' | 'skipped'; commit?: string; rounds: number; screenScore?: number; notes: string }[]; interfaceChanges: string[]; critic: string[] }
 ```
 
+### I10. Shared chat hooks (T2, spec 4.5)
+
+The behaviour of `MessageList.tsx` and `MessageInput.tsx` moves into two hooks that both clients render on. The desktop components keep their markup and their tests unchanged. A field the desktop does not use yet is still produced, because mobile consumes it.
+
+```ts
+// packages/web/src/hooks/chat/useMessageFeed.ts
+export type FeedItem =
+  | { kind: 'message'; key: string; message: MessageWithUser; groupStart: boolean; mentionsMe: boolean }
+  | { kind: 'pending'; key: string; bubble: PendingBubble; groupStart: boolean }
+  | { kind: 'system'; key: string; message: MessageWithUser }
+  | { kind: 'dateDivider'; key: string; timestamp: number }
+  | { kind: 'unreadDivider'; key: string }
+export function useMessageFeed(channelId: string, opts?: { jumpToMessageId?: string | null; onJumpComplete?(): void }): {
+  items: FeedItem[]
+  isLoading: boolean; hasMore: boolean; isLoadingMore: boolean
+  loadOlder(): Promise<void>
+  jumpTarget: string | null                 // message id the list must bring into view, cleared by onJumpComplete
+  firstUnreadMessageId: string | null       // captured when the channel opens, stable until it closes
+  onVisibleRangeChange(lastVisibleMessageId: string | null, atBottom: boolean): void   // debounced ack and scroll-position save live here
+}
+// packages/web/src/hooks/chat/useComposer.ts
+export interface MentionCandidate { member: MemberWithUser; label: string }
+export function useComposer(channelId: string): {
+  text: string; setText(text: string, caret: number): void
+  replyTo: MessageWithUser | null; setReplyTo(m: MessageWithUser | null): void
+  editingMessageId: string | null; startEditLast(): boolean; cancelEdit(): void
+  mention: { query: string; candidates: MentionCandidate[]; selectedIndex: number } | null
+  moveMention(delta: 1 | -1): void; acceptMention(candidate?: MentionCandidate): { text: string; caret: number }
+  transfers: Transfer[]; addFiles(files: File[]): void; removeTransfer(id: string): void
+  canSend: boolean; canAttach: boolean; maxLength: number
+  send(): Promise<void>                     // text, staged transfers, reply target, nonce; clears the draft
+  notifyTyping(): void
+}
+```
+
+`mentionsMe` uses the client's identity set (`utils/notificationFilters.ts` membership rule), so a mention of any replicated id counts.
+
+### I11. Mentions (T1e)
+
+```ts
+// packages/shared/src/types.ts
+export interface ReadState { /* existing fields */ mentionCount?: number }   // optional: instances without the 'mentions' capability omit it
+export interface MentionEntry { message: MessageWithUser; channelId: string; channelName: string; spaceId: string; spaceName: string }
+export interface MentionsResponse { mentions: MentionEntry[]; hasMore: boolean }
+// packages/server/src/utils/identitySet.ts
+export function resolveIdentitySet(userId: string): string[]   // synchronous, better-sqlite3; home id plus every replicated id
+// packages/web/src/stores/mentionStore.ts
+export const useMentionStore: UseBoundStore<StoreApi<{
+  counts: Record<string, number>            // key `${origin}|${channelId}`, origin '' for home
+  setFromReadStates(origin: string, states: ReadState[]): void
+  increment(origin: string, channelId: string): void
+  clear(origin: string, channelId: string): void
+  totalForSpace(origin: string, spaceId: string): number
+  total(): number
+}>>
+```
+
+Route: `GET /api/users/@me/mentions?before=<messageId>&limit=<1..50, default 25>` returns `MentionsResponse`. Table `message_mentions (message_id, channel_id, space_id, user_id, created_at)`, primary key `(message_id, user_id)`, index `(user_id, created_at)`, in the migration after the push migration. P1.16 registers the `mentions` capability.
+
 ---
 
 ## Phase workflow shape
@@ -319,7 +390,7 @@ Every phase workflow is the same pipeline over its task list, in dependency orde
 1. **Implement** (worktree isolation): follow the task's steps test-first; commit on the task branch; return `{ branch, filesTouched, testsAdded, docsTouched, notes }`.
 2. **Build gate** (same worktree, separate agent): run `pnpm typecheck`, the touched packages' tests with `--maxWorkers=2`, `pnpm --filter @backspace/web build` if web was touched; return `{ pass, failures }`. On fail, one implement round with the failures, then re-gate; two fails park.
 3. **Review panel** (three agents in parallel, each with a lens, each told to refute; a finding survives with two confirmations): return `{ findings: { file, line, claim, severity }[] }`. Surviving findings go back to implement, at most two rounds.
-4. **Screen gate** (only for tasks with a screen; three judge agents read PNGs): the task's Playwright screenshot spec is run in the worktree, and from P2 the Maestro flow under the device lock; return `{ median, scores }`. Below threshold goes back to implement, at most two rounds.
+4. **Screen gate** (only for tasks with a screen; three judge agents read PNGs): the task's Playwright screenshot spec is run in the worktree, and from P2 the Maestro flow under the device lock; each judge gets the task's PNGs, `mobile/rubric.md`, and the reference PNG that `rubric.md` maps each screen to, read from `/Users/jbraun/backspace-mobile/reports/design-reference/discord-2026-09/` (git-excluded, private: never copied into a worktree or quoted); return `{ median, scores }`. Implementers of a screen task get the same reference paths. Below threshold goes back to implement, at most two rounds.
 5. **Merge** (single merge agent, serialised by the merge lock): fetch the task branch into `~/backspace-mobile`, rebase onto `feat/mobile-app`, run `pnpm install --offline || pnpm install` (the integration worktree's `node_modules` must follow the lockfile the task brought), then `pnpm typecheck`, the vitest suites of the packages the task touched with `--maxWorkers=2`, and `scripts/mobile/dev-smoke.sh` when it exists, squash into one commit with the task's subject, delete the task branch, append to `RUN.md`; return `{ commit }`. A conflict goes to a fix-up agent with both diffs, once; a second conflict parks the task and releases the lock. The merge lock is `/tmp/backspace-merge.lock/` holding `pid` and `heartbeat`, refreshed and released exactly like the device lock in I8, with the reclaim logged to `RUN.md`. A gate script that does not exist yet (`scripts/mobile/dev-smoke.sh` before P0.5, the `e2e` script before P0.4) is skipped and the skip is logged, which is how P0 bootstraps them.
 6. **Level gate** after every level's merges and again at phase end: `pnpm -r test`, `pnpm --filter @backspace/web build`, `pnpm --filter @backspace/web e2e` on both projects. A failure here goes to a fix-up agent against the integration branch and blocks the next level until green.
 7. **Completeness critic** at the end of the phase with all results.
@@ -357,13 +428,17 @@ Implementation note for the phase process: the Workflow tool's per-agent worktre
 | P1.5 | `useLiveKit` onto the plane: `tiles.ts`, `identity.ts`, hook keeps state wiring, `useTrackStats` through `browser()`, `voice.md` | I3 | P1.4 | build, review |
 | P1.6 | Push crypto: `vapid.ts`, `encrypt.ts` with the RFC 8291 vector, `sender.ts` with a fake endpoint | I4 | none | build, review |
 | P1.7 | Push storage and routes: migration `0015`, `ensureDefaults` keys, three routes, `deviceId` on WS auth and the presence map, the capability registry with `web-push` registered, `api.md`, `database.md`, `websocket.md` | I4 | P1.1, P1.6 | build, review |
-| P1.8 | Push triggers: `resolveIdentitySet`, DM, mention, call, friend request hooks into the existing handlers, `push.md` (new) | I4 | P1.7 | build, review |
-| P1.9 | Mobile module skeleton: router with history, primitives, gestures, `MobileApp` with the four tabs and empty-state screens, `AppLayout` renders it, `mobile` catalog entries, `rubric.md`, Playwright screenshot spec `e2e/screens.spec.ts` capturing every named screen at 360, 390, 430 on both projects into `e2e/screenshots/` | I5 | none | build, review, screen (layout subset) |
+| P1.8 | Push triggers: DM, mention, call, friend request hooks into the existing handlers using `resolveIdentitySet` from P1.16, `push.md` (new) | I4, I11 | P1.7, P1.16 | build, review |
+| P1.9 | Mobile module skeleton per spec 4.2 and 4.3: router with history (I5), primitives, gestures, the shared icon module, `MobileApp` with home (rail and panel), the pager, the user bar, the sheet stack and empty states, `AppLayout` renders it, `mobile` catalog entries, `rubric.md` with the screen-to-reference map of spec 4.6, Playwright screenshot spec `e2e/screens.spec.ts` capturing every named screen at 360, 390, 430 on both projects into `e2e/screenshots/` | I5 | none | build, review, screen (layout subset) |
 | P1.10 | Service worker conversion: `injectManifest`, `sw.ts` with precache, `push` rendering `PushPayload` from the bundled `mobile` catalog, `notificationclick`, badge; `SwUpdatePrompt` Playwright test | I4 | P1.9 | build, review |
-| P1.11 | Spaces screen: rail, folders, channel list, categories, voice rows, left drawer from chat, action sheets | I5 | P1.9 | build, review, screen |
-| P1.12 | Chat screen: header, right members drawer, composer bubble hosting `MessageInput`, swipe to reply, message action sheet with reaction row, jump pill, typing indicator | I5 | P1.9 | build, review, screen |
-| P1.13 | Messages and Friends screens: DM list with online row and new-message sheet, friends page as four tabs | I5 | P1.9 | build, review, screen |
-| P1.14 | You screen with push opt-in (VAPID fetch, `pushManager.subscribe`, register, capability gating, device id) and the desktop notification panel opt-in; PWA closes sockets thirty seconds after hidden in standalone mode | I4, I5 | P1.7, P1.9, P1.10 | build, review, screen |
+| P1.11 | Rail and space panel (reference `03`): Messages button, instance groups, folders, unread dots, voice badges and an empty mention-badge slot on spaces and channels, add-space and explore entries, space header with the space sheet, search field and invite button, collapsible categories, channel rows, voice rows with participants, long-press action sheets | I5 | P1.9 | build, review, screen |
+| P1.12 | Chat pane (reference `02`): pager placement, header variants for DM and channel with the unread back badge, mobile message list and message row on `useMessageFeed` with the shared content renderers (grouping, date dividers, NEW MESSAGES divider, reply line, mention tint, jump pill), members pane; `message-list.md` gains the mobile list | I5, I10 | P1.9, P1.15 | build, review, screen |
+| P1.13 | Messages panel and Friends (reference `01`): search, Add Friends, new-message sheet, online-friends row with activities, DM rows with preview, time and unread count; Friends screen with Online, All, Pending, Add | I5 | P1.9 | build, review, screen |
+| P1.14 | User bar, status sheet, own-profile sheet (reference `06`) with its Connections, Backspace and Settings shortcuts, the settings sheet hub (reference `07`) with search and every section's entries, and its first native page, Notifications, with the push opt-in (VAPID fetch, `pushManager.subscribe`, register, capability gating, device id); the desktop notification panel opt-in; PWA closes sockets thirty seconds after hidden in standalone mode | I4, I5 | P1.7, P1.9, P1.10 | build, review, screen |
+| P1.15 | Shared chat hooks: `useMessageFeed` and `useComposer` extracted from `MessageList.tsx` and `MessageInput.tsx`; the desktop components render on them with no visible change and their existing tests pass unchanged; hook tests; `message-list.md` | I10 | none | build, review |
+| P1.16 | Mentions, server and store: `resolveIdentitySet`, the `message_mentions` migration after the push migration, writes on create and edit, `mentionCount` on read states, `GET /api/users/@me/mentions`, the `mentions` capability, `mentionStore` fed from `ready` and `message_create` across connected instances; `api.md`, `database.md`, `websocket.md`, `client-federation.md` | I11 | P1.7 | build, review |
+| P1.17 | Composer and message actions (reference `02`): the glass composer pill on `useComposer` pinned above the keyboard, reply and edit bars, mention autocomplete as a sheet above the pill, attach and emoji/GIF sheets, swipe to reply, the long-press action sheet with a reaction row, typing indicator | I5, I10 | P1.12 | build, review, screen |
+| P1.18 | Inbox and mention badges: the bell's sheet with Mentions (across connected instances, opening the chat at the message) and Requests (accept, decline); the bell badge; `mentionStore` counts wired into the rail's and channel rows' badge slots and the chat header's back badge | I5, I11 | P1.11, P1.13, P1.14, P1.16 | build, review, screen |
 
 ---
 
@@ -374,13 +449,13 @@ Implementation note for the phase process: the Workflow tool's per-agent worktre
 | P2.1 | Dependency warming: `@capacitor/core`, `@capacitor/cli`, `@capacitor/android`, `packages/mobile/package.json`, lockfile | | none |
 | P2.2 | `packages/mobile` project: `capacitor.config.ts` (debug `androidScheme: 'http'`), build script copying the web bundle, `gradlew assembleDebug` green, `network_security_config` for debug | I6 | P2.1 |
 | P2.3 | Bridge plugin Kotlin plus JS shim installing `window.backspaceShell`; `shellContract.ts`, `contract.ts`, byte-identity test; `platform/shell.ts` with `installShellProviders()` | I6, I2 | P2.2 |
-| P2.4 | Instance picker screen, capability check, switch-home flow on the You screen | I5, I6, I4 | P2.3, P1.14 |
+| P2.4 | Instance picker screen, capability check, switch-home flow from the own-profile sheet's Connections shortcut | I5, I6, I4 | P2.3, P1.14 |
 | P2.5 | Lifecycle sockets, back button through `handleBack`, deep links, keyboard and insets from the bridge, share and open-external; first Maestro flows (first run, pick, login, spaces, chat, DM, back at every depth, deep link, keyboard, rotation) | I5, I6 | P2.4, P1.11, P1.12, P1.13 |
 | P2.6 | CSP generation from the server policy builder (`buildCspHeaderValue` in `packages/server/src/utils/csp.ts`) into the shell `index.html`, debug additions, violation-reporter test on the emulator; top-level navigation restricted to the bundled app with every other URL opened in the system browser, the analogue of the desktop `will-navigate` policy in `docs/systems/desktop-security.md`, with a Maestro flow that taps an external link | | P2.5 |
-| P2.7 | Accessibility-name sweep of every interactive mobile element; rubric criterion check | I5 | P1.11, P1.12, P1.13, P1.14 |
-| P2.8 | Voice screens: join sheet, mini bar, full-screen voice, DM call ringing screen | I5, I3 | P1.5, P1.9 |
-| P2.9 | Settings drill-down component replacing the three `mobileView` machines; settings hub and every panel; instance admin panel and sections | I5 | P1.9 |
-| P2.10 | Remaining screens: members, group DM info, folder sheet, explore, join, invite, profile, connected instances; `ContextMenuRenderer` mobile path replaced by the action sheet; `Modal` sheet and fullscreen routed through `Sheet` | I5 | P2.9 |
+| P2.7 | Accessibility-name sweep of every interactive mobile element; rubric criterion check | I5 | P1.11, P1.12, P1.13, P1.14, P1.17, P1.18 |
+| P2.8 | Voice (references `04`, `05`): join sheet with its control bar, full-screen voice with tiles, invite card and the expandable control bar, the voice pill above the user bar and the composer, DM call ringing screen | I5, I3 | P1.5, P1.9 |
+| P2.9 | Settings pages (reference `08`) inside the settings sheet, replacing the three `mobileView` machines: native pages for account, profile editing, privacy and safety, connections, appearance, language, voice and video, each on a state hook extracted from its desktop panel with the desktop panel unchanged on the same hook; instance admin, space settings, category and channel settings and group DM settings hosted as pages with responsive fixes at 360 CSS pixels; keybinds, desktop app and interface scale hidden | I5 | P1.14 |
+| P2.10 | Remaining screens: members screen from the space sheet, group DM info, folder sheet, explore, join, invite, other users' profile sheet, connected instances; `ContextMenuRenderer` mobile path replaced by the action sheet; `Modal` sheet and fullscreen routed through `Sheet` | I5 | P2.9 |
 | P2.11 | Mobile CI workflow file `.github/workflows/mobile.yml` (debug APK on PRs), left unpushed; `mobile-shell.md` (new) | | P2.6 |
 | P2.12 | Delete the old layout (the sixteen `Mobile*.tsx` files, `MobileVoiceJoinSheet.tsx`, `MobileGroupDmInfo.test.tsx`, `MobileVoiceFullScreen.test.tsx`, `useSwipeGesture.ts`, `useMobileRouteSync.ts`) and the `uiStore` mobile fields; rewrite `mobile-ui.md`; `design-system.md` primitives section | I5 | P2.8, P2.9, P2.10 |
 | P2.13 | Completeness critic over T1 and T2 | | all above |
@@ -390,7 +465,7 @@ Implementation note for the phase process: the Workflow tool's per-agent worktre
 
 | Id | Task | Interfaces | After |
 |---|---|---|---|
-| P3.1 | UnifiedPush dependency warming and connector wiring, key generation, `push.register` returning a subscription, `strings.xml` in three languages; the You screen's shell-only copy (what a distributor is, link to ntfy) in the `mobile` catalog, shown when `getShell()` is present and `register` returned `null` | I6, I4, I5 | none |
+| P3.1 | UnifiedPush dependency warming and connector wiring, key generation, `push.register` returning a subscription, `strings.xml` in three languages; the Notifications settings page's shell-only copy (what a distributor is, link to ntfy) in the `mobile` catalog, shown when `getShell()` is present and `register` returned `null` | I6, I4, I5 | none |
 | P3.2 | Push receipt: decrypt against the RFC 8291 vector, render from `strings.xml`, notification channel, tap to deep link; emulator flow with ntfy's distributor APK if installable, otherwise a local test distributor | I6 | P3.1 |
 | P3.3 | `push.md` relay interface section and the `PUSH_RELAY_URL` guarded branch | I4 | P3.1 |
 | P3.4 | LiveKit Android dependency, `ShellMediaPlane` adapter in web, Kotlin plane implementing every `ShellMediaBridge` method and event | I3, I6 | none |
@@ -402,7 +477,7 @@ Implementation note for the phase process: the Workflow tool's per-agent worktre
 
 | Id | Task | Interfaces | After |
 |---|---|---|---|
-| P4.1 | `cap add ios --packagemanager SPM`, LiveKit Swift via SPM, background modes, ATS debug exception, Swift bridge plugin, `Localizable.strings`, `push.register` returns `null`; the You screen's iOS copy explaining why push is unavailable in the app, in the `mobile` catalog | I6, I5 | none |
+| P4.1 | `cap add ios --packagemanager SPM`, LiveKit Swift via SPM, background modes, ATS debug exception, Swift bridge plugin, `Localizable.strings`, `push.register` returns `null`; the Notifications settings page's iOS copy explaining why push is unavailable in the app, in the `mobile` catalog | I6, I5 | none |
 | P4.2 | `SwiftMediaPlane` | I6 | P4.1 |
 | P4.3 | Simulator build and `flows/ios/` mirroring Android; CSP violation test on the simulator | | P4.1 |
 | P4.4 | Device build recipe with a free Apple ID; `HANDOFF.md` H3 | | P4.2, P4.3 |
@@ -415,8 +490,9 @@ Implementation note for the phase process: the Workflow tool's per-agent worktre
 
 ## Self-review against the spec
 
-- Spec T0 to T7: every bullet maps to a task above (T0 to P0.1 to P0.7 and P0.4's dependency warming; T1a to P1.1 and P1.2; T1b to P1.3; T1c to P1.4 and P1.5; T1d to P1.6 to P1.8 and P1.14's PWA socket rule; T2 to P1.9 to P1.14, P2.7 to P2.10, P2.12; T3 to P2.1 to P2.6, P2.11; T4 to P3.1 to P3.3; T5 to P3.4 to P3.6; T6 to P4.1 to P4.4; T7 to P4.5 to P4.8).
-- Spec section 4.4 rubric subsets: layout subset from P1.9 on, device subset from P2.5 on.
+- Spec T0 to T7: every bullet maps to a task above (T0 to P0.1 to P0.7 and P0.4's dependency warming; T1a to P1.1 and P1.2; T1b to P1.3; T1c to P1.4 and P1.5; T1d to P1.6 to P1.8 and P1.14's PWA socket rule; T1e to P1.16 and P1.18; T2 to P1.9 to P1.15, P1.17, P1.18, P2.7 to P2.10, P2.12; T3 to P2.1 to P2.6, P2.11; T4 to P3.1 to P3.3; T5 to P3.4 to P3.6; T6 to P4.1 to P4.4; T7 to P4.5 to P4.8).
+- Spec section 4.6 rubric subsets: layout subset from P1.9 on, device subset from P2.5 on; spec 4.1 reference screens reach implementers and judges through the screen gate.
+- Spec section 4.5 sharing rule: P1.15 (chat hooks), P2.9 (settings hooks); nothing under `mobile/` is imported by desktop code.
 - Spec section 5 gates: the phase workflow shape implements all four plus the critic.
 - Spec section 6.4: I9 and `run-phase.sh`.
 - Spec section 7: HANDOFF tasks P3.7 and P4.4.
