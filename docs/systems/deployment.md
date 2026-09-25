@@ -436,3 +436,52 @@ These are accepted constraints of the current deploy model, documented so operat
 | Restore a snapshot | `./restore.sh <snapshot-filename>` |
 | Rotate legacy seed admin | `docker exec -w /app/packages/server backspace node --import tsx/esm src/scripts/remediate-seed-admin.ts` |
 | Grant first admin (fresh instance) | Register the first account; it becomes admin automatically. |
+
+### Development smoke
+
+`scripts/mobile/dev-smoke.sh` starts `pnpm dev`, waits for `/api/health` on
+3005 and for the Vite dev server's `index.html` on 5173, then shuts the whole
+process group down. Exit 0 means both halves came up and 1 means one did not.
+Exit 2 means a required port was held by another process, which is a different
+problem from a broken server: either the port was in use before the start, or
+something took it while `pnpm dev` was starting. The second case shows up as a
+listener outside the run's process group, as `EADDRINUSE` in the dev log, or as
+Vite reporting that 5173 is in use and moving to another port. A SIGINT or
+SIGTERM exits 130 or 143 after the same cleanup. Ctrl-C in a terminal counts:
+only `pnpm dev` is moved to a process group of its own, and the script's
+polling stays in the group the terminal signals.
+
+It binds 3005 and 5173 itself, because those are the ports `pnpm dev` is
+configured for (`packages/server/package.json` and
+`packages/web/vite.config.ts` pin them) and the point is that the real command
+works, so neither port can be overridden. Two runs of the script do not race
+for them: they queue on a kernel lock, `/tmp/backspace-dev-smoke.flock`, taken
+with `lockf(1)` and released however the holder ends, and a run that cannot get
+it within the timeout plus sixty seconds exits 2. A leftover dev server is what
+the port check before the start reports.
+
+Both halves are probed as `localhost`, not `127.0.0.1`: Vite listens on
+`localhost`, which on macOS resolves to the IPv6 loopback first, so the dev
+server is not reachable over IPv4 at all. The port check before the start sees
+a listener on either address family. The script returns only once the process
+group is gone, so an immediate second run does not trip over the first one's
+ports.
+
+It needs no `.env` and no `scripts/mobile/env.sh`: it sources `env.sh` only when
+that file is present, and otherwise falls back to its own development
+`JWT_SECRET` and `DOMAIN`. Each run creates a fresh `/tmp/backspace-dev-smoke.*`
+directory for `DB_PATH` and `UPLOAD_DIR` and removes it on exit, so it never
+writes into `data/` and never reuses a database: the server migrates on start,
+and Drizzle skips any migration not newer than the last one a database has
+recorded, so a database left by a run of another branch could fail or skip a
+migration that is correct on this one.
+
+Settings, all optional: `BACKSPACE_DEV_SMOKE_TIMEOUT` (seconds, default 180),
+`BACKSPACE_DEV_SMOKE_LOCK_TIMEOUT` (seconds, default the timeout plus 60),
+`BACKSPACE_DEV_SMOKE_LOCK` (the lock file), and `BACKSPACE_DEV_SMOKE_DB` and
+`BACKSPACE_DEV_SMOKE_UPLOADS`, which replace the per-run paths with ones that
+are kept, migration history included. The `pnpm dev` output goes to
+`BACKSPACE_DEV_SMOKE_LOG`, default `/tmp/backspace-dev-smoke.log`, and its last
+40 lines are printed on a failure. `scripts/mobile/dev-smoke.test.sh` covers the
+exit codes, the cleanup and the lock with a stub `pnpm`; it binds 3005 and 5173
+and refuses to start while either is in use.
