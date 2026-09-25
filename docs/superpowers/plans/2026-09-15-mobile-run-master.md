@@ -1,6 +1,6 @@
 # Mobile App Run: Master Plan
 
-> **For agentic workers:** This is the coordination plan for the whole run. Each phase has its own detailed plan (`2026-09-15-mobile-run-P<n>.md`) written in the superpowers:writing-plans format; P0 and P1 exist from the start, P2 to P4 are written by the first stage of their phase workflow from this document and the previous phase's report. Task implementers work from the detailed plan of their phase and from the interface blocks below. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** This is the coordination plan for the whole run. Each phase has its own detailed plan (`2026-09-15-mobile-run-P<n>.md`) written in the superpowers:writing-plans format; P0 exists from the start; P1 to P4 are written by the first stage of their phase workflow from this document and the previous phase's report. Task implementers work from the detailed plan of their phase and from the interface blocks below. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Produce the Backspace mobile apps described in the spec, unattended, in five phases, with every task gated before merge.
 
@@ -31,7 +31,7 @@
 | Phase | Detailed plan | Tasks | Concurrency | Device-gated tasks |
 |---|---|---|---|---|
 | P0 | written now | P0.1 to P0.8 | 3 | P0.7, P0.8 |
-| P1 | written now | P1.1 to P1.14 | 3 | none (Playwright only) |
+| P1 | written at phase start | P1.1 to P1.18 | 3 | none (Playwright only) |
 | P2 | written at phase start | P2.1 to P2.14 | 3 | P2.5, P2.6, P2.9, P2.10 |
 | P3 | written at phase start | P3.1 to P3.7 | 3 | P3.2, P3.5, P3.6 |
 | P4 | written at phase start | P4.1 to P4.8 | 3 | P4.3, P4.4 |
@@ -173,6 +173,9 @@ export type MobileScreen =
   | { kind: 'members'; spaceId: string; origin: string }
   | { kind: 'explore' } | { kind: 'join'; code?: string } | { kind: 'invite'; spaceId: string; origin: string }
   | { kind: 'connectedInstances' } | { kind: 'instancePicker' }
+  | { kind: 'search'; origin: string; spaceId?: string; channelId?: string }
+  | { kind: 'channelInfo'; channelId: string; origin: string }
+  | { kind: 'callRinging'; channelId: string; origin: string }
 export interface ActionItem { id: string; label: string; icon?: React.ReactNode; destructive?: boolean; disabled?: boolean; onPress(): void; 'aria-label'?: string }
 export type MobileSheet =
   | { kind: 'actions'; items: ActionItem[]; title?: string; reactionsFor?: { messageId: string; channelId: string; origin: string } }
@@ -195,7 +198,9 @@ export function useMobileRouter(): {
 }
 ```
 
-The router owns browser history: one `pushState` per sheet, per settings page, per pushed screen and per pane change away from home, one `popstate` listener, in `router/history.ts`. `uiStore` loses `mobileScreen`, `mobileStack`, `pushMobileScreen`, `popMobileScreen`, `setMobileTab` once the old layout is deleted (P2.12); until then both coexist and `AppLayout` renders `MobileApp`.
+The router owns browser history: one `pushState` per sheet, per settings page, per pushed screen and per pane change away from home, one `popstate` listener, in `router/history.ts`.
+
+Router and URL: the URL stays the source of the current channel, because `AppLayout` derives `currentChannelId` from `useParams` and acks, unread state and sound suppression hang off it. `openChat` navigates with react-router to `/channels/<spaceId>/<channelId>` (DMs `/channels/@me/<channelId>`, the routes in `App.tsx`) and sets `pane` to `chat`; `setHome` for a space navigates to `/channels/<spaceId>` without a channel. In the other direction one effect in `router/history.ts` maps every URL change it did not cause (deep link, `notificationclick`, a jump from search or the inbox, the interface-scale handoff that `useMobileRouteSync` handles today) into `home`, `chat` and `pane`. Remote channels use the same routes with the origin carried as the desktop does (`getChannelOrigin`). `uiStore` loses `mobileScreen`, `mobileStack`, `pushMobileScreen`, `popMobileScreen`, `setMobileTab` once the old layout is deleted (P2.12); until then both coexist and `AppLayout` renders `MobileApp`.
 
 Primitives in `packages/web/src/mobile/components/`:
 
@@ -329,13 +334,14 @@ The behaviour of `MessageList.tsx` and `MessageInput.tsx` moves into two hooks t
 ```ts
 // packages/web/src/hooks/chat/useMessageFeed.ts
 export type FeedItem =
-  | { kind: 'message'; key: string; message: MessageWithUser; groupStart: boolean; mentionsMe: boolean }
-  | { kind: 'pending'; key: string; bubble: PendingBubble; groupStart: boolean }
+  | { kind: 'message'; key: string; message: MessageWithUser; previousMessageId: string | null; groupStart: boolean; mentionsMe: boolean }   // previousMessageId feeds Mark Unread
+  | { kind: 'pending'; key: string; bubble: PendingBubble; view: PendingMessageView; groupStart: boolean }   // view: the synthesized message the list renders today
   | { kind: 'system'; key: string; message: MessageWithUser }
   | { kind: 'dateDivider'; key: string; timestamp: number }
   | { kind: 'unreadDivider'; key: string }
 export function useMessageFeed(channelId: string, opts?: { jumpToMessageId?: string | null; onJumpComplete?(): void }): {
   items: FeedItem[]
+  canReadHistory: boolean
   isLoading: boolean; hasMore: boolean; isLoadingMore: boolean
   loadOlder(): Promise<void>
   jumpTarget: string | null                 // message id the list must bring into view, cleared by onJumpComplete
@@ -350,20 +356,26 @@ export function useComposer(channelId: string): {
   editingMessageId: string | null; startEditLast(): boolean; cancelEdit(): void
   mention: { query: string; candidates: MentionCandidate[]; selectedIndex: number } | null
   moveMention(delta: 1 | -1): void; acceptMention(candidate?: MentionCandidate): { text: string; caret: number }
-  transfers: Transfer[]; addFiles(files: File[]): void; removeTransfer(id: string): void
-  canSend: boolean; canAttach: boolean; maxLength: number
+  transfers: Transfer[]                     // staged, with their preview URLs and progress
+  addFiles(files: { file: File; handle?: FileSystemFileHandle }[]): Promise<void>   // the handle keeps resumable uploads working
+  removeTransfer(id: string): void; pauseTransfer(id: string): void; resumeTransfer(id: string): Promise<void>
+  sendGif(url: string): Promise<void>       // bypasses staging, as today
+  canSendPermission: boolean; hasContent: boolean; canAttach: boolean; maxLength: number
   send(): Promise<void>                     // text, staged transfers, reply target, nonce; clears the draft
   notifyTyping(): void
 }
 ```
 
-`mentionsMe` uses the client's identity set (`utils/notificationFilters.ts` membership rule), so a mention of any replicated id counts.
+`mentionsMe` and `mentionStore.increment` use the identity set of the channel's origin, `identityIdsForOrigin(origin: string): Set<string>` in `utils/identity.ts`: the connected instance's `user.id` and `user.homeUserId` from `instanceStore` for a remote origin, plus `authStore.user.id` and `homeUserId`. A mention is written as `<@member.userId>` with the id on the instance hosting the space, so the home user's id alone misses every mention on a connected instance. P1.15 adds the helper; the sound filter keeps its own caller-supplied set.
+
+The lists above are the minimum. An implementer who finds desktop behaviour that needs another field adds it to the hook and to this block in the same commit and says so in its result.
 
 ### I11. Mentions (T1e)
 
 ```ts
 // packages/shared/src/types.ts
-export interface ReadState { /* existing fields */ mentionCount?: number }   // optional: instances without the 'mentions' capability omit it
+// ready event gains: mentionCounts?: Record<string, number>   // channelId -> count, every channel with a nonzero count; absent without the 'mentions' capability
+// channel_ack echo gains: mentionCount?: 0
 export interface MentionEntry { message: MessageWithUser; channelId: string; channelName: string; spaceId: string; spaceName: string }
 export interface MentionsResponse { mentions: MentionEntry[]; hasMore: boolean }
 // packages/server/src/utils/identitySet.ts
@@ -371,7 +383,7 @@ export function resolveIdentitySet(userId: string): string[]   // synchronous, b
 // packages/web/src/stores/mentionStore.ts
 export const useMentionStore: UseBoundStore<StoreApi<{
   counts: Record<string, number>            // key `${origin}|${channelId}`, origin '' for home
-  setFromReadStates(origin: string, states: ReadState[]): void
+  setFromReady(origin: string, mentionCounts: Record<string, number>): void
   increment(origin: string, channelId: string): void
   clear(origin: string, channelId: string): void
   totalForSpace(origin: string, spaceId: string): number
@@ -379,7 +391,9 @@ export const useMentionStore: UseBoundStore<StoreApi<{
 }>>
 ```
 
-Route: `GET /api/users/@me/mentions?before=<messageId>&limit=<1..50, default 25>` returns `MentionsResponse`. Table `message_mentions (message_id, channel_id, space_id, user_id, created_at)`, primary key `(message_id, user_id)`, index `(user_id, created_at)`, in the migration after the push migration. P1.16 registers the `mentions` capability.
+Route: `GET /api/users/@me/mentions?before=<messageId>&limit=<1..50, default 25>` returns `MentionsResponse` for this instance only; the client pages each connected instance separately and merges by `createdAt`. Table `message_mentions (message_id, channel_id, space_id, user_id, created_at)`, primary key `(message_id, user_id)`, index `(user_id, created_at)`, migration `0016`. Rows are written for every user row on the instance, native or federated. P1.16 registers the `mentions` capability.
+
+Unread counts: there is no server-side unread count and none is added. The Messages button's badge is the number of DM channels in `chatStore.unreadChannels`; the unread total on the chat header's back arrow and the settings sheet's buttons is `mentionStore.total()` plus that number. DM rows show a dot, not a count.
 
 ---
 
@@ -391,7 +405,7 @@ Every phase workflow is the same pipeline over its task list, in dependency orde
 2. **Build gate** (same worktree, separate agent): run `pnpm typecheck`, the touched packages' tests with `--maxWorkers=2`, `pnpm --filter @backspace/web build` if web was touched; return `{ pass, failures }`. On fail, one implement round with the failures, then re-gate; two fails park.
 3. **Review panel** (three agents in parallel, each with a lens, each told to refute; a finding survives with two confirmations): return `{ findings: { file, line, claim, severity }[] }`. Surviving findings go back to implement, at most two rounds.
 4. **Screen gate** (only for tasks with a screen; three judge agents read PNGs): the task's Playwright screenshot spec is run in the worktree, and from P2 the Maestro flow under the device lock; each judge gets the task's PNGs, `mobile/rubric.md`, and the reference PNG that `rubric.md` maps each screen to, read from `/Users/jbraun/backspace-mobile/reports/design-reference/discord-2026-09/` (git-excluded, private: never copied into a worktree or quoted); return `{ median, scores }`. Implementers of a screen task get the same reference paths. Below threshold goes back to implement, at most two rounds.
-5. **Merge** (single merge agent, serialised by the merge lock): fetch the task branch into `~/backspace-mobile`, rebase onto `feat/mobile-app`, run `pnpm install --offline || pnpm install` (the integration worktree's `node_modules` must follow the lockfile the task brought), then `pnpm typecheck`, the vitest suites of the packages the task touched with `--maxWorkers=2`, and `scripts/mobile/dev-smoke.sh` when it exists, squash into one commit with the task's subject, delete the task branch, append to `RUN.md`; return `{ commit }`. A conflict goes to a fix-up agent with both diffs, once; a second conflict parks the task and releases the lock. The merge lock is `/tmp/backspace-merge.lock/` holding `pid` and `heartbeat`, refreshed and released exactly like the device lock in I8, with the reclaim logged to `RUN.md`. A gate script that does not exist yet (`scripts/mobile/dev-smoke.sh` before P0.5, the `e2e` script before P0.4) is skipped and the skip is logged, which is how P0 bootstraps them.
+5. **Merge** (single merge agent, serialised by the merge lock): fetch the task branch into `~/backspace-mobile`, rebase onto `feat/mobile-app`, run `pnpm install --offline || pnpm install` (the integration worktree's `node_modules` must follow the lockfile the task brought), then `pnpm typecheck`, the vitest suites of the packages the task touched with `--maxWorkers=2`, and `scripts/mobile/dev-smoke.sh` when it exists, squash into one commit with the task's subject, delete the task branch, append to `RUN.md`; return `{ commit }`. A conflict goes to a fix-up agent with both diffs, once; a second conflict parks the task and releases the lock. A conflict confined to `packages/web/src/locales/*/mobile.json` is resolved by the merge agent itself as the union of both sides' keys, then validated with the catalog consistency check, and does not count as a conflict round. The merge lock is `/tmp/backspace-merge.lock/` holding `pid` and `heartbeat`, refreshed and released exactly like the device lock in I8, with the reclaim logged to `RUN.md`. A gate script that does not exist yet (`scripts/mobile/dev-smoke.sh` before P0.5, the `e2e` script before P0.4) is skipped and the skip is logged, which is how P0 bootstraps them.
 6. **Level gate** after every level's merges and again at phase end: `pnpm -r test`, `pnpm --filter @backspace/web build`, `pnpm --filter @backspace/web e2e` on both projects. A failure here goes to a fix-up agent against the integration branch and blocks the next level until green.
 7. **Completeness critic** at the end of the phase with all results.
 
@@ -428,13 +442,13 @@ Implementation note for the phase process: the Workflow tool's per-agent worktre
 | P1.5 | `useLiveKit` onto the plane: `tiles.ts`, `identity.ts`, hook keeps state wiring, `useTrackStats` through `browser()`, `voice.md` | I3 | P1.4 | build, review |
 | P1.6 | Push crypto: `vapid.ts`, `encrypt.ts` with the RFC 8291 vector, `sender.ts` with a fake endpoint | I4 | none | build, review |
 | P1.7 | Push storage and routes: migration `0015`, `ensureDefaults` keys, three routes, `deviceId` on WS auth and the presence map, the capability registry with `web-push` registered, `api.md`, `database.md`, `websocket.md` | I4 | P1.1, P1.6 | build, review |
-| P1.8 | Push triggers: DM, mention, call, friend request hooks into the existing handlers using `resolveIdentitySet` from P1.16, `push.md` (new) | I4, I11 | P1.7, P1.16 | build, review |
-| P1.9 | Mobile module skeleton per spec 4.2 and 4.3: router with history (I5), primitives, gestures, the shared icon module, `MobileApp` with home (rail and panel), the pager, the user bar, the sheet stack and empty states, `AppLayout` renders it, `mobile` catalog entries, `rubric.md` with the screen-to-reference map of spec 4.6, Playwright screenshot spec `e2e/screens.spec.ts` capturing every named screen at 360, 390, 430 on both projects into `e2e/screenshots/` | I5 | none | build, review, screen (layout subset) |
+| P1.8 | Push triggers: DM, mention, call, friend request hooks into the existing handlers using `resolveIdentitySet` from P1.16, `push.md` (new); the installed PWA closes its sockets thirty seconds after it is hidden in standalone mode and reconnects when visible | I4, I11 | P1.7, P1.16 | build, review |
+| P1.9 | Mobile module skeleton per spec 4.2 and 4.3: router with history (I5), primitives, gestures, the shared icon module, `MobileApp` with home (rail and panel), the pager, the user bar, the sheet stack and empty states, `AppLayout` renders it. So that the level after it does not collide: one placeholder component file per later area (`home/Rail.tsx`, `home/SpacePanel.tsx`, `home/MessagesPanel.tsx`, `chat/ChatPane.tsx`, `chat/Composer.tsx`, `sheets/OwnProfileSheet.tsx`, `sheets/SettingsSheet.tsx`, `sheets/InboxSheet.tsx`, `screens/FriendsScreen.tsx` and the rest), each replaced by its task without touching `MobileApp.tsx`; `mobile.json` in every language with one top-level subtree per area; `rubric.md` complete for every screen of spec 4.3 with the screen-to-reference map of spec 4.6; the Playwright screenshot helper and `e2e/screens/skeleton.spec.ts`, each later screen task adding its own `e2e/screens/<area>.spec.ts`, all capturing at 360, 390, 430 on both projects into `e2e/screenshots/` | I5 | none | build, review, screen (layout subset) |
 | P1.10 | Service worker conversion: `injectManifest`, `sw.ts` with precache, `push` rendering `PushPayload` from the bundled `mobile` catalog, `notificationclick`, badge; `SwUpdatePrompt` Playwright test | I4 | P1.9 | build, review |
 | P1.11 | Rail and space panel (reference `03`): Messages button, instance groups, folders, unread dots, voice badges and an empty mention-badge slot on spaces and channels, add-space and explore entries, space header with the space sheet, search field and invite button, collapsible categories, channel rows, voice rows with participants, long-press action sheets | I5 | P1.9 | build, review, screen |
 | P1.12 | Chat pane (reference `02`): pager placement, header variants for DM and channel with the unread back badge, mobile message list and message row on `useMessageFeed` with the shared content renderers (grouping, date dividers, NEW MESSAGES divider, reply line, mention tint, jump pill), members pane; `message-list.md` gains the mobile list | I5, I10 | P1.9, P1.15 | build, review, screen |
 | P1.13 | Messages panel and Friends (reference `01`): search, Add Friends, new-message sheet, online-friends row with activities, DM rows with preview, time and unread count; Friends screen with Online, All, Pending, Add | I5 | P1.9 | build, review, screen |
-| P1.14 | User bar, status sheet, own-profile sheet (reference `06`) with its Connections, Backspace and Settings shortcuts, the settings sheet hub (reference `07`) with search and every section's entries, and its first native page, Notifications, with the push opt-in (VAPID fetch, `pushManager.subscribe`, register, capability gating, device id); the desktop notification panel opt-in; PWA closes sockets thirty seconds after hidden in standalone mode | I4, I5 | P1.7, P1.9, P1.10 | build, review, screen |
+| P1.14 | User bar, status sheet, own-profile sheet (reference `06`) with its Connections, Backspace and Settings shortcuts, the settings sheet hub (reference `07`) with search and every section's entries, and its first native page, Notifications, with the message-sound settings on a hook extracted from `settingsPanels/VoicePanel.tsx` and the push opt-in (VAPID fetch, `pushManager.subscribe`, register, capability gating, device id); on desktop the same opt-in as a new Notifications section in `VoicePanel.tsx` next to the message-sound settings | I4, I5 | P1.7, P1.9, P1.10 | build, review, screen |
 | P1.15 | Shared chat hooks: `useMessageFeed` and `useComposer` extracted from `MessageList.tsx` and `MessageInput.tsx`; the desktop components render on them with no visible change and their existing tests pass unchanged; hook tests; `message-list.md` | I10 | none | build, review |
 | P1.16 | Mentions, server and store: `resolveIdentitySet`, the `message_mentions` migration after the push migration, writes on create and edit, `mentionCount` on read states, `GET /api/users/@me/mentions`, the `mentions` capability, `mentionStore` fed from `ready` and `message_create` across connected instances; `api.md`, `database.md`, `websocket.md`, `client-federation.md` | I11 | P1.7 | build, review |
 | P1.17 | Composer and message actions (reference `02`): the glass composer pill on `useComposer` pinned above the keyboard, reply and edit bars, mention autocomplete as a sheet above the pill, attach and emoji/GIF sheets, swipe to reply, the long-press action sheet with a reaction row, typing indicator | I5, I10 | P1.12 | build, review, screen |
@@ -453,11 +467,11 @@ Implementation note for the phase process: the Workflow tool's per-agent worktre
 | P2.5 | Lifecycle sockets, back button through `handleBack`, deep links, keyboard and insets from the bridge, share and open-external; first Maestro flows (first run, pick, login, spaces, chat, DM, back at every depth, deep link, keyboard, rotation) | I5, I6 | P2.4, P1.11, P1.12, P1.13 |
 | P2.6 | CSP generation from the server policy builder (`buildCspHeaderValue` in `packages/server/src/utils/csp.ts`) into the shell `index.html`, debug additions, violation-reporter test on the emulator; top-level navigation restricted to the bundled app with every other URL opened in the system browser, the analogue of the desktop `will-navigate` policy in `docs/systems/desktop-security.md`, with a Maestro flow that taps an external link | | P2.5 |
 | P2.7 | Accessibility-name sweep of every interactive mobile element; rubric criterion check | I5 | P1.11, P1.12, P1.13, P1.14, P1.17, P1.18 |
-| P2.8 | Voice (references `04`, `05`): join sheet with its control bar, full-screen voice with tiles, invite card and the expandable control bar, the voice pill above the user bar and the composer, DM call ringing screen | I5, I3 | P1.5, P1.9 |
-| P2.9 | Settings pages (reference `08`) inside the settings sheet, replacing the three `mobileView` machines: native pages for account, profile editing, privacy and safety, connections, appearance, language, voice and video, each on a state hook extracted from its desktop panel with the desktop panel unchanged on the same hook; instance admin, space settings, category and channel settings and group DM settings hosted as pages with responsive fixes at 360 CSS pixels; keybinds, desktop app and interface scale hidden | I5 | P1.14 |
-| P2.10 | Remaining screens: members screen from the space sheet, group DM info, folder sheet, explore, join, invite, other users' profile sheet, connected instances; `ContextMenuRenderer` mobile path replaced by the action sheet; `Modal` sheet and fullscreen routed through `Sheet` | I5 | P2.9 |
+| P2.8 | Voice (references `04`, `05`): join sheet with its control bar, full-screen voice with tiles, invite card and the expandable control bar, the voice pill above the user bar and the composer, the `callRinging` screen for DM calls | I5, I3 | P1.5, P1.9 |
+| P2.9 | Settings pages (reference `08`) inside the settings sheet, replacing the three `mobileView` machines: native pages, each on a state hook extracted from the desktop code it maps to, which renders unchanged on the same hook: account and profile editing from `AccountPanel`, privacy and safety from `PrivacyPanel`, connections from `ConnectionsPanel`, appearance from `AppearancePanel`, language from `LanguageSection`, voice and video from `VoicePanel`'s audio and video sections; instance admin, space settings, category and channel settings and group DM settings hosted as pages with responsive fixes at 360 CSS pixels; keybinds, desktop app and interface scale hidden | I5 | P1.14 |
+| P2.10 | Remaining screens: search (space, channel and DM scopes on the existing search endpoints; the Messages panel's local filter), channel info, members screen from the space sheet, group DM info, folder sheet, explore, join, invite, other users' profile sheet, connected instances; `ContextMenuRenderer` mobile path replaced by the action sheet; `Modal` sheet and fullscreen routed through `Sheet` | I5 | P2.9 |
 | P2.11 | Mobile CI workflow file `.github/workflows/mobile.yml` (debug APK on PRs), left unpushed; `mobile-shell.md` (new) | | P2.6 |
-| P2.12 | Delete the old layout (the sixteen `Mobile*.tsx` files, `MobileVoiceJoinSheet.tsx`, `MobileGroupDmInfo.test.tsx`, `MobileVoiceFullScreen.test.tsx`, `useSwipeGesture.ts`, `useMobileRouteSync.ts`) and the `uiStore` mobile fields; rewrite `mobile-ui.md`; `design-system.md` primitives section | I5 | P2.8, P2.9, P2.10 |
+| P2.12 | Delete the old layout (the sixteen `Mobile*.tsx` files, `MobileVoiceJoinSheet.tsx`, `MobileGroupDmInfo.test.tsx`, `MobileVoiceFullScreen.test.tsx`, `useSwipeGesture.ts`, `useMobileRouteSync.ts`, `useMobileRouteSync.test.tsx`) and the `uiStore` mobile fields; rewrite `mobile-ui.md`; `design-system.md` primitives section | I5 | P2.8, P2.9, P2.10 |
 | P2.13 | Completeness critic over T1 and T2 | | all above |
 | P2.14 | Rework tasks the critic and the judges produced, if any | | P2.13 |
 

@@ -5,7 +5,7 @@
 | Date | 2026-09-15 |
 | Decision record | `docs/decisions/0001-mobile-client-architecture.md` (draft PR #125), which this design implements and does not reopen |
 | Integration branch | `feat/mobile-app`, local only, worktree `~/backspace-mobile` |
-| Finish line, unattended | The rebuilt mobile UX, the four protocol prerequisites, the Android shell with UnifiedPush and a native media plane as a debug APK that passes the emulator flows, an iOS simulator build of the same code, the docs. |
+| Finish line, unattended | The rebuilt mobile UX, the five protocol prerequisites, the Android shell with UnifiedPush and a native media plane as a debug APK that passes the emulator flows, an iOS simulator build of the same code, the docs. |
 | Finish line, confirmed by handoffs | H1 proves voice survives a locked screen on the Android phone, H2 proves push arrives, H3 proves the iOS build runs on the iPhone. |
 
 ## 1. Summary
@@ -304,26 +304,33 @@ mentions are detected only in the client, to choose the message sound.
   it).
 - A `message_mentions` table: `message_id`, `channel_id`, `space_id`,
   `user_id`, `created_at`, primary key `(message_id, user_id)`, an index on
-  `(user_id, created_at)`. Written when a space message is created, for every
-  local user whose identity set contains a `<@id>` in the content and who can
-  read the channel; recomputed on edit; removed with the message. DMs write
-  no rows: a DM's badge is its unread count, as in Discord.
-- Read state: every read-state entry the server sends (the `ready` payload
-  and the read-state routes) carries `mentionCount`, the user's mentions in
-  that channel newer than the last-read message. The client adds one on a
-  `message_create` whose content mentions any id in the user's identity set
-  and clears the count when it acknowledges the channel.
-- `GET /api/users/@me/mentions?before=&limit=`: the user's mentions newest
-  first, hydrated like search results, limited to channels the user can
-  still read.
+  `(user_id, created_at)`. Written when a space message is created, for
+  every user row on this instance, native or federated, whose identity set
+  contains a `<@id>` in the content and who can read the channel; recomputed
+  on edit; removed with the message. Federated accounts must get rows, or no
+  instance other than a user's home would ever produce a mention. DMs write
+  no rows: a DM's badge comes from its unread state.
+- Counts reach the client in the two places read state does today: the
+  `ready` payload gains `mentionCounts` (channel id to count, every channel
+  with a nonzero count, including channels the user has never opened and so
+  has no read-state row for), and the `channel_ack` echo carries
+  `mentionCount: 0` for the acknowledged channel. The client adds one on a
+  `message_create` whose content mentions any id in its identity set for
+  that origin.
+- `GET /api/users/@me/mentions?before=&limit=`: the user's mentions on this
+  instance newest first, hydrated like search results, limited to channels
+  the user can still read.
 - Federation: each instance answers for the spaces it hosts. The client
-  collects the inbox and the badges across connected instances through the
-  origin-aware API (`getApiForOrigin`), never by assuming one user id.
+  pages every connected instance separately through the origin-aware API
+  (`getApiForOrigin`) and merges the pages by `createdAt`; a cursor is never
+  shared across instances, and no user id is assumed to be the same on two
+  instances.
 - The capability registry gains `mentions`; the client hides mention badges
   and the inbox's Mentions tab for an instance that does not report it.
-- Tests: a mention of a replicated id counts for the local user; a user who
-  cannot read the channel gets no row; edit adds and removes rows; the count
-  in `ready`; the list pages and filters by permission.
+- Tests: a mention of a replicated id counts for the federated user row; a
+  user who cannot read the channel gets no row; edit adds and removes rows;
+  `mentionCounts` in `ready` includes a never-opened channel; the ack echo
+  clears it; the list pages and filters by permission.
 
 ### T2 UX rebuild
 
@@ -376,8 +383,8 @@ of `packages/web`. Android API 24 to 36. Contents:
   which clears sessions.
 - Lifecycle: on `background` the client closes every instance WebSocket; on
   `foreground` it reconnects and takes the fresh `ready` (D5).
-- Back button drives the mobile router: pop a screen, close a sheet, switch
-  to the Spaces tab, then minimise.
+- Back button drives the mobile router's `handleBack`: settings page, top
+  sheet, pushed screen, members pane, chat pane, then minimise.
 - Deep links: `backspace://` registered in the manifest and delivered through
   `onDeepLink`; pasted `https://instance/join/code` links open the join flow
   inside the app.
@@ -564,15 +571,16 @@ Discord has a product surface Backspace does not.
 
 - **Home.** No bottom tab bar. The screen is the space rail on the left and a
   panel on the right. The rail, top to bottom: the Messages button (active
-  when the panel shows DMs, badged with unread DM count), a divider, one
+  when the panel shows DMs, badged with the number of DMs that have unread
+  messages), a divider, one
   entry per connected instance's spaces with the instance badge above each
   instance group, folders as stacked pills that expand in place, add-space
   and explore at the end. Space entries carry an unread dot at the rail edge,
   a mention badge (red count) and a speaker badge when someone is in voice.
   Long press on a space opens its action sheet.
 - **Space panel** (`03`). Header: space name with a chevron that opens the
-  space sheet (invite, notification level, mark read, settings for those
-  with the permission, leave). Under it a search field (opens search scoped
+  space sheet (invite, mark read, which acknowledges every unread channel
+  of the space, settings for those with the permission, leave). Under it a search field (opens search scoped
   to the space) and the invite button. Categories collapse; unread channels
   are bold with a dot; channels with mentions carry the badge; voice
   channels list who is connected under them. Tapping a text channel opens
@@ -582,7 +590,7 @@ Discord has a product surface Backspace does not.
   new-message sheet for a DM or group DM). A horizontal row of online
   friends as cards showing their activity when they have one. The DM list:
   avatar with presence, name, last message with its author prefix, relative
-  time; unread rows bold with a count.
+  time; unread rows bold with a dot.
 - **User bar** (`03`). A floating glass bar at the bottom of home: avatar with
   presence, display name with a chevron, status line, bell. Tapping the name
   opens the own-profile sheet; the chevron opens the status sheet (presence,
@@ -590,16 +598,18 @@ Discord has a product surface Backspace does not.
   chat pane is in front.
 - **Own profile** (`06`). Full-height sheet: banner, avatar, custom-status
   bubble (tap to edit), display name, `username@instance`, Edit Profile, bio
-  and member-since, a Friends row (opens the Friends screen), a private note.
+  and member-since, a Friends row (opens the Friends screen). Discord's
+  private note has no Backspace counterpart and is left out.
   The floating shortcut pill carries Backspace's three: Connections
   (connected instances and the switch-home flow in the shell), Backspace
   (the project page), Settings.
 - **Settings** (`07`, `08`). A sheet stacked over the profile: close, title,
   search across every setting, grouped sections with an icon per row. Pages
-  drill down inside the sheet with a back arrow. Rows show their current
+  drill down inside the sheet with a back arrow. The close and back buttons
+  carry the unread total badge, as the chat header's back arrow does. Rows show their current
   value on the right. Sections: User (account, profile, privacy and safety,
-  connections), App (appearance, language, notifications with the push
-  opt-in, voice and video), Administration for those with the permission
+  connections), App (appearance, language, notifications with the message
+  sounds and the push opt-in, voice and video), Administration for those with the permission
   (instance admin and each of its sections), About (version, the project
   page, open-source licences), and log out at the end.
 - **Inbox.** The bell's sheet with two tabs: Mentions (messages that mention
@@ -610,10 +620,12 @@ Discord has a product surface Backspace does not.
   members sit side by side in a horizontal pager. Opening a channel slides
   chat in; a right swipe anywhere on the chat reveals home with the rail and
   the channel list, a left swipe reveals members. Header: back arrow with
-  the total unread badge, then for a DM the avatar and name, for a channel
-  `#` and name, each with a chevron opening DM or channel info; trailing
-  actions for a DM are call, video and search, for a channel search and
-  members. The message list groups by author within a few minutes, shows
+  the unread total (mentions across connected instances plus DMs with
+  unread messages), then for a DM the avatar and name, for a channel `#` and
+  name, each with a chevron: a one-to-one DM opens the other user's profile
+  sheet, a group DM its info screen, a channel its info screen (topic, and
+  channel settings for those with the permission); trailing actions for a
+  DM are call, video and search, for a channel search and members. The message list groups by author within a few minutes, shows
   date dividers, the NEW MESSAGES divider at the first unread, replies as a
   quoted line above the message, mentions of me tinted with an accent bar,
   a jump-to-present pill when scrolled up and the typing indicator above
@@ -633,6 +645,11 @@ Discord has a product surface Backspace does not.
   bar up reveals the rest (settings, per-user volume). DM calls get a
   ringing screen with accept and decline.
 - **Friends.** A pushed screen with tabs Online, All, Pending, Add.
+- **Search.** The space panel's search field and the chat header's search
+  open a search screen on the existing search endpoints and filter syntax
+  (`docs/systems/search.md`), scoped to the space or to the channel or DM;
+  a result opens the chat at that message. The Messages panel's search
+  filters DMs and friends locally.
 - **Pushed screens.** Friends, explore and join space, invite, group DM
   info, members of a space when opened from its sheet, connected instances,
   instance picker (shell), user profile of someone else as a sheet.

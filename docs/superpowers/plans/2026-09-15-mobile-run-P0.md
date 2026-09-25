@@ -2523,7 +2523,7 @@ import { defineConfig, devices } from '@playwright/test';
  * The WebKit project is a LAYOUT PROXY ONLY. It does not reproduce WKWebView's
  * keyboard behaviour, safe-area insets, Push API absence or autoplay gating, so
  * the rubric is split: the layout subset is scored from here, the device subset
- * only from emulator and simulator screenshots (spec section 4.4).
+ * only from emulator and simulator screenshots (spec section 4.6).
  *
  * There is no `webServer` block. Each worker boots its own seeded instance on
  * its own port through the `instance` fixture, because a shared server would
