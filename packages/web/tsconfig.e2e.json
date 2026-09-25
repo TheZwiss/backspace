@@ -1,0 +1,13 @@
+{
+  // Type-checks packages/web/e2e/, which the main tsconfig cannot: it includes
+  // only src/** and pins `types` to the React packages so node globals never
+  // leak into application code. The fixture boots a child process, so here node
+  // types are exactly what is wanted.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "types": ["node"],
+    "lib": ["ES2022", "DOM", "DOM.Iterable"]
+  },
+  "include": ["e2e/**/*", "playwright.config.ts"]
+}

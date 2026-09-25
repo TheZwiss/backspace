@@ -8,11 +8,12 @@
   "scripts": {
     "dev": "vite",
     "build": "node ../../scripts/check-i18n.mjs && tsc && vite build",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.e2e.json --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
     "preview": "vite preview",
-    "e2e:identity-deletion": "playwright test e2e/identity-deletion.spec.ts"
+    "e2e": "pnpm build && playwright test",
+    "e2e:headed": "pnpm build && playwright test --headed"
   },
   "dependencies": {
     "@backspace/shared": "workspace:*",
@@ -35,9 +36,11 @@
     "zustand": "^5.0.15"
   },
   "devDependencies": {
+    "@playwright/test": "^1.63.0",
     "@testing-library/jest-dom": "^7.0.1",
     "@testing-library/react": "^16.3.3",
     "@testing-library/user-event": "^14.6.6",
+    "@types/node": "^20.19.43",
     "@types/react": "^18.3.12",
     "@types/react-dom": "^18.3.1",
     "@vitejs/plugin-react": "^6.1.1",

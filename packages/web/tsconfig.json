@@ -16,6 +16,7 @@
     "noUnusedLocals": false,
     "noUnusedParameters": false,
     "baseUrl": ".",
+    "types": ["react", "react-dom"],
     "paths": {
       "@/*": ["./src/*"]
     }

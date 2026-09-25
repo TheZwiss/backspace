@@ -11,6 +11,9 @@ packages/server/dist/
 packages/shared/dist/
 packages/desktop/dist/
 packages/desktop/dist-electron/
+packages/web/e2e-artifacts/
+packages/web/playwright-report/
+packages/web/test-results/
 
 # Data
 data/

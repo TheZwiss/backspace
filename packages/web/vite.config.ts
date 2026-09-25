@@ -1,5 +1,6 @@
 /// <reference types="vitest" />
 import { defineConfig } from 'vite';
+import { configDefaults } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 import path from 'path';
@@ -41,6 +42,11 @@ export default defineConfig({
     environment: 'jsdom',
     setupFiles: ['./src/test/setup.ts'],
     css: false,
+    // Playwright specs live in e2e/ and are run by `pnpm e2e`. Vitest's default
+    // include would collect them, and importing @playwright/test outside the
+    // Playwright runner throws. Spreading configDefaults.exclude keeps
+    // node_modules and .git excluded, which a bare array would drop.
+    exclude: [...configDefaults.exclude, 'e2e/**'],
   },
   resolve: {
     extensions: ['.tsx', '.ts', '.jsx', '.js', '.mjs', '.mts', '.json'],
