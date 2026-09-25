@@ -43,71 +43,55 @@ about the run lives in a conversation; everything is in the worktree
 - The per-phase ceiling decided at the first launch became a *runaway guard*
   instead, for the reason recorded in the state section.
 
-## State on 2026-09-24 (P0 launched, interrupted inside level L0)
+## State on 2026-09-25 (P0 done, P1 stopped by hand at a checkpoint)
 
 Nothing is running. No supervisor, no phase process, no agents, no task
-worktrees. The last run activity was 2026-09-18T00:19Z.
+worktrees. `RUN.md` ends with the checkpoint stop and the overseer's cleanup
+line.
 
-What happened, in order:
+- **P0 is done:** all eight tasks merged, report in `reports/P0.md`. The
+  spike (P0.8) found push and background voice both work on the emulator;
+  its findings are in `docs/superpowers/specs/2026-09-24-native-feasibility-spike.md`.
+- **The mobile design was revised on 2026-09-25** from Jannis's direction:
+  Discord's current structure, gestures and flow in Backspace's materials,
+  colours and glyphs (spec section 4). Eight private reference screenshots
+  live in `reports/design-reference/discord-2026-09/`, git-excluded; never
+  commit, copy or quote them.
+- **P0's outcomes are in the plan** (commit 2316b1c5): the 4096-byte push
+  cap, "P0 as built" in master plan I8a, and the critic's findings as tasks
+  P1.19, P1.20, P2.15 and P3.8.
+- **P1 launched on 2026-09-25** with the handover in `OVERSEER.md`. Its first
+  stage wrote the P1 plan (`docs/superpowers/plans/2026-09-25-mobile-run-P1.md`,
+  commit 777c2d6c, 20 briefs). The phase workflow is generated from
+  `reports/P1-gen/template.js` by `reports/P1-gen/gen.mjs`, and the phase
+  process continues it by passing the recorded state as arguments.
+- **Jannis asked for a stop, and it happened at a checkpoint.** The supervisor
+  was killed first, then the phase process once the three running
+  implementers had committed. Nothing from P1 is merged yet. On task
+  branches:
 
-1. P0 launched 2026-09-17. The first process died to the print-mode
-   background wait ceiling; the launcher now disables it.
-2. Level L0 (P0.1 toolchain, P0.2 device scripts, P0.3 seed) went through
-   implement, build gate, a three-lens review panel and adversarial
-   verification of every finding.
-3. The plan's usage limit (HTTP 429) killed the process during the review
-   fix rounds. The supervisor resumed it, and the phase process continued
-   with a hand-authored continuation workflow.
-4. Jannis asked for a stop. The supervisor was killed so nothing could
-   auto-resume, and a watcher was set to kill the phase at the L0 gate.
-   The usage limit hit first, so the phase died mid-L0 before the gate.
-   The watcher therefore never wrote a stop line; `RUN.md` ends with the
-   supervisor-stopped line, and `reports/P0.json` records the 429.
+  | Task | Branch | Commit | Stage reached |
+  |---|---|---|---|
+  | P1.1 nonce, server | `mobile/t1-nonce-server` | bde669d3 | implemented |
+  | P1.3 home origin | `mobile/t1-home-origin` | a60844d4 | implemented, build gate green |
+  | P1.4 media plane | `mobile/t1-media-plane` | c2c2a25d | implemented |
 
-Where the work stands:
-
-- Nothing is merged into `feat/mobile-app` yet. The branch holds only run
-  infrastructure and documents, and is clean.
-- All three L0 tasks kept their work on task branches, each with its review
-  fix round committed:
-
-  | Task | Branch | Commit at stop |
-  |---|---|---|
-  | P0.1 toolchain and scripts | `mobile/t0-toolchain` | 7f08af2c |
-  | P0.2 device lock | `mobile/t0-device-lock` | 6001688e |
-  | P0.3 development seed | `mobile/t0-seed` | d4e22ced |
-
-  `mobile/probe-wt` (59de7043) is an old throwaway probe and can be deleted.
-- L0 still owes: re-review of the fix rounds, three merges under the merge
-  lock, and the L0 level gate. L1 (P0.4 to P0.7) has not started.
-- P0 gained an eighth task on 2026-09-24, after the run had stopped: P0.8, a
-  native feasibility spike in a new level L2. It answers on the emulator
-  whether a UnifiedPush notification arrives with the app force-stopped and no
-  Google services, and whether native LiveKit audio survives a foreground
-  service with the screen off. Both were otherwise first tested in phase 3,
-  two phases of work later, and either can move the finish line. It is a
-  spike, so it commits only a findings document; the phase 3 plan-writing
-  stage reads it. The spec's section 9 carries the fallbacks for a negative
-  verdict. `OVERSEER.md` names the new level, so the resumed phase picks it up
-  without any further instruction.
-- `reports/P0.md` does not exist; no phase report has been written.
-- The machine is already provisioned by P0.1: JDK 21 (Microsoft 21.0.9),
-  Android SDK 36 under `~/Library/Android/sdk` with platform-tools 37.0.1,
-  build-tools 36.0.0, emulator 37.1.11, the arm64 google_apis system image,
-  and `cmdline-tools;latest` 23.0. The Homebrew command-line-tools cask is
-  only the bootstrap; `avdmanager` derives its SDK root from its own
-  location, so the copy inside `~/Library/Android/sdk` is the one that works.
+  The last workflow was `wf_5e3eb77d-e59`. The other L0 tasks (P1.6, P1.9,
+  P1.15, P1.19, P1.20) have not started.
 
 To resume:
 
 ```
 cd ~/backspace-mobile
-nohup caffeinate -is scripts/mobile/supervise-phase.sh 0 resume > reports/P0.supervisor.log 2>&1 &
+nohup caffeinate -is scripts/mobile/supervise-phase.sh 1 resume > reports/P1.supervisor.log 2>&1 &
 ```
 
-The phase process continues the same session, finds its latest workflow in
-`RUN.md`, and either resumes it or hand-authors a continuation. Tell it that
-the three L0 branches already carry their fix rounds so it does not redo them.
+Then, from the overseer session, watch it: run
+`scripts/mobile/watch-phase.sh 1` in the background and re-arm it each time
+it returns. The overseer stays on the run until `P1 DONE` or `P1 STOPPED`,
+and then does the between-phase work below itself. When the supervisor is
+in its thirty-minute wait and the usage limit has already reset, ending its
+`sleep` child (`pkill -P <supervisor pid> -x sleep`) resumes at once.
 
 ## How the run survives its own environment
 
