@@ -32,7 +32,7 @@
 |---|---|---|---|---|
 | P0 | written now | P0.1 to P0.8 | 3 | P0.7, P0.8 |
 | P1 | written at phase start | P1.1 to P1.18 | 3 | none (Playwright only) |
-| P2 | written at phase start | P2.1 to P2.14 | 3 | P2.5, P2.6, P2.9, P2.10 |
+| P2 | written at phase start | P2.1 to P2.14 | 3 | P2.5, P2.6 |
 | P3 | written at phase start | P3.1 to P3.7 | 3 | P3.2, P3.5, P3.6 |
 | P4 | written at phase start | P4.1 to P4.8 | 3 | P4.3, P4.4 |
 
@@ -356,7 +356,7 @@ export function useComposer(channelId: string): {
   editingMessageId: string | null; startEditLast(): boolean; cancelEdit(): void
   mention: { query: string; candidates: MentionCandidate[]; selectedIndex: number } | null
   moveMention(delta: 1 | -1): void; acceptMention(candidate?: MentionCandidate): { text: string; caret: number }
-  transfers: Transfer[]                     // staged, with their preview URLs and progress
+  transfers: { transfer: Transfer; previewUrl: string | null }[]   // staged; the preview URLs move out of MessageInput's previewUrlsRef into the hook
   addFiles(files: { file: File; handle?: FileSystemFileHandle }[]): Promise<void>   // the handle keeps resumable uploads working
   removeTransfer(id: string): void; pauseTransfer(id: string): void; resumeTransfer(id: string): Promise<void>
   sendGif(url: string): Promise<void>       // bypasses staging, as today
@@ -366,7 +366,7 @@ export function useComposer(channelId: string): {
 }
 ```
 
-`mentionsMe` and `mentionStore.increment` use the identity set of the channel's origin, `identityIdsForOrigin(origin: string): Set<string>` in `utils/identity.ts`: the connected instance's `user.id` and `user.homeUserId` from `instanceStore` for a remote origin, plus `authStore.user.id` and `homeUserId`. A mention is written as `<@member.userId>` with the id on the instance hosting the space, so the home user's id alone misses every mention on a connected instance. P1.15 adds the helper; the sound filter keeps its own caller-supplied set.
+`mentionsMe` and `mentionStore.increment` use the identity set of the channel's origin, `identityIdsForOrigin(origin: string): Set<string>` in a new file `utils/originIdentity.ts` (a new file so it cannot collide with P1.3's sweep of `utils/identity.ts`), where origin `''` means home, matching `mentionStore`'s keys: the connected instance's `user.id` and `user.homeUserId` from `instanceStore` for a remote origin, plus `authStore.user.id` and `homeUserId`. A mention is written as `<@member.userId>` with the id on the instance hosting the space, so the home user's id alone misses every mention on a connected instance. P1.15 adds the helper; the sound filter keeps its own caller-supplied set.
 
 The lists above are the minimum. An implementer who finds desktop behaviour that needs another field adds it to the hook and to this block in the same commit and says so in its result.
 
@@ -447,10 +447,10 @@ Implementation note for the phase process: the Workflow tool's per-agent worktre
 | P1.10 | Service worker conversion: `injectManifest`, `sw.ts` with precache, `push` rendering `PushPayload` from the bundled `mobile` catalog, `notificationclick`, badge; `SwUpdatePrompt` Playwright test | I4 | P1.9 | build, review |
 | P1.11 | Rail and space panel (reference `03`): Messages button, instance groups, folders, unread dots, voice badges and an empty mention-badge slot on spaces and channels, add-space and explore entries, space header with the space sheet, search field and invite button, collapsible categories, channel rows, voice rows with participants, long-press action sheets | I5 | P1.9 | build, review, screen |
 | P1.12 | Chat pane (reference `02`): pager placement, header variants for DM and channel with the unread back badge, mobile message list and message row on `useMessageFeed` with the shared content renderers (grouping, date dividers, NEW MESSAGES divider, reply line, mention tint, jump pill), members pane; `message-list.md` gains the mobile list | I5, I10 | P1.9, P1.15 | build, review, screen |
-| P1.13 | Messages panel and Friends (reference `01`): search, Add Friends, new-message sheet, online-friends row with activities, DM rows with preview, time and unread count; Friends screen with Online, All, Pending, Add | I5 | P1.9 | build, review, screen |
+| P1.13 | Messages panel and Friends (reference `01`): search, Add Friends, new-message sheet, online-friends row with activities, DM rows with preview, time and unread dot; Friends screen with Online, All, Pending, Add | I5 | P1.9 | build, review, screen |
 | P1.14 | User bar, status sheet, own-profile sheet (reference `06`) with its Connections, Backspace and Settings shortcuts, the settings sheet hub (reference `07`) with search and every section's entries, and its first native page, Notifications, with the message-sound settings on a hook extracted from `settingsPanels/VoicePanel.tsx` and the push opt-in (VAPID fetch, `pushManager.subscribe`, register, capability gating, device id); on desktop the same opt-in as a new Notifications section in `VoicePanel.tsx` next to the message-sound settings | I4, I5 | P1.7, P1.9, P1.10 | build, review, screen |
 | P1.15 | Shared chat hooks: `useMessageFeed` and `useComposer` extracted from `MessageList.tsx` and `MessageInput.tsx`; the desktop components render on them with no visible change and their existing tests pass unchanged; hook tests; `message-list.md` | I10 | none | build, review |
-| P1.16 | Mentions, server and store: `resolveIdentitySet`, the `message_mentions` migration after the push migration, writes on create and edit, `mentionCount` on read states, `GET /api/users/@me/mentions`, the `mentions` capability, `mentionStore` fed from `ready` and `message_create` across connected instances; `api.md`, `database.md`, `websocket.md`, `client-federation.md` | I11 | P1.7 | build, review |
+| P1.16 | Mentions, server and store: `resolveIdentitySet`, the `message_mentions` migration after the push migration, writes on create and edit, `mentionCounts` in `ready`, `mentionCount: 0` on the `channel_ack` echo, `GET /api/users/@me/mentions`, the `mentions` capability, `mentionStore` fed from `ready` and `message_create` across connected instances; `api.md`, `database.md`, `websocket.md`, `client-federation.md` | I11 | P1.7 | build, review |
 | P1.17 | Composer and message actions (reference `02`): the glass composer pill on `useComposer` pinned above the keyboard, reply and edit bars, mention autocomplete as a sheet above the pill, attach and emoji/GIF sheets, swipe to reply, the long-press action sheet with a reaction row, typing indicator | I5, I10 | P1.12 | build, review, screen |
 | P1.18 | Inbox and mention badges: the bell's sheet with Mentions (across connected instances, opening the chat at the message) and Requests (accept, decline); the bell badge; `mentionStore` counts wired into the rail's and channel rows' badge slots and the chat header's back badge | I5, I11 | P1.11, P1.13, P1.14, P1.16 | build, review, screen |
 
@@ -504,7 +504,7 @@ Implementation note for the phase process: the Workflow tool's per-agent worktre
 
 ## Self-review against the spec
 
-- Spec T0 to T7: every bullet maps to a task above (T0 to P0.1 to P0.7 and P0.4's dependency warming; T1a to P1.1 and P1.2; T1b to P1.3; T1c to P1.4 and P1.5; T1d to P1.6 to P1.8 and P1.14's PWA socket rule; T1e to P1.16 and P1.18; T2 to P1.9 to P1.15, P1.17, P1.18, P2.7 to P2.10, P2.12; T3 to P2.1 to P2.6, P2.11; T4 to P3.1 to P3.3; T5 to P3.4 to P3.6; T6 to P4.1 to P4.4; T7 to P4.5 to P4.8).
+- Spec T0 to T7: every bullet maps to a task above (T0 to P0.1 to P0.7 and P0.4's dependency warming; T1a to P1.1 and P1.2; T1b to P1.3; T1c to P1.4 and P1.5; T1d to P1.6 to P1.8 and P1.8's PWA socket rule; T1e to P1.16 and P1.18; T2 to P1.9 to P1.15, P1.17, P1.18, P2.7 to P2.10, P2.12; T3 to P2.1 to P2.6, P2.11; T4 to P3.1 to P3.3; T5 to P3.4 to P3.6; T6 to P4.1 to P4.4; T7 to P4.5 to P4.8).
 - Spec section 4.6 rubric subsets: layout subset from P1.9 on, device subset from P2.5 on; spec 4.1 reference screens reach implementers and judges through the screen gate.
 - Spec section 4.5 sharing rule: P1.15 (chat hooks), P2.9 (settings hooks); nothing under `mobile/` is imported by desktop code.
 - Spec section 5 gates: the phase workflow shape implements all four plus the critic.

@@ -650,8 +650,8 @@ Discord has a product surface Backspace does not.
   (`docs/systems/search.md`), scoped to the space or to the channel or DM;
   a result opens the chat at that message. The Messages panel's search
   filters DMs and friends locally.
-- **Pushed screens.** Friends, explore and join space, invite, group DM
-  info, members of a space when opened from its sheet, connected instances,
+- **Pushed screens.** Friends, search, channel info, the DM call ringing
+  screen, explore and join space, invite, group DM info, members of a space when opened from its sheet, connected instances,
   instance picker (shell), user profile of someone else as a sheet.
 - **Sheets.** Every secondary action is a bottom sheet with a drag handle and
   drag to close; sheets stack (settings over profile). There is no centre
