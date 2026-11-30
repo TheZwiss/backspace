@@ -20,7 +20,7 @@
     "@emoji-mart/react": "^1.1.1",
     "@livekit/components-react": "^2.9.24",
     "@sapphi-red/web-noise-suppressor": "^0.4.1",
-    "i18next": "26.4.2",
+    "i18next": "27.2.10",
     "idb": "^8.0.3",
     "livekit-client": "^2.22.3",
     "prism-react-renderer": "^2.4.1",
