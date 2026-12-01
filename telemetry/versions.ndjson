@@ -356,3 +356,11 @@
 {"snapshot_date":"2026-11-28","dimension":"1.12.0","title":"","count":16,"uniques":16}
 {"snapshot_date":"2026-11-28","dimension":"other","title":"","count":8,"uniques":8}
 {"snapshot_date":"2026-11-28","dimension":"1.7.0","title":"","count":3,"uniques":3}
+{"snapshot_date":"2026-11-29","dimension":"1.11.0","title":"","count":42,"uniques":42}
+{"snapshot_date":"2026-11-29","dimension":"1.12.0","title":"","count":17,"uniques":17}
+{"snapshot_date":"2026-11-29","dimension":"other","title":"","count":9,"uniques":9}
+{"snapshot_date":"2026-11-29","dimension":"1.7.0","title":"","count":3,"uniques":3}
+{"snapshot_date":"2026-11-30","dimension":"1.11.0","title":"","count":41,"uniques":41}
+{"snapshot_date":"2026-11-30","dimension":"1.12.0","title":"","count":18,"uniques":18}
+{"snapshot_date":"2026-11-30","dimension":"other","title":"","count":9,"uniques":9}
+{"snapshot_date":"2026-11-30","dimension":"1.7.0","title":"","count":3,"uniques":3}
