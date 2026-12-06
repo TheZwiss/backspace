@@ -380,3 +380,7 @@
 {"snapshot_date":"2026-12-04","dimension":"1.12.0","title":"","count":21,"uniques":21}
 {"snapshot_date":"2026-12-04","dimension":"other","title":"","count":7,"uniques":7}
 {"snapshot_date":"2026-12-04","dimension":"1.7.0","title":"","count":3,"uniques":3}
+{"snapshot_date":"2026-12-05","dimension":"1.11.0","title":"","count":38,"uniques":38}
+{"snapshot_date":"2026-12-05","dimension":"1.12.0","title":"","count":22,"uniques":22}
+{"snapshot_date":"2026-12-05","dimension":"other","title":"","count":7,"uniques":7}
+{"snapshot_date":"2026-12-05","dimension":"1.7.0","title":"","count":3,"uniques":3}

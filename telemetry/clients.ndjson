@@ -255,3 +255,6 @@
 {"snapshot_date":"2026-12-04","dimension":"web","title":"","count":187,"uniques":187}
 {"snapshot_date":"2026-12-04","dimension":"desktop","title":"","count":129,"uniques":129}
 {"snapshot_date":"2026-12-04","dimension":"mobile","title":"","count":27,"uniques":27}
+{"snapshot_date":"2026-12-05","dimension":"web","title":"","count":180,"uniques":180}
+{"snapshot_date":"2026-12-05","dimension":"desktop","title":"","count":124,"uniques":124}
+{"snapshot_date":"2026-12-05","dimension":"mobile","title":"","count":27,"uniques":27}
