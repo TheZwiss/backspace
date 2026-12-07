@@ -24,30 +24,30 @@
     "@fastify/multipart": "^10.1.9",
     "@fastify/rate-limit": "^11.3.0",
     "@fastify/static": "^10.1.12",
-    "@fastify/websocket": "^11.3.7",
+    "@fastify/websocket": "^11.3.8",
     "@tus/file-store": "^1.5.1",
     "@tus/server": "^1.10.2",
     "bcryptjs": "^3.0.3",
-    "better-sqlite3": "^13.0.3",
+    "better-sqlite3": "^13.2.0",
     "cheerio": "^1.0.0",
-    "dotenv": "^18.0.4",
-    "drizzle-orm": "^0.45.3",
+    "dotenv": "^18.0.10",
+    "drizzle-orm": "^0.45.4",
     "fastify": "^5.12.8",
     "ipaddr.js": "^2.5.0",
     "jsonwebtoken": "^9.0.2",
-    "livekit-server-sdk": "^2.19.1",
-    "sharp": "^0.35.5",
+    "livekit-server-sdk": "^2.20.1",
+    "sharp": "^0.35.6",
     "tsx": "^4.23.15"
   },
   "devDependencies": {
     "@types/better-sqlite3": "^9.6.0",
     "@types/jsonwebtoken": "^9.0.6",
     "@types/node": "^22.20.4",
-    "@types/ws": "^8.18.1",
+    "@types/ws": "^8.18.2",
     "cross-env": "^10.1.0",
     "drizzle-kit": "^0.31.11",
     "typescript": "^5.4.0",
     "vitest": "^4.1.12",
-    "ws": "^8.21.3"
+    "ws": "^8.23.1"
   }
 }
