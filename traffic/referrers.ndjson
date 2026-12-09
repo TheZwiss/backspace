@@ -953,3 +953,11 @@
 {"snapshot_date":"2026-12-08","dimension":"search.brave.com","title":"","count":3,"uniques":2}
 {"snapshot_date":"2026-12-08","dimension":"alternativeto.net","title":"","count":1,"uniques":1}
 {"snapshot_date":"2026-12-08","dimension":"ya.ru","title":"","count":1,"uniques":1}
+{"snapshot_date":"2026-12-09","dimension":"Google","title":"","count":47,"uniques":37}
+{"snapshot_date":"2026-12-09","dimension":"github.com","title":"","count":44,"uniques":36}
+{"snapshot_date":"2026-12-09","dimension":"backspacechat.com","title":"","count":29,"uniques":24}
+{"snapshot_date":"2026-12-09","dimension":"yandex.ru","title":"","count":5,"uniques":4}
+{"snapshot_date":"2026-12-09","dimension":"Bing","title":"","count":4,"uniques":2}
+{"snapshot_date":"2026-12-09","dimension":"chatgpt.com","title":"","count":4,"uniques":4}
+{"snapshot_date":"2026-12-09","dimension":"search.brave.com","title":"","count":4,"uniques":3}
+{"snapshot_date":"2026-12-09","dimension":"alternativeto.net","title":"","count":1,"uniques":1}
