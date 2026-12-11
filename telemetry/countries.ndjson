@@ -535,3 +535,9 @@
 {"snapshot_date":"2026-12-09","dimension":"DE","title":"","count":7,"uniques":7}
 {"snapshot_date":"2026-12-09","dimension":"US","title":"","count":7,"uniques":7}
 {"snapshot_date":"2026-12-09","dimension":"FR","title":"","count":5,"uniques":5}
+{"snapshot_date":"2026-12-10","dimension":"RU","title":"","count":19,"uniques":19}
+{"snapshot_date":"2026-12-10","dimension":"other","title":"","count":16,"uniques":16}
+{"snapshot_date":"2026-12-10","dimension":"BR","title":"","count":14,"uniques":14}
+{"snapshot_date":"2026-12-10","dimension":"DE","title":"","count":7,"uniques":7}
+{"snapshot_date":"2026-12-10","dimension":"US","title":"","count":6,"uniques":6}
+{"snapshot_date":"2026-12-10","dimension":"FR","title":"","count":5,"uniques":5}
