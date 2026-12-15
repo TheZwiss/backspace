@@ -1001,3 +1001,11 @@
 {"snapshot_date":"2026-12-14","dimension":"Bing","title":"","count":4,"uniques":2}
 {"snapshot_date":"2026-12-14","dimension":"search.brave.com","title":"","count":4,"uniques":4}
 {"snapshot_date":"2026-12-14","dimension":"steamcommunity.com","title":"","count":1,"uniques":1}
+{"snapshot_date":"2026-12-15","dimension":"github.com","title":"","count":40,"uniques":30}
+{"snapshot_date":"2026-12-15","dimension":"Google","title":"","count":36,"uniques":29}
+{"snapshot_date":"2026-12-15","dimension":"backspacechat.com","title":"","count":33,"uniques":29}
+{"snapshot_date":"2026-12-15","dimension":"chatgpt.com","title":"","count":12,"uniques":9}
+{"snapshot_date":"2026-12-15","dimension":"yandex.ru","title":"","count":8,"uniques":7}
+{"snapshot_date":"2026-12-15","dimension":"Bing","title":"","count":4,"uniques":2}
+{"snapshot_date":"2026-12-15","dimension":"search.brave.com","title":"","count":4,"uniques":4}
+{"snapshot_date":"2026-12-15","dimension":"steamcommunity.com","title":"","count":1,"uniques":1}
