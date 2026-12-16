@@ -202,7 +202,7 @@ describe('MobileVoiceFullScreen', () => {
     expect(container.textContent).toMatch(/2 connected/);
   });
 
-  it('renders an extra StreamTile when a participant publishes screen-share', () => {
+  it('renders a StreamTile in place of the user tile when a participant shares with the camera off', () => {
     useVoiceStore.setState({
       participants: [
         makeParticipant({
@@ -223,9 +223,9 @@ describe('MobileVoiceFullScreen', () => {
     });
 
     const { container } = renderScreen();
-    // The grid should now contain Bob's user tile + a separate StreamTile
-    // (avatar placeholder until Watch Stream is tapped). Look for the LIVE
-    // badge in the StreamTile.
+    // Bob's camera is off, so his StreamTile stands for him (avatar
+    // placeholder until Watch Stream is tapped): Alice's tile + Bob's stream.
+    expect(container.querySelectorAll('[data-context-menu]').length).toBe(2);
     expect(container.textContent).toMatch(/LIVE/);
     expect(container.textContent).toMatch(/is streaming/i);
     expect(container.querySelector('[data-testid="stream-tile-placeholder"]')).toBeInTheDocument();
