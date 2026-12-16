@@ -297,6 +297,31 @@ export function reconnectVoice(): void {
 }
 
 /**
+ * Take one stream tile fullscreen, or bring it back out.
+ *
+ * Reuses the voice fullscreen the control bar toggles: the tile is focused
+ * and `voiceFullscreen` is set, and MainContent's effect enters the browser
+ * Fullscreen API on the voice container. When that tile is already the
+ * focused one in fullscreen, fullscreen is left and the focus is kept, so
+ * the viewer lands back on the same stream in the docked layout.
+ *
+ * `tileKey` is the grid tile key (`${identity}:stream`), the same value
+ * `focusedParticipantId` holds.
+ */
+export function toggleStreamFullscreen(tileKey: string): void {
+  const { voiceFullscreen, setVoiceFullscreen } = useUIStore.getState();
+  const { focusedParticipantId, setFocusedParticipant } = useVoiceStore.getState();
+
+  if (voiceFullscreen && focusedParticipantId === tileKey) {
+    setVoiceFullscreen(false);
+    return;
+  }
+
+  setFocusedParticipant(tileKey);
+  setVoiceFullscreen(true);
+}
+
+/**
  * Disconnect from voice. Handles DM call teardown and fullscreen exit.
  */
 export function handleDisconnectAction(): void {

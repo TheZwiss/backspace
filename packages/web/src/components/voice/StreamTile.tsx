@@ -26,6 +26,12 @@ interface StreamTileProps {
   edgeToEdge?: boolean;
   chromeVisible?: boolean;
   stats: TrackStatsSnapshot | null;
+  /**
+   * VoiceGrid shows a fullscreen button in this tile's top-right corner (in
+   * focus mode, beside the Grid button). The status badges move left to
+   * leave that corner clear.
+   */
+  hasFullscreenAction?: boolean;
 }
 
 const STREAM_HEALTH_KEYS = {
@@ -203,7 +209,7 @@ function handleViewerWatchToggle(sharer: StreamWatchTarget, watching: boolean): 
   void room.localParticipant.publishData(payload, { reliable: true });
 }
 
-export function StreamTile({ tile, large, edgeToEdge = false, chromeVisible = true, stats }: StreamTileProps) {
+export function StreamTile({ tile, large, edgeToEdge = false, chromeVisible = true, stats, hasFullscreenAction = false }: StreamTileProps) {
   const { t } = useTranslation(['voice', 'common']);
   const videoRef = useRef<HTMLVideoElement>(null);
 
@@ -421,6 +427,13 @@ export function StreamTile({ tile, large, edgeToEdge = false, chromeVisible = tr
 
   const overlayFade = chromeVisible ? 'opacity-100' : 'opacity-0 pointer-events-none';
 
+  // Right edge of the status badges. In focus mode VoiceGrid's corner actions
+  // (Grid, plus fullscreen when offered) sit on the same row; in the grid only
+  // the fullscreen button can occupy the corner.
+  const statusRightClass = large
+    ? (hasFullscreenAction ? 'right-36' : 'right-24')
+    : (hasFullscreenAction ? 'right-10' : 'right-2');
+
   return (
     <div
       data-context-menu
@@ -471,7 +484,7 @@ export function StreamTile({ tile, large, edgeToEdge = false, chromeVisible = tr
       {/* Stream status — in focus mode this is the visual peer of the Grid
           action: same top edge, height, radius, and surface treatment. */}
       {(healthWarning || (qualityBadge && hasVideo)) && (
-        <div className={`absolute top-2 left-20 ${large ? 'right-24' : 'right-2'} flex items-start justify-end gap-1.5 pointer-events-none transition-opacity duration-300 ease-out ${overlayFade}`}>
+        <div data-testid="stream-tile-status" className={`absolute top-2 left-20 ${statusRightClass} flex items-start justify-end gap-1.5 pointer-events-none transition-opacity duration-300 ease-out ${overlayFade}`}>
           {healthWarning && (
             <div className={`${large ? 'h-7 rounded-lg' : 'rounded'} min-w-0 max-w-full px-2 bg-black/75 border border-status-idle/40 flex items-center text-[10px] leading-[15px] text-white/90 truncate`}>
               {t(STREAM_HEALTH_KEYS[healthWarning])}
