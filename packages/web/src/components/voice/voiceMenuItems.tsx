@@ -6,6 +6,7 @@ import type { ContextMenuItem } from '../../stores/contextMenuStore';
 import { useVoiceStore } from '../../stores/voiceStore';
 import { useSpaceStore, getChannelOrigin } from '../../stores/spaceStore';
 import { wsSend } from '../../hooks/useWebSocket';
+import { getActiveRoom, setCameraSubscription } from '../../hooks/useLiveKit';
 import { hasPermissionBit, PermissionBits } from '../../utils/permissions';
 import { viewerCanActOnUserInSpace } from '../../utils/roleHierarchy';
 
@@ -110,6 +111,79 @@ export function buildVoiceModMenuItems(targetUserId: string, channelId: string):
       })),
     });
   }
+
+  return items;
+}
+
+/**
+ * The context menu of a remote voice participant: moderation, watch/unwatch
+ * camera (when it is on), "Mute User" and the user volume slider. Shown on
+ * their own tile (`VoiceUser`) and, while they share with the camera off, on
+ * the stream tile that stands for them (`StreamTile`), above the stream items.
+ * Called imperatively at right-click time (not during render).
+ */
+export function buildParticipantMenuItems(targetUserId: string, channelId: string): ContextMenuItem[] {
+  // Build moderation items
+  const modItems = buildVoiceModMenuItems(targetUserId, channelId);
+
+  const items: ContextMenuItem[] = [...modItems];
+
+  // Separator after mod items
+  if (modItems.length > 0) {
+    items.push({ key: 'mod-end-sep', type: 'separator' });
+  }
+
+  // Camera watch/unwatch
+  const targetParticipant = useVoiceStore.getState().participants.find((p) => p.userId === targetUserId);
+  const targetHasCamera = targetParticipant?.isCameraOn ?? false;
+  const isCameraUnwatched = useVoiceStore.getState().unwatchedCameras.has(targetUserId);
+
+  if (targetHasCamera) {
+    items.push({
+      key: 'camera-toggle',
+      type: 'action',
+      label: isCameraUnwatched ? i18n.t('voice:participantMenu.watchCamera') : i18n.t('voice:participantMenu.stopWatchingCamera'),
+      icon: React.createElement('svg', { width: 14, height: 14, viewBox: '0 0 24 24', fill: 'currentColor', className: 'flex-shrink-0' },
+        ...(isCameraUnwatched
+          ? [React.createElement('path', { key: 'cam', d: 'M17 10.5V7c0-.55-.45-1-1-1H2c-.55 0-1 .45-1 1v10c0 .55.45 1 1 1h14c.55 0 1-.45 1-1v-3.5l4 4v-11l-4 4z' })]
+          : [
+              React.createElement('path', { key: 'cam', d: 'M17 10.5V7c0-.55-.45-1-1-1H2c-.55 0-1 .45-1 1v10c0 .55.45 1 1 1h14c.55 0 1-.45 1-1v-3.5l4 4v-11l-4 4z' }),
+              React.createElement('line', { key: 'slash', x1: 1, y1: 1, x2: 23, y2: 23, stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round' }),
+            ]),
+      ),
+      onClick: () => {
+        const room = getActiveRoom();
+        const identity = targetParticipant?.identity;
+        if (isCameraUnwatched) {
+          useVoiceStore.getState().rewatchCamera(targetUserId);
+          if (identity) setCameraSubscription(room, identity, true);
+        } else {
+          useVoiceStore.getState().unwatchCamera(targetUserId);
+          if (identity) setCameraSubscription(room, identity, false);
+        }
+      },
+    });
+    items.push({ key: 'camera-sep', type: 'separator' });
+  }
+
+  // Mute User checkbox
+  items.push({
+    key: 'mute-user',
+    type: 'checkbox',
+    label: i18n.t('voice:participantMenu.muteUser'),
+    subscribe: useVoiceStore.subscribe,
+    getChecked: () => useVoiceStore.getState().participantMutes.get(targetUserId) ?? false,
+    onChange: (checked) => useVoiceStore.getState().setParticipantMute(targetUserId, checked),
+  });
+
+  items.push({ key: 'vol-sep', type: 'separator' });
+
+  // Volume slider (custom, needs store subscription via wrapper component)
+  items.push({
+    key: 'volume',
+    type: 'custom',
+    render: () => React.createElement(VolumeSliderItem, { userId: targetUserId }),
+  });
 
   return items;
 }

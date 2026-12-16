@@ -572,6 +572,28 @@ Viewers: `TrackPublished` subscribes a `ScreenShareAudio` publication when the v
 
 ---
 
+## Voice Grid Tiles
+
+`deriveGridTiles(participants)` (`hooks/useLiveKit.ts`) turns the participant list into the tiles `VoiceGrid` renders, on desktop and mobile alike. Every participant gets one tile, keyed by LiveKit identity (`VoiceUser`), and every live share one more, keyed `${identity}:stream` (`StreamTile`), with one exception:
+
+| Participant | Tiles |
+|---|---|
+| Not sharing | own tile (avatar or camera) |
+| Sharing, camera off | stream tile only, `representsParticipant: true` |
+| Sharing, camera on | own tile (camera) + stream tile, `representsParticipant: false` |
+
+The camera test is `participant.isCameraOn` (a camera publication is enabled), not a live video track: the count does not flap while a camera subscribes, and a camera the viewer chose not to watch keeps its tile, which is where "Watch Camera" lives. The rule is the same for our own tile and for remote participants.
+
+**A stream tile that stands for its sharer** carries what their own tile would have shown:
+
+- **Speaking ring.** The tile's `ring-[3px] ring-status-online` (not edge-to-edge in fullscreen, like `VoiceUser`), and on the "Watch Stream" placeholder the pulsing ring around the avatar.
+- **Voice badges.** `VoiceStatusBadges` / `useVoiceStatusBadges` (`components/voice/VoiceStatusBadges.tsx`), the same component `VoiceUser` renders: mic off and deafened (amber when the space enforces them, rose otherwise), camera (never on a merged tile, whose camera is off by definition) and locally muted. Over the video they sit at the right of the bottom caption, as on `VoiceUser`. The placeholder hides that caption so it never covers the Watch button, so there they join the top status row (`stream-tile-voice-badges`).
+- **Context menu.** `buildParticipantMenuItems(userId, channelId)` (`voiceMenuItems.tsx`, also what `VoiceUser` opens): moderation, Mute User and user volume, then a separator, then the stream items. Same conditions as `VoiceUser`: a remote participant, inside a voice channel. On our own merged tile the menu stays the own-stream one (Stop / Change / Quality); our own tile never had a menu.
+
+**Focus follows the person.** `findFocusedTile(tiles, focusedParticipantId)` also resolves a participant's own key to the stream tile standing for them, and `VoiceGrid` rewrites `focusedParticipantId` to that tile's key: someone focused who starts sharing with the camera off stays focused, now on their stream. A focused merged tile stays focused while not watched (its placeholder, large, with the Watch button), as their own tile would. A stream tile beside a camera tile keeps the older rule: focus is dropped once its video is not live. A focused stream tile that disappears (the share ended) drops the focus.
+
+---
+
 ## Mobile Voice Rendering
 
 Mobile (`MobileVoiceFullScreen`) renders the **same** `VoiceGrid` component as desktop. There is no mobile-specific tile component — the rendering, attach/detach, adaptive-stream subscription, focused-publisher layout, and context menus all come from the shared `VoiceGrid` / `VoiceUser` / `StreamTile` pipeline. The only mobile-specific addition is auto-focus on the first live screen-share publication (so phone users don't have to discover tap-to-focus).

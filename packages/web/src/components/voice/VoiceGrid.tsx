@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { VoiceUser } from './VoiceUser';
 import { StreamTile } from './StreamTile';
 import { useVoiceStore } from '../../stores/voiceStore';
-import { deriveGridTiles } from '../../hooks/useLiveKit';
+import { deriveGridTiles, findFocusedTile } from '../../hooks/useLiveKit';
 import { useGridLayout } from '../../hooks/useGridLayout';
 import type { ParticipantInfo, GridTile } from '../../hooks/useLiveKit';
 import { useTrackStats } from '../../hooks/useTrackStats';
@@ -23,6 +23,7 @@ export function VoiceGrid({ participants, fullscreen = false, chromeRevealed = t
   const [stripHidden, setStripHidden] = useState(fullscreen);
 
   const tiles = useMemo(() => deriveGridTiles(participants), [participants]);
+  const focusedTile = useMemo(() => findFocusedTile(tiles, focusedParticipantId), [tiles, focusedParticipantId]);
   const shouldCollectStreamStats = tiles.some((tile) =>
     tile.kind === 'stream'
     && (tile.participant.isLocal || watchingStreams.has(tile.participant.userId)),
@@ -40,25 +41,32 @@ export function VoiceGrid({ participants, fullscreen = false, chromeRevealed = t
     setStripHidden(fullscreen);
   }, [focusedParticipantId, fullscreen]);
 
-  // Unfocus if the focused stream tile no longer exists
+  // Keep the stored focus on a tile that can be shown:
+  // - a participant's own key that now resolves to the stream tile standing
+  //   for them (they started sharing with the camera off) becomes that tile's
+  //   key, so the focus follows the person and the store names what is shown;
+  // - a stream tile beside its sharer's own tile is dropped once its video is
+  //   not live (ended, or not watched); a stream tile standing for its sharer
+  //   stays focused like their own tile would, placeholder included;
+  // - a stream tile that is gone (the share ended) is dropped.
   useEffect(() => {
-    const currentStreamKeys = new Set(
-      tiles
-        .filter(
-          (t): t is GridTile & { kind: 'stream' } =>
-            t.kind === 'stream' && t.screenTrack?.readyState === 'live',
-        )
-        .map((t) => t.key),
-    );
-
-    if (
-      focusedParticipantId &&
-      focusedParticipantId.endsWith(':stream') &&
-      !currentStreamKeys.has(focusedParticipantId)
-    ) {
+    if (!focusedParticipantId) return;
+    if (focusedTile) {
+      if (focusedTile.key !== focusedParticipantId) {
+        setFocusedParticipant(focusedTile.key);
+      } else if (
+        focusedTile.kind === 'stream'
+        && !focusedTile.representsParticipant
+        && focusedTile.screenTrack?.readyState !== 'live'
+      ) {
+        setFocusedParticipant(null);
+      }
+      return;
+    }
+    if (focusedParticipantId.endsWith(':stream')) {
       setFocusedParticipant(null);
     }
-  }, [tiles, focusedParticipantId, setFocusedParticipant]);
+  }, [focusedTile, focusedParticipantId, setFocusedParticipant]);
 
   if (tiles.length === 0) {
     return (
@@ -81,10 +89,6 @@ export function VoiceGrid({ participants, fullscreen = false, chromeRevealed = t
     );
   }
 
-  const focusedTile = focusedParticipantId
-    ? tiles.find((t) => t.key === focusedParticipantId)
-    : null;
-
   // Render a single tile polymorphically
   const renderTile = (tile: GridTile, opts?: { large?: boolean; edgeToEdge?: boolean; chromeVisible?: boolean }) =>
     tile.kind === 'user' ? (
@@ -106,7 +110,7 @@ export function VoiceGrid({ participants, fullscreen = false, chromeRevealed = t
 
   // Focus mode: one large tile + bottom strip
   if (focusedTile) {
-    const otherTiles = tiles.filter((t) => t.key !== focusedParticipantId);
+    const otherTiles = tiles.filter((t) => t.key !== focusedTile.key);
     const fullscreenChromeFade = chromeRevealed
       ? 'opacity-100'
       : 'opacity-0 pointer-events-none focus-within:opacity-100 focus-within:pointer-events-auto [@media(hover:none)]:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(any-pointer:coarse)]:opacity-100 [@media(any-pointer:coarse)]:pointer-events-auto';

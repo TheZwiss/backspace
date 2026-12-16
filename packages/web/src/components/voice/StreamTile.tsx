@@ -12,6 +12,8 @@ import { encodeStreamWatch, streamWatchFor, type StreamWatchTarget } from '../..
 import { AudioManager } from '../../audio/AudioManager';
 import { getSfxVolume } from '../../utils/sfx';
 import { ScreenShareSettingsPopover } from './ScreenShareSettingsPopover';
+import { buildParticipantMenuItems } from './voiceMenuItems';
+import { VoiceStatusBadges, useVoiceStatusBadges } from './VoiceStatusBadges';
 import { useVoiceParticipantMeta } from '../../hooks/useVoiceParticipantMeta';
 import type { StreamTile as StreamTileType } from '../../hooks/useLiveKit';
 import type { TrackStatsSnapshot } from '../../hooks/useTrackStats';
@@ -209,11 +211,17 @@ export function StreamTile({ tile, large, edgeToEdge = false, chromeVisible = tr
 
   const watchingStreams = useVoiceStore((s) => s.watchingStreams);
 
-  const { participant } = tile;
+  const { participant, representsParticipant } = tile;
   const isLocal = participant.isLocal;
   const userId = participant.userId;
   const avatarUserId = participant.homeUserId ?? userId;
   const { displayName, avatar, user } = useVoiceParticipantMeta(participant);
+
+  // A tile that stands for its sharer (no camera tile beside it) carries what
+  // their own tile would: the speaking ring and the voice badges.
+  const isSpeaking = useVoiceStore((s) => representsParticipant && s.speakingParticipantIds.has(participant.identity));
+  const currentVoiceChannelId = useVoiceStore((s) => s.currentVoiceChannelId);
+  const voiceBadges = useVoiceStatusBadges(participant);
 
   const isWatching = watchingStreams.has(userId);
   const voiceConnectionStatus = useVoiceStore((s) => s.voiceConnectionStatus);
@@ -387,7 +395,7 @@ export function StreamTile({ tile, large, edgeToEdge = false, chromeVisible = tr
           onChange: (checked) => useVoiceStore.getState().setStreamMute(userId, checked),
         });
 
-        items.push({ key: 'vol-sep', type: 'separator' });
+        items.push({ key: 'stream-vol-sep', type: 'separator' });
 
         // Stream volume slider
         items.push({
@@ -406,9 +414,20 @@ export function StreamTile({ tile, large, edgeToEdge = false, chromeVisible = tr
         });
       }
 
+      // Standing for a remote sharer, the tile also offers what their own
+      // tile's menu would (moderation, Mute User, user volume), above the
+      // stream items. Same condition as VoiceUser: not for ourselves, and
+      // only inside a voice channel.
+      if (representsParticipant && !isLocal && currentVoiceChannelId) {
+        items.unshift(
+          ...buildParticipantMenuItems(userId, currentVoiceChannelId),
+          { key: 'participant-end-sep', type: 'separator' },
+        );
+      }
+
       openContextMenu({ x: e.clientX, y: e.clientY }, items);
     },
-    [isLocal, userId, participant.identity, openContextMenu, t],
+    [isLocal, userId, participant.identity, representsParticipant, currentVoiceChannelId, openContextMenu, t],
   );
 
   const handleWatch = useCallback(() => {
@@ -418,6 +437,11 @@ export function StreamTile({ tile, large, edgeToEdge = false, chromeVisible = tr
   }, [userId, participant.identity]);
 
   const hasVideo = liveScreenTrack !== null;
+  const showsVideo = hasVideo && isWatching;
+  // The placeholder hides the bottom caption (it would cover the Watch
+  // button), so there the voice badges join the top status row.
+  const statusVoiceBadges = representsParticipant && !showsVideo && voiceBadges.any;
+  const captionVoiceBadges = representsParticipant && voiceBadges.any;
 
   const overlayFade = chromeVisible ? 'opacity-100' : 'opacity-0 pointer-events-none';
 
@@ -427,11 +451,15 @@ export function StreamTile({ tile, large, edgeToEdge = false, chromeVisible = tr
       className={`relative overflow-hidden flex items-center justify-center group transition-all duration-200 h-full w-full ${
         edgeToEdge
           ? 'bg-black rounded-none ring-0'
-          : 'bg-surface-base rounded-xl ring-1 ring-white/[0.06] hover:ring-white/10'
+          : `bg-surface-base rounded-xl ${
+              isSpeaking
+                ? 'ring-[3px] ring-status-online shadow-[0_0_12px_rgba(134,239,172,0.25)]'
+                : 'ring-1 ring-white/[0.06] hover:ring-white/10'
+            }`
       }`}
       onContextMenu={handleContextMenu}
     >
-      {hasVideo && isWatching ? (
+      {showsVideo ? (
         <video
           ref={videoRef}
           autoPlay
@@ -442,8 +470,11 @@ export function StreamTile({ tile, large, edgeToEdge = false, chromeVisible = tr
       ) : (
         <div data-testid="stream-tile-placeholder" className={`w-full h-full min-h-0 flex items-center justify-center bg-surface-channel ${large ? 'px-4 py-6' : 'px-4 pt-9 pb-3'}`}>
           <div className={large ? 'flex flex-col items-center gap-3 min-w-0' : 'flex w-full max-w-[280px] min-w-0 items-center gap-3'}>
-            <div className="relative flex-shrink-0">
+            <div className="relative flex flex-shrink-0">
               <Avatar src={avatar} name={displayName} size={large ? 80 : 44} userId={avatarUserId} user={user ?? undefined} />
+              {isSpeaking && (
+                <div data-testid="stream-tile-speaking-ring" className="absolute -inset-1.5 rounded-full ring-[3px] ring-status-online animate-pulse" />
+              )}
             </div>
             <div className={`${large ? 'text-center' : 'text-left flex-1'} min-w-0`}>
               <p className={`text-txt-primary font-semibold ${large ? 'text-sm' : 'text-xs leading-tight line-clamp-2'}`}>
@@ -470,7 +501,7 @@ export function StreamTile({ tile, large, edgeToEdge = false, chromeVisible = tr
 
       {/* Stream status — in focus mode this is the visual peer of the Grid
           action: same top edge, height, radius, and surface treatment. */}
-      {(healthWarning || (qualityBadge && hasVideo)) && (
+      {(healthWarning || (qualityBadge && hasVideo) || statusVoiceBadges) && (
         <div className={`absolute top-2 left-20 ${large ? 'right-24' : 'right-2'} flex items-start justify-end gap-1.5 pointer-events-none transition-opacity duration-300 ease-out ${overlayFade}`}>
           {healthWarning && (
             <div className={`${large ? 'h-7 rounded-lg' : 'rounded'} min-w-0 max-w-full px-2 bg-black/75 border border-status-idle/40 flex items-center text-[10px] leading-[15px] text-white/90 truncate`}>
@@ -485,29 +516,41 @@ export function StreamTile({ tile, large, edgeToEdge = false, chromeVisible = tr
                 : <>{qualityBadge.height}p</>}
             </div>
           )}
+          {statusVoiceBadges && (
+            <div data-testid="stream-tile-voice-badges" className={`${large ? 'h-7' : ''} flex-shrink-0 flex items-center gap-1 pointer-events-auto`}>
+              <VoiceStatusBadges badges={voiceBadges} />
+            </div>
+          )}
         </div>
       )}
 
       {/* Bottom overlay */}
-      {hasVideo && isWatching && <div data-testid="stream-tile-caption" className={`absolute bottom-0 left-0 right-0 px-3 py-2 bg-gradient-to-t from-black/70 via-black/30 to-transparent transition-opacity duration-300 ease-out ${overlayFade}`}>
-        <div className="flex items-center gap-1.5 min-w-0">
-          {/* Screen icon */}
-          <svg
-            width="14"
-            height="14"
-            viewBox="0 0 24 24"
-            fill="currentColor"
-            className="text-white/70 flex-shrink-0"
-          >
-            <path d="M21 3H3c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h7v2H8v2h8v-2h-2v-2h7c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 14H3V5h18v12z" />
-          </svg>
-          <span
-            className={`font-semibold text-white truncate ${large ? 'text-base' : 'text-[13px]'}`}
-          >
-            {displayName}
-          </span>
-          {isLocal && (
-            <span className="text-[10px] text-white/40 font-medium">{t('voice:badges.you')}</span>
+      {showsVideo && <div data-testid="stream-tile-caption" className={`absolute bottom-0 left-0 right-0 px-3 py-2 bg-gradient-to-t from-black/70 via-black/30 to-transparent transition-opacity duration-300 ease-out ${overlayFade}`}>
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 min-w-0">
+            {/* Screen icon */}
+            <svg
+              width="14"
+              height="14"
+              viewBox="0 0 24 24"
+              fill="currentColor"
+              className="text-white/70 flex-shrink-0"
+            >
+              <path d="M21 3H3c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h7v2H8v2h8v-2h-2v-2h7c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 14H3V5h18v12z" />
+            </svg>
+            <span
+              className={`font-semibold text-white truncate ${large ? 'text-base' : 'text-[13px]'}`}
+            >
+              {displayName}
+            </span>
+            {isLocal && (
+              <span className="text-[10px] text-white/40 font-medium">{t('voice:badges.you')}</span>
+            )}
+          </div>
+          {captionVoiceBadges && (
+            <div data-testid="stream-tile-caption-badges" className="flex items-center gap-1 flex-shrink-0">
+              <VoiceStatusBadges badges={voiceBadges} />
+            </div>
           )}
         </div>
       </div>}

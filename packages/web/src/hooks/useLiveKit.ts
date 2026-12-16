@@ -123,22 +123,40 @@ export interface StreamTile {
   screenTrack: MediaStreamTrack | null;
   screenAudioTrack: MediaStreamTrack | null;
   lkScreenTrack: Track | null;        // LiveKit Track for attach/detach
+  /**
+   * The participant has no tile of their own: the stream tile stands for
+   * them and carries their voice state (speaking ring, mute/deafen badges,
+   * participant context menu). True while sharing with the camera off.
+   */
+  representsParticipant: boolean;
 }
 
 export type GridTile = UserTile | StreamTile;
 
+/**
+ * One tile per participant, plus one per screen share. A participant who
+ * shares with the camera off gets a single tile: their stream tile takes the
+ * place of their own (`representsParticipant`). With the camera on they get
+ * both, camera then stream. The camera test is `isCameraOn`, not a live
+ * video track, so the count does not flap while a camera subscribes, and a
+ * camera the viewer chose not to watch keeps its tile (and with it the
+ * "Watch camera" menu item).
+ */
 export function deriveGridTiles(participants: ParticipantInfo[]): GridTile[] {
   const tiles: GridTile[] = [];
   for (const p of participants) {
-    const hasLiveVideo = p.isCameraOn && p.videoTrack?.readyState === 'live';
-    tiles.push({
-      kind: 'user',
-      key: p.identity,
-      participant: p,
-      videoTrack: hasLiveVideo ? p.videoTrack : null,
-      audioTrack: p.audioTrack,
-      lkVideoTrack: hasLiveVideo ? p.lkVideoTrack : null,
-    });
+    const streamStandsForParticipant = p.isScreenSharing && !p.isCameraOn;
+    if (!streamStandsForParticipant) {
+      const hasLiveVideo = p.isCameraOn && p.videoTrack?.readyState === 'live';
+      tiles.push({
+        kind: 'user',
+        key: p.identity,
+        participant: p,
+        videoTrack: hasLiveVideo ? p.videoTrack : null,
+        audioTrack: p.audioTrack,
+        lkVideoTrack: hasLiveVideo ? p.lkVideoTrack : null,
+      });
+    }
     if (p.isScreenSharing) {
       tiles.push({
         kind: 'stream',
@@ -147,10 +165,23 @@ export function deriveGridTiles(participants: ParticipantInfo[]): GridTile[] {
         screenTrack: p.screenTrack,
         screenAudioTrack: p.screenAudioTrack,
         lkScreenTrack: p.lkScreenTrack,
+        representsParticipant: streamStandsForParticipant,
       });
     }
   }
   return tiles;
+}
+
+/**
+ * The tile `focusedId` designates. A participant's own key also resolves to
+ * the stream tile that stands for them, so a focused participant who starts
+ * sharing with the camera off stays focused.
+ */
+export function findFocusedTile(tiles: GridTile[], focusedId: string | null): GridTile | null {
+  if (!focusedId) return null;
+  return tiles.find((t) => t.key === focusedId)
+    ?? tiles.find((t) => t.kind === 'stream' && t.representsParticipant && t.participant.identity === focusedId)
+    ?? null;
 }
 
 export function setStreamSubscription(room: Room | null, targetIdentity: string, subscribed: boolean) {
