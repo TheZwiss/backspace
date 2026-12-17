@@ -19,6 +19,7 @@ import { canStartDmCall, startDmCall, cancelOutgoingDmCall, isDmCallRunning, joi
 import { useActiveDmCall } from '../../hooks/useActiveDmCall';
 import { MemberListToggleButton } from './MemberListToggleButton';
 import { TransferIndicator } from './TransferIndicator';
+import { VoiceChatToggleButton } from './VoiceChatToggleButton';
 import { isMine, isFederationGlobeApplicable, userDisplayName } from '../../utils/identity';
 import { useDmViewer } from '../../hooks/useDmViewer';
 import { formatDmHeaderName, formatDmInputLabel, isDeletedPartnerDm } from '../../utils/dmFormatters';
@@ -272,6 +273,7 @@ export function MainContent() {
             </div>
             <div className={`flex items-center gap-1 flex-shrink-0 ${voiceFullscreen ? 'pointer-events-auto mr-24' : ''}`}>
               <TransferIndicator />
+              <VoiceChatToggleButton />
               <MemberListToggleButton />
             </div>
           </div>
@@ -520,6 +522,7 @@ export function MainContent() {
           </div>
           <div className={`flex items-center gap-1 flex-shrink-0 ${voiceFullscreen ? 'pointer-events-auto mr-24' : ''}`}>
             <TransferIndicator />
+            <VoiceChatToggleButton />
             <MemberListToggleButton />
           </div>
         </div>
