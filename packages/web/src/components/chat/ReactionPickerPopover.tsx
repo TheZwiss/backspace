@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { EmojiPicker } from './EmojiPicker';
 import { PickerEscapeScope } from './pickerEscape';
+import { usePortalContainer } from '../../hooks/usePortalContainer';
 import { layoutPixels, layoutRect } from '../../platform/interfaceScale';
 
 export interface ReactionPickerPopoverProps {
@@ -25,6 +26,9 @@ export function ReactionPickerPopover({
 }: ReactionPickerPopoverProps) {
   const { t } = useTranslation('common');
   const popoverRef = useRef<HTMLDivElement>(null);
+  // Inside the fullscreen voice call (its chat panel) the picker must render
+  // in the fullscreen element, or it opens out of sight.
+  const portalContainer = usePortalContainer();
   const [coords, setCoords] = useState<{ top: number; left: number; flipAbove: boolean }>({
     top: VIEWPORT_MARGIN,
     left: VIEWPORT_MARGIN,
@@ -122,6 +126,6 @@ export function ReactionPickerPopover({
         </PickerEscapeScope>
       </div>
     </div>,
-    document.body,
+    portalContainer,
   );
 }
