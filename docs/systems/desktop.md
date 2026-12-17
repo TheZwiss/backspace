@@ -793,6 +793,22 @@ Full menu bar with:
 
 Hidden menu bar (frameless window), but an Edit menu is still registered so keyboard accelerators (Ctrl+C/V/X/Z/A) work.
 
+### Native right-click menu (`nativeContextMenu.ts`)
+
+A browser shows its own menu on a right click the page does not claim; Electron shows nothing unless the app builds it. `main.ts` listens to `webContents` `context-menu` and pops a native `Menu` built by `buildNativeContextMenuTemplate(params, actions, language)`, a pure function tested in Node. It covers every page of the window: the instance, the picker and the recovery page.
+
+| Where the click lands | Items |
+|-----------------------|-------|
+| Misspelled word in a field | Up to 5 `dictionarySuggestions` (`webContents.replaceMisspelling`), or a disabled "No Spelling Suggestions"; then "Add to Dictionary" (`session.addWordToSpellCheckerDictionary`) |
+| Text field (`isEditable`) | Undo, Redo, Cut, Copy, Paste, Select All: Electron roles with localized labels, each enabled from `editFlags` |
+| Selected page text, outside a field | Copy |
+| `http:`/`https:`/`mailto:` link | Copy Link (`clipboard.writeText`) |
+| Loaded image (`mediaType === 'image'`, `hasImageContents`) | Copy Image (`webContents.copyImageAt`) |
+
+The groups are separated by separators, in that order; an empty template opens no menu. Labels are the `context.*` keys of `l10n.ts`, read in the current desktop language at each click. Paste is the native role, so pasting a file or an image reaches the web client's own `paste` handler exactly as Ctrl+V does.
+
+**Division of labour with the web client.** The web client opens its own menus (messages, members, channels, voice tiles…) by cancelling the DOM `contextmenu` event. Chromium then never asks for a native menu and `context-menu` is not emitted, so the two never stack (verified on Electron 43 with real input events). A web wrapper that can contain a text field must let a right click on that field through without `preventDefault`, or the field loses this menu (and the browser's, on the web): `isEditableTarget(e.target)` in `packages/web/src/utils/editableTarget.ts`, used by `Message.tsx` (edit field) and `MobileFolderSheet.tsx` (rename field). In a browser nothing changes: the browser's own menu answers.
+
 ---
 
 ## Screen Share Integration

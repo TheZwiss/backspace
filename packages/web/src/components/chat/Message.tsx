@@ -1,7 +1,7 @@
 import { isStickerMessage } from '../../utils/stickerMessages';
 import { StickerMessage } from './StickerMessage';
 import { useAuthorMenu } from './useAuthorMenu';
-import React, { useState, useRef, useEffect, useCallback } from 'react';
+import React, { useState, useRef, useEffect, useLayoutEffect, useCallback } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { formatters, useFormatters } from '../../i18n/formatters';
@@ -40,6 +40,8 @@ import { useTransferStore } from '../../stores/transferStore';
 import { useMessageJump } from './messageJumpContext';
 import { ReactionPill } from './ReactionPill';
 import { memberNameColor } from '../../utils/memberGroups';
+import { isEditableTarget } from '../../utils/editableTarget';
+import { describeContentImage, MessageImagePreviewContext, type MessageImage } from './messageImagePreview';
 
 interface MessageProps {
   message: MessageWithUser | PendingMessageView;
@@ -319,7 +321,81 @@ export function Message({ message, isCompact, isFirstInGroup, previousMessageId 
     setReactionPicker(null);
   }, [addReaction, message.id]);
 
+  type MessageAttachment = NonNullable<MessageWithUser['attachments']>[number];
+
+  /**
+   * The message menu for what was right-clicked: the selection, and the image,
+   * video or audio under the pointer. From the image preview, an action that
+   * shows its result in the chat (the composer's reply bar, the edit field,
+   * the reaction picker) closes the preview first.
+   */
+  const buildMenuItems = ({ selectedText, image, video, audio, inPreview }: {
+    selectedText: string;
+    image: MessageImage | null;
+    video: MessageAttachment | null;
+    audio: MessageAttachment | null;
+    inPreview: boolean;
+  }) => {
+    const leavingPreview = (action: () => void) => (inPreview
+      ? () => { useUIStore.getState().closeImagePreview(); action(); }
+      : action);
+    return buildMessageMenuItems({
+      message,
+      selectedText,
+      previousMessageId,
+      imageUrl: image?.url ?? null,
+      stickerSource: image?.stickerSource ?? null,
+      stickerName: image?.stickerName,
+      sourceUrl,
+      videoUrl: video ? attUrlOf(video.filename) : null,
+      videoFilename: video ? video.originalName : null,
+      videoSize: video ? video.size : null,
+      audioUrl: audio ? attUrlOf(audio.filename) : null,
+      audioFilename: audio ? audio.originalName : null,
+      audioSize: audio ? audio.size : null,
+      isAuthor,
+      isDm: isDmMessage,
+      canAddReactions,
+      canSendMessages,
+      canManageMessages,
+      onReply: leavingPreview(startReply),
+      onEdit: leavingPreview(startEditing),
+      onDelete: () => deleteMessage(message.id, channelKey),
+      onReaction: (emoji: string) => toggleReaction(emoji),
+      onOpenEmojiPicker: leavingPreview(() => {
+        // Close the context menu, then show the reaction picker at the row
+        useContextMenuStore.getState().close();
+        setReactionPicker('row');
+      }),
+      onMarkUnread: (msgId: string) => markUnread(channelKey, msgId),
+    });
+  };
+
+  // The preview builds its menu when it opens, possibly renders later: it
+  // reads the builder of the latest render, never the one it was opened with.
+  const buildMenuItemsRef = useRef(buildMenuItems);
+  useLayoutEffect(() => {
+    buildMenuItemsRef.current = buildMenuItems;
+  });
+
+  // This message's identity as the preview's opener. When the message leaves
+  // the screen (deleted, channel switched) a preview it opened closes.
+  const [previewOwner] = useState(() => ({}));
+  useEffect(() => () => useUIStore.getState().closeImagePreviewOf(previewOwner), [previewOwner]);
+
+  const openImagePreviewFromMessage = useCallback((image: MessageImage) => {
+    useUIStore.getState().openImagePreview(image.url, {
+      owner: previewOwner,
+      buildItems: () => buildMenuItemsRef.current({ selectedText: '', image, video: null, audio: null, inPreview: true }),
+    });
+  }, [previewOwner]);
+
   const handleContextMenu = (e: React.MouseEvent) => {
+    // The edit field keeps the platform's text menu (Cut/Copy/Paste).
+    if (isEditableTarget(e.target)) {
+      e.stopPropagation();
+      return;
+    }
     if (pending) {
       e.preventDefault();
       e.stopPropagation();
@@ -332,11 +408,8 @@ export function Message({ message, isCompact, isFirstInGroup, previousMessageId 
     // Detect if the right-click target is a content image (not an avatar or embed thumbnail)
     const imgEl = (e.target as HTMLElement).closest('img') as HTMLImageElement | null;
     const isContentImage = imgEl && !imgEl.closest('[data-avatar]') && !imgEl.closest('[data-embed-thumbnail]');
-    const imageUrl = isContentImage ? imgEl.src : null;
-    // Attachment previews may be thumbnails; collection always uses the original source.
-    const stickerSource = isContentImage ? imgEl.dataset.stickerSource : null;
-    // An attachment's alt is its file name; the collection keeps it without the extension.
-    const stickerName = isContentImage ? imgEl.alt.replace(/\.[^.]+$/, '').slice(0, 100) : undefined;
+    // An attachment draws its thumbnail; copy, save, open and collection act on the original.
+    const image = isContentImage ? describeContentImage(imgEl) : null;
 
     // Detect right-click on a video/audio element and resolve its underlying attachment.
     // `message` is the persisted form here — pending messages return early above.
@@ -357,40 +430,10 @@ export function Message({ message, isCompact, isFirstInGroup, previousMessageId 
         return attPath === mediaPath;
       }) ?? null;
     };
-    const videoAtt = videoEl?.currentSrc ? matchAttByUrl(videoEl.currentSrc, 'video') : null;
-    const audioAtt = audioEl?.currentSrc ? matchAttByUrl(audioEl.currentSrc, 'audio') : null;
+    const video = videoEl?.currentSrc ? matchAttByUrl(videoEl.currentSrc, 'video') : null;
+    const audio = audioEl?.currentSrc ? matchAttByUrl(audioEl.currentSrc, 'audio') : null;
 
-    const items = buildMessageMenuItems({
-      message,
-      selectedText,
-      previousMessageId,
-      imageUrl,
-      stickerSource,
-      stickerName,
-      sourceUrl,
-      videoUrl: videoAtt ? attUrlOf(videoAtt.filename) : null,
-      videoFilename: videoAtt ? videoAtt.originalName : null,
-      videoSize: videoAtt ? videoAtt.size : null,
-      audioUrl: audioAtt ? attUrlOf(audioAtt.filename) : null,
-      audioFilename: audioAtt ? audioAtt.originalName : null,
-      audioSize: audioAtt ? audioAtt.size : null,
-      isAuthor,
-      isDm: isDmMessage,
-      canAddReactions,
-      canSendMessages,
-      canManageMessages,
-      onReply: startReply,
-      onEdit: startEditing,
-      onDelete: () => deleteMessage(message.id, channelKey),
-      onReaction: (emoji: string) => toggleReaction(emoji),
-      onOpenEmojiPicker: () => {
-        // Close the context menu, then show the reaction picker at the row
-        useContextMenuStore.getState().close();
-        setReactionPicker('row');
-      },
-      onMarkUnread: (msgId: string) => markUnread(channelKey, msgId),
-    });
-
+    const items = buildMenuItems({ selectedText, image, video, audio, inPreview: false });
     if (items.length === 0) return;
     useContextMenuStore.getState().open(menuPositionFor(e), items);
   };
@@ -869,7 +912,10 @@ export function Message({ message, isCompact, isFirstInGroup, previousMessageId 
 
   return (
     <div data-context-menu onContextMenu={handleContextMenu}>
-      {content}
+      {/* A message still being sent has no menu, so its images open the plain preview. */}
+      <MessageImagePreviewContext.Provider value={pending ? null : openImagePreviewFromMessage}>
+        {content}
+      </MessageImagePreviewContext.Provider>
     </div>
   );
 }

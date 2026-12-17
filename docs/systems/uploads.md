@@ -16,7 +16,8 @@ Source files:
 - `packages/web/src/components/chat/AttachmentRenderer.tsx` -- Attachment display component (images, video, audio, generic files, federation badges)
 - `packages/web/src/components/chat/AttachmentProgress.tsx` -- Radial-progress overlay for in-flight transfers in optimistic bubbles
 - `packages/web/src/components/layout/TransferIndicator.tsx` -- Channel-header transfer indicator + global tray panel
-- `packages/web/src/components/chat/ImagePreview.tsx` -- Full-screen image preview modal with save/copy toolbar
+- `packages/web/src/components/chat/ImagePreview.tsx` -- Full-screen image preview modal with save/copy/more toolbar and the image's message menu
+- `packages/web/src/components/chat/messageImagePreview.ts` -- `useOpenImagePreview`, `MessageImagePreviewContext`, `describeContentImage`: how a message image opens the preview with its message menu
 - `packages/server/src/routes/stickers.ts` -- Personal sticker collection, upload (base64 JSON, not tus) and asset serving
 - `packages/server/src/utils/stickerAssets.ts` -- Sticker asset paths, the reference scan and the unused-asset cleanup
 - `packages/shared/src/stickers.ts` -- Sticker token grammar (`stickerUrl`, `stickerIdOf`) and limits
@@ -564,7 +565,7 @@ URL resolution for attachment/thumbnail:
 
 | MIME category | Rendering |
 |---------------|-----------|
-| `image/*` | `<img>` with click-to-preview, lazy loading, aspect ratio from width/height, max 400x300px, uses thumbnail if available |
+| `image/*` | `<img>` with click-to-preview, lazy loading, aspect ratio from width/height, max 400x300px, uses thumbnail if available; `data-original-src` names the original, which the image menu's copy/save/open act on (`describeContentImage`) |
 | `video/*` | `VideoAttachment` sub-component. Playable (`playable !== false`): `<video src>` with native controls, poster from thumbnail, preload `none` (with dimensions) or `metadata` (without), max 400px wide / 300px tall, with an `onError` handler that falls back to the download card. Unplayable (`playable === false`, e.g. HEVC .mov): renders the download card directly — poster (if any) under a "Can't play here — download" overlay, plus filename, duration, size and a one-tap download. **Browser-aware:** the `playable === false` verdict is computed Chromium-first, so the client only pre-fails when *this* browser also can't decode the format. WebKit (Safari/iOS) decodes HEVC via the OS, so a Safari user still gets inline playback (gated on `BROWSER_SUPPORTS_HEVC`, a one-time `canPlayType` probe for `hvc1`/`hev1`); the `onError` handler remains the safety net. Never a silently broken player. |
 | `audio/*` | Audio card with icon, filename, size, `<audio>` with native controls, preload `metadata`, max 420px wide |
 | Other | Download link card with file icon, filename (link-styled), size |
@@ -584,11 +585,13 @@ The `federationMeta` JSON is parsed for display details (source username, reject
 
 Full-screen overlay (`z-[200]`) with `bg-surface-overlay` backdrop.
 
-- Opens via `useUIStore.openImagePreview(url)` (triggered by clicking an image in `AttachmentRenderer`)
+- Opens via `useUIStore.openImagePreview(url, menuSource?)`, triggered by clicking an image attachment (`AttachmentRenderer`), an image embed (`ImageEmbed`) or a sticker (`StickerMessage`)
 - Shows full-resolution image (not thumbnail) -- max 90vw x 90vh, `object-contain`
-- Toolbar (top-right): Save, Copy, Close buttons
+- Toolbar (top-right): Save, Copy, More actions (⋯), Close buttons
 - Click backdrop to close, click image to prevent close propagation
 - Managed by `activeModal === 'imagePreview'` state
+
+**Menu.** A right click on the image, or the ⋯ button (a second press closes it), opens the same menu a right click on the image offers in the chat. The three openers go through `useOpenImagePreview()` (`components/chat/messageImagePreview.ts`). A sent `Message` provides `MessageImagePreviewContext`; through it the preview receives an `ImagePreviewMenuSource`: the message as `owner`, and `buildItems()`, which reads the message's latest render and runs the message menu builder for that image. The image data comes from `describeContentImage` on the clicked `<img>`, the same reading a right click in the chat does, except that the URL is the original the preview shows. The menu is built when it opens, so it reflects the reactions and permissions of that moment. With no source (a pending message, an image outside a message) it falls back to `buildImageMenuItems` alone. Reply, Edit Message and the reaction picker close the preview first, since their result shows in the chat; quick reactions, copies and Mark Unread leave it open. When the owning message unmounts (deleted, channel switched), it calls `closeImagePreviewOf(owner)`, which closes the preview only if that message opened it. The context menu's click-away layer (`z-[199]`) sits below the preview, so the preview handles that case itself: a press on the preview while the menu is open closes the menu and nothing else.
 
 ---
 
@@ -616,8 +619,10 @@ Copies image to clipboard as PNG:
 4. If PNG: use blob directly
 5. Otherwise: convert to PNG via canvas (drawImage -> toBlob('image/png'))
 6. navigator.clipboard.write([ClipboardItem({ 'image/png': pngBlob })])
-7. Fallback on error: copy URL as text + toast
+7. Fallback on error: copy URL as text
 ```
+
+Every outcome ends in a toast (`chat:imageClipboard.*`): "Copied image" (success), "Copied GIF link" (success), "Copied image link" (info, the fallback), or "Couldn't copy the image" (warning) when the clipboard refuses even text. That last case covers a page outside a secure context (plain http on a LAN address), where `navigator.clipboard` does not exist. The function never rejects.
 
 **GIF detection patterns (`isGifUrl`):**
 - URL path ends with `.gif`

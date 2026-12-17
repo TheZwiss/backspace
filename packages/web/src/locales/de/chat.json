@@ -142,7 +142,14 @@
   "preview": {
     "save": "Bild speichern",
     "copy": "Bild kopieren",
+    "more": "Weitere Aktionen",
     "alt": "Bildvorschau"
+  },
+  "imageClipboard": {
+    "copied": "Bild kopiert",
+    "gifLinkCopied": "GIF-Link kopiert",
+    "linkCopied": "Bildlink kopiert",
+    "failed": "Das Bild konnte nicht kopiert werden"
   },
   "invite": {
     "sentBy": "{{name}} hat eine Einladung geschickt",

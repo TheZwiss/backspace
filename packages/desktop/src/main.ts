@@ -10,6 +10,7 @@ import {
   screen,
   session,
   desktopCapturer,
+  clipboard,
 } from 'electron';
 import path from 'path';
 import fs from 'fs';
@@ -61,6 +62,7 @@ import {
   type ScreenSharePickerMode,
 } from './screenSharePolicy';
 import { getDesktopLanguage, isDesktopLanguage, saveStoredLanguage, translateDesktop } from './l10n';
+import { buildNativeContextMenuTemplate } from './nativeContextMenu';
 
 // Override Electron's package.json-derived app name so userData lives at
 // "<appData>/Backspace" instead of leaking the monorepo's "@backspace/desktop"
@@ -475,6 +477,23 @@ function createWindow(): void {
     // and the recovery surface is silently lost.
     recoveryStore.markRecoveryExited();
     recoveryStore.update({ mode: 'normal', reason: null });
+  });
+
+  // The menu a browser would show on a right click the page leaves alone
+  // (text fields, selected text, links, images). Electron shows none on its
+  // own. The web client's own menus cancel the DOM event, so this event never
+  // fires for them. See nativeContextMenu.ts.
+  mainWindow.webContents.on('context-menu', (_event, params) => {
+    const contents = mainWindow?.webContents;
+    if (!mainWindow || !contents) return;
+    const template = buildNativeContextMenuTemplate(params, {
+      replaceMisspelling: (suggestion) => contents.replaceMisspelling(suggestion),
+      addToDictionary: (word) => { contents.session.addWordToSpellCheckerDictionary(word); },
+      copyText: (text) => clipboard.writeText(text),
+      copyImage: () => contents.copyImageAt(params.x, params.y),
+    }, getDesktopLanguage());
+    if (template.length === 0) return;
+    Menu.buildFromTemplate(template).popup({ window: mainWindow, frame: params.frame ?? undefined });
   });
 
   // Window focus IPC for notification suppression
