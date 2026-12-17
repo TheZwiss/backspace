@@ -1,5 +1,6 @@
 import { useUIStore } from '../stores/uiStore';
 import { useTransferStore } from '../stores/transferStore';
+import i18n from '../i18n';
 
 function deriveFilename(url: string): string {
   try {
@@ -36,17 +37,27 @@ export async function saveImage(url: string, filename?: string): Promise<void> {
   }
 }
 
+/** What ended up on the clipboard. */
+type CopyOutcome = 'image' | 'gifLink' | 'imageLink';
+
+const COPY_TOASTS = {
+  image: { key: 'chat:imageClipboard.copied', type: 'success' },
+  gifLink: { key: 'chat:imageClipboard.gifLinkCopied', type: 'success' },
+  imageLink: { key: 'chat:imageClipboard.linkCopied', type: 'info' },
+} as const satisfies Record<CopyOutcome, { key: string; type: 'info' | 'success' }>;
+
 /**
- * Copies an image to the clipboard as PNG.
- * GIFs are copied as URL text to preserve animation (PNG conversion strips it).
- * Falls back to copying the URL as text if CORS or clipboard API blocks it.
+ * Puts the image on the clipboard as PNG, or its address when the image
+ * cannot be: a GIF keeps its animation only as a link, and an image the page
+ * may not read (CORS) or not convert falls back to its link. Throws when the
+ * clipboard refuses even text, as outside a secure context, where
+ * `navigator.clipboard` does not exist.
  */
-export async function copyImageToClipboard(url: string): Promise<void> {
+async function writeImageToClipboard(url: string): Promise<CopyOutcome> {
   // GIFs lose animation when converted to PNG — copy the URL instead
   if (isGifUrl(url)) {
     await navigator.clipboard.writeText(url);
-    useUIStore.getState().addToast('Copied GIF link', 'success', 3000);
-    return;
+    return 'gifLink';
   }
 
   try {
@@ -57,8 +68,7 @@ export async function copyImageToClipboard(url: string): Promise<void> {
     // If the server returned a GIF despite the URL not ending in .gif
     if (blob.type === 'image/gif') {
       await navigator.clipboard.writeText(url);
-      useUIStore.getState().addToast('Copied GIF link', 'success', 3000);
-      return;
+      return 'gifLink';
     }
 
     const pngBlob = blob.type === 'image/png' ? blob : await convertToPng(blob);
@@ -66,10 +76,29 @@ export async function copyImageToClipboard(url: string): Promise<void> {
     await navigator.clipboard.write([
       new ClipboardItem({ 'image/png': pngBlob }),
     ]);
+    return 'image';
   } catch {
     await navigator.clipboard.writeText(url);
-    useUIStore.getState().addToast('Copied image link', 'info', 3000);
+    return 'imageLink';
   }
+}
+
+/**
+ * Copies an image to the clipboard and says what was copied: the image, or
+ * its link when only the link could be (see `writeImageToClipboard`), or that
+ * nothing could be.
+ */
+export async function copyImageToClipboard(url: string): Promise<void> {
+  const { addToast } = useUIStore.getState();
+  let outcome: CopyOutcome;
+  try {
+    outcome = await writeImageToClipboard(url);
+  } catch {
+    addToast(i18n.t('chat:imageClipboard.failed'), 'warning', 3000);
+    return;
+  }
+  const toast = COPY_TOASTS[outcome];
+  addToast(i18n.t(toast.key), toast.type, 3000);
 }
 
 /** Checks if a URL points to a GIF by extension or known GIF CDN patterns. */

@@ -113,11 +113,15 @@ describe('copyImageToClipboard', () => {
       clipboard: { write: mockWrite, writeText: vi.fn() },
     });
 
+    const mockAddToast = vi.fn();
+    vi.mocked(useUIStore.getState).mockReturnValue({ addToast: mockAddToast } as ReturnType<typeof useUIStore.getState>);
+
     await copyImageToClipboard('/api/uploads/photo.png');
 
     expect(mockWrite).toHaveBeenCalledTimes(1);
     const clipboardItem = mockWrite.mock.calls[0][0][0];
     expect(clipboardItem).toBeInstanceOf(ClipboardItem);
+    expect(mockAddToast).toHaveBeenCalledWith('Copied image', 'success', 3000);
   });
 
   it('copies GIF URLs as text to preserve animation', async () => {
@@ -147,5 +151,20 @@ describe('copyImageToClipboard', () => {
 
     expect(mockWriteText).toHaveBeenCalledWith('https://external.com/image.jpg');
     expect(mockAddToast).toHaveBeenCalledWith('Copied image link', 'info', 3000);
+  });
+
+  it('says so when the clipboard refuses everything, instead of failing silently', async () => {
+    // Outside a secure context (plain http on a LAN address) the API does not exist.
+    Object.assign(navigator, { clipboard: undefined });
+    const mockAddToast = vi.fn();
+    vi.mocked(useUIStore.getState).mockReturnValue({ addToast: mockAddToast } as ReturnType<typeof useUIStore.getState>);
+
+    await expect(copyImageToClipboard('https://media.tenor.com/abc/tenor.gif')).resolves.toBeUndefined();
+    await expect(copyImageToClipboard('/api/uploads/photo.png')).resolves.toBeUndefined();
+
+    expect(mockAddToast.mock.calls).toEqual([
+      ["Couldn't copy the image", 'warning', 3000],
+      ["Couldn't copy the image", 'warning', 3000],
+    ]);
   });
 });

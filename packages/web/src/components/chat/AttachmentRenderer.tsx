@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { Attachment } from '@backspace/shared';
-import { useUIStore } from '../../stores/uiStore';
+import { useOpenImagePreview } from './messageImagePreview';
 import { useTransferStore } from '../../stores/transferStore';
 import { Tooltip } from '../ui/Tooltip';
 import { useFormatters } from '../../i18n/formatters';
@@ -166,7 +166,7 @@ function VideoAttachment({ attachment, attUrl, thumbUrl, federationInlineBadge }
 export function AttachmentRenderer({ attachment }: AttachmentRendererProps) {
   const { t } = useTranslation(['chat']);
   const { formatBytes } = useFormatters();
-  const openImagePreview = useUIStore((s) => s.openImagePreview);
+  const openImagePreview = useOpenImagePreview();
   const startDownload = useTransferStore((s) => s.startDownload);
 
   const attUrl = attUrlOf(attachment.filename);
@@ -243,10 +243,11 @@ export function AttachmentRenderer({ attachment }: AttachmentRendererProps) {
         >
           <img
             src={thumbUrl ?? attUrl}
+            data-original-src={attUrl}
             data-sticker-source={attUrl}
             alt={originalName}
             className="w-full h-full max-w-[400px] max-h-[300px] object-contain cursor-pointer hover:brightness-95 transition-all"
-            onClick={() => openImagePreview(attUrl)}
+            onClick={(e) => openImagePreview(attUrl, e.currentTarget)}
             loading="lazy"
           />
         </div>
