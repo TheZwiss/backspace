@@ -1,6 +1,7 @@
 import { getFriendshipStatus, type FriendshipStatus } from '../../utils/friendshipStatus';
 import { ProfileSpaceNickname } from '../ui/ProfileSpaceNickname';
 import React, { useEffect, useState, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { useFormatters } from '../../i18n/formatters';
 import { describeError } from '../../i18n/errors';
@@ -25,6 +26,7 @@ import { replaceEmojiShortcodes, useEmojiShortcodeNames } from '../../utils/emoj
 import { getProfileMember, useProfileMemberRoles } from '../../hooks/useProfileMember';
 import { useShownStatus } from '../../hooks/useShownStatus';
 import { ProfileRoles } from '../ui/ProfileRoles';
+import { usePortalContainer } from '../../hooks/usePortalContainer';
 
 type Tab = 'about' | 'friends' | 'spaces';
 
@@ -44,6 +46,10 @@ export function UserProfileModal() {
   const updateFriendRequest = useSocialStore((s) => s.updateFriendRequest);
   const cancelFriendRequest = useSocialStore((s) => s.cancelFriendRequest);
   const self = useSelfIdentity();
+  // Portaled like every dialog (see Modal): "View full profile" opens from a
+  // profile card, also inside the fullscreen voice call, where only the
+  // fullscreen element renders.
+  const portalContainer = usePortalContainer();
 
   const [user, setUser] = useState<User | null>(null);
   const [userOrigin, setUserOrigin] = useState('');
@@ -233,7 +239,7 @@ export function UserProfileModal() {
     { key: 'spaces', label: t('social:profile.tabs.mutualSpaces'), count: mutualSpaces.length },
   ];
 
-  return (
+  return createPortal(
     <div className="fixed inset-0 z-[200] flex items-center justify-center animate-fade-in">
       <div className="absolute inset-0 bg-black/50" onClick={closeModal} />
       <div className="relative max-w-lg w-full mx-4 max-h-[calc(calc(100*var(--app-vh))-2rem)] flex flex-col glass-modal rounded-lg animate-slide-up overflow-hidden">
@@ -508,6 +514,7 @@ export function UserProfileModal() {
         )}
       </div>
 
-    </div>
+    </div>,
+    portalContainer,
   );
 }

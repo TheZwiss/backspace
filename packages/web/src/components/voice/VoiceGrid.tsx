@@ -8,6 +8,7 @@ import { useGridLayout } from '../../hooks/useGridLayout';
 import type { ParticipantInfo, GridTile } from '../../hooks/useLiveKit';
 import { useTrackStats } from '../../hooks/useTrackStats';
 import { VOICE_CHROME_ATTR } from '../../hooks/usePointerReveal';
+import { MAC_FULLSCREEN_CORNER_TOP, useMacFullscreenInset } from '../../hooks/useMacFullscreenInset';
 
 interface VoiceGridProps {
   participants: ParticipantInfo[];
@@ -16,6 +17,8 @@ interface VoiceGridProps {
 }
 
 export function VoiceGrid({ participants, fullscreen = false, chromeRevealed = true }: VoiceGridProps) {
+  // Under the header, itself below macOS's menu bar in fullscreen (useMacFullscreenInset).
+  const clearMacMenuBar = useMacFullscreenInset();
   const { t } = useTranslation(['voice', 'common']);
   const focusedParticipantId = useVoiceStore((s) => s.focusedParticipantId);
   const setFocusedParticipant = useVoiceStore((s) => s.setFocusedParticipant);
@@ -153,7 +156,7 @@ export function VoiceGrid({ participants, fullscreen = false, chromeRevealed = t
               setFocusedParticipant(null);
             }}
             {...(fullscreen ? { [VOICE_CHROME_ATTR]: '' } : {})}
-            className={`absolute ${fullscreen ? 'top-14 right-3 z-30' : 'top-4 right-4 z-20'} h-7 px-3 bg-black/60 hover:bg-black/80 rounded-lg flex items-center gap-2 text-white/70 hover:text-white transition-all duration-300 ease-out ${fullscreen ? fullscreenChromeFade : ''}`}
+            className={`absolute ${fullscreen ? `${clearMacMenuBar ? MAC_FULLSCREEN_CORNER_TOP : 'top-14'} right-3 z-30` : 'top-4 right-4 z-20'} h-7 px-3 bg-black/60 hover:bg-black/80 rounded-lg flex items-center gap-2 text-white/70 hover:text-white transition-all duration-300 ease-out ${fullscreen ? fullscreenChromeFade : ''}`}
             title={t('voice:grid.backToGrid')}
           >
             <svg

@@ -1,14 +1,20 @@
 import React from 'react';
+import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { useUIStore } from '../../stores/uiStore';
 import { saveImage, copyImageToClipboard } from '../../utils/imageActions';
 import { isElectron } from '../../platform/platform';
+import { usePortalContainer } from '../../hooks/usePortalContainer';
 
 export function ImagePreview() {
   const { t } = useTranslation(['chat', 'common']);
   const imageUrl = useUIStore((s) => s.imagePreviewUrl);
   const closeImagePreview = useUIStore((s) => s.closeImagePreview);
   const activeModal = useUIStore((s) => s.activeModal);
+  // Portaled like every dialog (see Modal): images open from the call chat
+  // panel, which also shows in the fullscreen voice call, where only the
+  // fullscreen element renders.
+  const portalContainer = usePortalContainer();
 
   if (activeModal !== 'imagePreview' || !imageUrl) return null;
 
@@ -16,7 +22,7 @@ export function ImagePreview() {
   // preview below that native-control area without changing browser layout.
   const topInsetClass = isElectron() ? 'top-[var(--titlebar-inset)]' : 'top-0';
 
-  return (
+  return createPortal(
     <div
       className={`fixed inset-x-0 bottom-0 z-[200] flex items-center justify-center bg-surface-overlay animate-fade-in cursor-pointer ${topInsetClass}`}
       onClick={closeImagePreview}
@@ -63,6 +69,7 @@ export function ImagePreview() {
         className="max-w-[calc(90*var(--app-vw))] max-h-[calc(90*var(--app-vh))] object-contain rounded shadow-elevation-high"
         onClick={(e) => e.stopPropagation()}
       />
-    </div>
+    </div>,
+    portalContainer,
   );
 }

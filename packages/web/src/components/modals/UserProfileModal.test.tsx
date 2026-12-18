@@ -61,6 +61,39 @@ describe('UserProfileModal', () => {
     expect(screen.getByText('Christus aeternus est. ❤️‍🔥')).toBeInTheDocument();
   });
 
+  it('renders into the fullscreen element while one is active', () => {
+    // "View full profile" opens from a profile card, also inside the
+    // fullscreen voice call, where only the fullscreen element renders.
+    const user = makeUser({ bio: 'Over the call' });
+    useUIStore.getState().openModal('userProfile', { userId: user.id, user, origin: '' });
+    const stage = document.createElement('div');
+    document.body.appendChild(stage);
+    Object.defineProperty(document, 'fullscreenElement', { configurable: true, get: () => stage });
+    try {
+      render(
+        <MemoryRouter>
+          <UserProfileModal />
+        </MemoryRouter>,
+      );
+      expect(stage).toContainElement(screen.getByText('Over the call'));
+    } finally {
+      Reflect.deleteProperty(document, 'fullscreenElement');
+      stage.remove();
+    }
+  });
+
+  it('renders at the document body outside fullscreen', () => {
+    const user = makeUser({ bio: 'Docked' });
+    useUIStore.getState().openModal('userProfile', { userId: user.id, user, origin: '' });
+    const { container } = render(
+      <MemoryRouter>
+        <UserProfileModal />
+      </MemoryRouter>,
+    );
+    expect(container).not.toContainElement(screen.getByText('Docked'));
+    expect(document.body).toContainElement(screen.getByText('Docked'));
+  });
+
   it('Add Friend on a federated user sends their home identity, not only the stub username (issue #339)', async () => {
     // A stub minted without a name hint is called <homeUserId>@<domain>; the
     // peer cannot find anyone by that name.

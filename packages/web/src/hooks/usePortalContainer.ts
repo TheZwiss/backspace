@@ -29,3 +29,22 @@ function getServerSnapshot(): Element {
 export function usePortalContainer(): Element {
   return useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
 }
+
+function getFullscreenSnapshot(): Element | null {
+  // Undefined, not null, where the standard API is missing (older WebKit).
+  return document.fullscreenElement ?? null;
+}
+
+function getFullscreenServerSnapshot(): Element | null {
+  return null;
+}
+
+/**
+ * The element currently in browser fullscreen, or null. Unlike
+ * `usePortalContainer`, it tells real fullscreen apart from the in-page
+ * maximize fallback (`voiceFullscreen` without the Fullscreen API), where the
+ * rest of the layout stays on screen.
+ */
+export function useFullscreenElement(): Element | null {
+  return useSyncExternalStore(subscribe, getFullscreenSnapshot, getFullscreenServerSnapshot);
+}

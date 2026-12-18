@@ -6,6 +6,7 @@ import { useFloatingPosition } from '../../hooks/useFloatingPosition';
 import { useCanonicalUserView } from '../../utils/userViewLookup';
 import { spaceMemberName } from '../../utils/identity';
 import { useUIStore } from '../../stores/uiStore';
+import { usePortalContainer } from '../../hooks/usePortalContainer';
 import type { ChannelUser } from '../../utils/channelUser';
 
 function MentionMemberRow({
@@ -125,6 +126,9 @@ function DesktopMention({
 }: MentionPopoverProps) {
   const selectedRef = useRef<HTMLDivElement>(null);
   const floatingRef = useRef<HTMLDivElement>(null);
+  // Inside the fullscreen voice call (its chat panel) the list must render in
+  // the fullscreen element, or it opens out of sight.
+  const portalContainer = usePortalContainer();
 
   const { style } = useFloatingPosition(anchorRef, floatingRef, {
     placement: 'top',
@@ -152,7 +156,7 @@ function DesktopMention({
         />
       </div>
     </div>,
-    document.body,
+    portalContainer,
   );
 }
 
