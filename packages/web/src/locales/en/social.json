@@ -81,5 +81,9 @@
     "online": "Online — {{n}}",
     "offline": "Offline — {{n}}"
   },
-  "instanceNotConnected": "Not connected to {{host}}. Connect to it again and retry."
+  "instanceNotConnected": "Not connected to {{host}}. Connect to it again and retry.",
+  "notifications": {
+    "friendRequestTitle": "Friend request",
+    "friendRequestBody": "{{name}} sent you a friend request"
+  }
 }

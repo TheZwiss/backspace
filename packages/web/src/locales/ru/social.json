@@ -85,5 +85,9 @@
     "online": "В сети — {{n}}",
     "offline": "Не в сети — {{n}}"
   },
-  "instanceNotConnected": "Нет подключения к {{host}}. Подключитесь снова и повторите попытку."
+  "instanceNotConnected": "Нет подключения к {{host}}. Подключитесь снова и повторите попытку.",
+  "notifications": {
+    "friendRequestTitle": "Запрос в друзья",
+    "friendRequestBody": "{{name}} отправил(а) вам запрос в друзья"
+  }
 }

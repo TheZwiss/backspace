@@ -1,4 +1,3 @@
-import { splitMentions } from '@backspace/shared/src/mentions';
 
 /**
  * The client's readers of mention tokens in message content.
@@ -10,14 +9,11 @@ import { splitMentions } from '@backspace/shared/src/mentions';
  * client reader goes through it, so the rendered message
  * (`MarkdownRenderer`), the reply preview (`InlineMessageText`), the mention
  * highlight (`Message`), the composer's labels (`composerMentions`) and the
- * alert rule (`notificationFilters`) agree on which tokens are mentions. The
+ * alert rule (`@backspace/shared/src/messageAlerts`, which the server's push
+ * recipients also read) agree on which tokens are mentions. The
  * server's relay rewrite of user tokens
  * (`server/src/utils/federationMentions.ts`) uses the same user-token
  * expression.
  */
 export { splitMentions, type MentionPart } from '@backspace/shared/src/mentions';
-
-/** Whether `content` mentions any of `userIds` with a `<@id>` token outside code. */
-export function contentMentionsAny(content: string, userIds: ReadonlySet<string>): boolean {
-  return splitMentions(content).some((part) => part.kind === 'user' && userIds.has(part.userId));
-}
+export { contentMentionsAny } from '@backspace/shared/src/messageAlerts';

@@ -7,6 +7,7 @@ import {
   AccountPanel,
   AppearancePanel,
   VoicePanel,
+  NotificationsPanel,
   ConnectionsPanel,
   PrivacyPanel,
   KeybindsPanel,
@@ -27,6 +28,7 @@ type PanelTitleKey =
   | 'settings:nav.tabs.account'
   | 'settings:nav.tabs.appearance'
   | 'settings:nav.tabs.voice'
+  | 'settings:nav.tabs.notifications'
   | 'settings:nav.tabs.privacy'
   | 'settings:nav.tabs.connections'
   | 'settings:nav.tabs.keybinds'
@@ -47,6 +49,7 @@ const panelConfig: Record<
   account: { titleKey: 'settings:nav.tabs.account', body: () => <AccountPanel /> },
   appearance: { titleKey: 'settings:nav.tabs.appearance', body: () => <AppearancePanel /> },
   voice: { titleKey: 'settings:nav.tabs.voice', body: () => <VoicePanel /> },
+  notifications: { titleKey: 'settings:nav.tabs.notifications', body: () => <NotificationsPanel /> },
   privacy: { titleKey: 'settings:nav.tabs.privacy', body: () => <PrivacyPanel /> },
   connections: { titleKey: 'settings:nav.tabs.connections', body: () => <ConnectionsPanel /> },
   keybinds: { titleKey: 'settings:nav.tabs.keybinds', body: () => <KeybindsPanel /> },
@@ -71,6 +74,11 @@ const sectionIcons: Record<string, React.ReactNode> = {
   voice: (
     <svg className="w-5 h-5 text-txt-secondary" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
       <path strokeLinecap="round" strokeLinejoin="round" d="M12 18.75a6 6 0 006-6v-1.5m-6 7.5a6 6 0 01-6-6v-1.5m6 7.5v3.75m-3.75 0h7.5M12 15.75a3 3 0 01-3-3V4.5a3 3 0 116 0v8.25a3 3 0 01-3 3z" />
+    </svg>
+  ),
+  notifications: (
+    <svg className="w-5 h-5 text-txt-secondary" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
+      <path strokeLinecap="round" strokeLinejoin="round" d="M14.857 17.082a23.848 23.848 0 005.454-1.31A8.967 8.967 0 0118 9.75V9A6 6 0 006 9v.75a8.967 8.967 0 01-2.312 6.022c1.733.64 3.56 1.085 5.455 1.31m5.714 0a24.255 24.255 0 01-5.714 0m5.714 0a3 3 0 11-5.714 0" />
     </svg>
   ),
   privacy: (
@@ -149,6 +157,7 @@ export function MobileSettingsScreen({ initialPanel }: MobileSettingsScreenProps
     { id: 'account', label: t('settings:nav.tabs.account') },
     { id: 'appearance', label: t('settings:nav.tabs.appearance') },
     { id: 'voice', label: t('settings:nav.tabs.voice') },
+    { id: 'notifications', label: t('settings:nav.tabs.notifications') },
     { id: 'privacy', label: t('settings:nav.tabs.privacy') },
     { id: 'connections', label: t('settings:nav.tabs.connections') },
     ...(isElectron() ? [{ id: 'keybinds', label: t('settings:nav.tabs.keybinds') }] : []),

@@ -1,5 +1,6 @@
 import Database from 'better-sqlite3';
 import crypto from 'crypto';
+import webpush from 'web-push';
 import { insertDmMember } from '../utils/dmMemberClosed.js';
 
 /**
@@ -51,6 +52,18 @@ export function ensureDefaults(db: Database.Database): void {
     const installedAt = oldest?.created_at ?? Date.now();
     db.prepare('UPDATE instance_settings SET installed_at = ? WHERE id = 1').run(installedAt);
     console.log('[defaults] Recorded installed_at');
+  }
+
+  // 2d. Ensure a VAPID key pair for Web Push exists (docs/systems/push.md).
+  // Minted once and kept: a new pair would orphan every browser subscription,
+  // since a subscription is bound to the public key it was made with.
+  const vapidRow = db.prepare('SELECT push_vapid_public_key, push_vapid_private_key FROM instance_settings WHERE id = 1').get() as
+    { push_vapid_public_key: string | null; push_vapid_private_key: string | null } | undefined;
+  if (!vapidRow || !vapidRow.push_vapid_public_key || !vapidRow.push_vapid_private_key) {
+    const keys = webpush.generateVAPIDKeys();
+    db.prepare('UPDATE instance_settings SET push_vapid_public_key = ?, push_vapid_private_key = ? WHERE id = 1')
+      .run(keys.publicKey, keys.privateKey);
+    console.log('[defaults] Generated Web Push VAPID key pair');
   }
 
   // 3. Ensure at least one admin exists (promote earliest registered user)

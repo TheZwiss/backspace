@@ -20,6 +20,7 @@ import type { RelayDelivery } from './dispatch.js';
 import { buildDmMessagePayload, dmChannelMembers, isRelayTarget, isUrlFromPeer, mayRelayInto, memberWithIdentity, nonMemberRefusal, resolveLocalDmMessage, resolveRelayedReplyTarget } from '../dmChannels.js';
 import { attributionRefusal, extractDomain, relayActorOfUser, resolveOrCreateReplicatedUser, resolveRelayActor, sameRelayActor } from '../identity.js';
 import { hydrateReplicatedUserProfile } from '../profile.js';
+import { pushDmMessage } from '../../../push/triggers.js';
 
 export async function processCreateEvent(
   event: FederationRelayEvent,
@@ -308,6 +309,7 @@ export async function processCreateEvent(
         message: fullMessage,
       });
     }
+    pushDmMessage(localDmChannelId, fullMessage);
   }
 
   // Belt-and-suspenders: clear typing indicator for the author on inbound relay.

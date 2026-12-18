@@ -208,13 +208,19 @@ shows a stored poke as "System message" when it loads history.
 |------|--------|-------|
 | `channel_ack` | channelId, messageId | user (multi-tab sync) |
 | `mark_unread` | channelId, messageId | user (multi-tab sync) |
-| `channel_unread_count` | counts: Record<channelId, number> | user; follows the event that moved the count, on the same socket (see "Unread counts") |
+| `channel_unread_count` | counts: Record<channelId, number>, mentionCounts?: Record<channelId, number> (space channels) | user; follows the event that moved the count, on the same socket (see "Unread counts") |
 
 #### Unread counts
 
-The sidebar badges show how many messages are unread, not how many
-channels. The instance that hosts a channel or DM counts it, and the client
-keeps the counts per origin (`stores/unreadCountStore.ts`).
+The instance that hosts a channel or DM counts what is unread there, and the
+client keeps the counts per origin (`stores/unreadCountStore.ts`). Two
+counts:
+
+- **Messages**, for space channels and DMs. The DM bubbles of the space
+  sidebar show them.
+- **Mentions**, for space channels only: the unread messages that mention
+  the user. The space badges show them, as Discord does; a space with unread
+  messages and no mention keeps only its unread dot.
 
 **What is counted.** Messages after the user's persisted read cursor
 (`read_states`), leaving out the user's own. Ids are compared as numbers
@@ -227,6 +233,16 @@ DM system messages count like any other message, as they do for the
 unread dot. A space channel's system rows (pokes) do not count, as they do
 not move the unread dot (see "Channel pokes").
 
+**Mentions.** A message counts when `countsAsUnreadMention`
+(`@backspace/shared/src/messageAlerts.ts`) says it mentions the user: a
+`<@id>` token for them outside code always; `@everyone` / `@here` unless their
+space setting suppresses it; a role they hold unless roles are suppressed.
+Mutes and notification levels do not apply (they decide alerts; a muted
+space shows its badge in a quieter colour). Mentions are read from the
+content of the newest 100 unread messages, so a backlog past the cap counts
+its latest mentions. Role changes do not trigger a recount: a role granted or
+removed shows in the next count of that channel.
+
 **The cap.** A count stops at 100, which reads "100 or more". The badges
 show anything above 99 as "99+", and a sum of capped counts reaches 100
 exactly when the real sum does. The cap also bounds the work: a count
@@ -234,7 +250,8 @@ walks at most 100 entries of `idx_messages_channel_unread` or
 `idx_dm_messages_channel_unread` (database.md), however long the channel.
 
 **Snapshot.** `ready.unreadCounts` holds an entry for every countable space
-channel and open DM in the payload, zero included. The client replaces that
+channel and open DM in the payload, zero included, and
+`ready.unreadMentionCounts` one for every countable space channel. The client replaces that
 origin's counts with it on every `ready`. It reuses the permissions and read
 states the payload already loaded.
 
@@ -249,6 +266,8 @@ the count never runs ahead of or behind the event it belongs to
 | `dm_message_created`, `dm_message_deleted` | the same, in a DM |
 | `channel_ack`, `mark_unread` | the cursor moved, here or relayed from a peer as `read_state_update` |
 | `channel_updated` | the user's access may have changed |
+| `message_updated` | an edit can add or remove a mention (space channels) |
+| `notification_settings_updated` for a space | its suppress switches decide which mentions count; every countable channel of the space is recounted |
 | `dm_channel_created` | a DM opened or reopened with messages already in it |
 
 A channel fan-out (`sendToChannel`, the visibility broadcast in
@@ -258,10 +277,12 @@ per recipient. `sendToSpace` events are never followed. A new channel has
 nothing to count, and a deleted channel or closed DM leaves the sidebar
 with its row, so neither is followed.
 
-**Client.** `SpaceUnreadBadge` sums the counts of the space's channels
-from the space's own origin; `DmUnreadBadge` sums the pinned copy of each
-conversation from the origin that serves it (`channelOriginMap`), so a
-conversation mirrored on several instances counts once. Both sum only
+**Client.** `SpaceUnreadBadge` sums the mention counts of the space's
+channels from the space's own origin (no badge from an instance that sends
+no mention counts); each DM bubble of the space sidebar
+(`SidebarDmBubbles`) shows the count of the pinned copy of its conversation
+from the origin that serves it (`channelOriginMap`), so a conversation
+mirrored on several instances counts once. Both show a count only for
 channels in `chatStore.unreadChannels`, so the badge and the unread dot
 agree. A muted space keeps its badge in a quieter colour (sounds.md,
 "Notification settings").
@@ -299,6 +320,7 @@ its next follow-up or the next `ready`; its unread dot shows meanwhile.
 | `channel_layout_updated` | spaceId, channels[], categories[] | space |
 | `space_access_changed` | spaceId | space; one user for an instance admin change |
 | `space_layout_updated` | layout[], folders[], updatedAt? | user |
+| `dm_pins_updated` | pins: string[], updatedAt | user (all of their sockets on this instance); follows a `PUT /users/@me/dm-pins` that was applied (dm-system.md, "Sidebar pins") |
 | `notification_settings_updated` | setting: NotificationSetting | user (all of their sockets on this instance) |
 
 `notification_settings_updated` follows every successful
@@ -443,6 +465,8 @@ reason: `'displaced'` (new tab) | `'session_closed'`
   folders?: SpaceFolder[],
   spaceLayout?: SpaceLayoutItem[] | null,
   layoutUpdatedAt?: number,
+  dmPins?: string[],               // DM conversations pinned to the space sidebar; absent until the user pinned one here (dm-system.md, "Sidebar pins")
+  dmPinsUpdatedAt?: number,
   voiceStates?: Record<channelId, userId[]>,
   voiceChannelElapsedSeconds?: Record<channelId, number>,
   voiceUserStates?: Record<string, { isMuted, isDeafened, isCameraOn, isScreenSharing }>,
@@ -450,6 +474,7 @@ reason: `'displaced'` (new tab) | `'session_closed'`
   readStates?: ReadState[],
   supportsPoke?: boolean,          // true from an instance that handles channel_poke (see "Channel pokes"); absent before
   unreadCounts?: Record<channelId, number>, // unread messages per countable space channel and open DM, capped at 100 (see "Unread counts")
+  unreadMentionCounts?: Record<channelId, number>, // unread mentions per countable space channel (see "Unread counts"); absent from instances before them
   activeCalls?: ActiveCallInfo[],  // includes federatedCallHost?, livekitUrl?, livekitToken? for federated calls
   userActivities?: Record<userId, Activity[]>,  // space members, DM members and friends; keys are this instance's row ids
   userActivityIdentities?: Record<userId, { homeUserId: string | null, homeInstance: string | null }>,  // identity of each userActivities key; null pair = native row

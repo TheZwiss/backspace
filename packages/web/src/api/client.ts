@@ -1,6 +1,9 @@
 import type { PersonalSticker } from '@backspace/shared/src/stickers';
 import { isErrorCode, type ErrorCode, type ErrorDetails } from '@backspace/shared/src/errors';
 import type {
+  DmSidebarPinsState,
+  PushConfigResponse,
+  PushSubscriptionRequest,
   NotificationSetting,
   NotificationSettingsResponse,
   UpdateNotificationSettingRequest,
@@ -240,6 +243,21 @@ export class BackspaceApiClient {
 
   readonly spaceLayout: {
     update: (data: { items: SpaceLayoutItem[]; folders: Record<string, { name: string | null; color: string | null; spaceIds: string[] }>; updatedAt?: number }) => Promise<{ items: SpaceLayoutItem[]; folders: SpaceFolder[]; updatedAt?: number }>;
+  };
+
+  /** The DM conversations pinned to the space sidebar (dm-system.md, "Sidebar pins"). */
+  readonly dmPins: {
+    update: (data: DmSidebarPinsState) => Promise<DmSidebarPinsState>;
+  };
+
+  /**
+   * Web Push registration on this instance (docs/systems/push.md). `config`
+   * answers 404 on an instance from before push.
+   */
+  readonly push: {
+    config: () => Promise<PushConfigResponse>;
+    subscribe: (subscription: PushSubscriptionRequest) => Promise<void>;
+    unsubscribe: (endpoint: string) => Promise<void>;
   };
 
   /**
@@ -589,6 +607,16 @@ export class BackspaceApiClient {
     this.spaceLayout = {
       update: (data) =>
         request<{ items: SpaceLayoutItem[]; folders: SpaceFolder[]; updatedAt?: number }>('PUT', '/users/@me/space-layout', data),
+    };
+
+    this.dmPins = {
+      update: (data) => request<DmSidebarPinsState>('PUT', '/users/@me/dm-pins', data),
+    };
+
+    this.push = {
+      config: () => request<PushConfigResponse>('GET', '/push/config'),
+      subscribe: async (subscription) => { await send('PUT', '/push/subscriptions', subscription); },
+      unsubscribe: async (endpoint) => { await send('DELETE', '/push/subscriptions', { endpoint }); },
     };
 
     this.notificationSettings = {

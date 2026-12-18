@@ -393,6 +393,35 @@ export const userSpaceLayout = sqliteTable('user_space_layout', {
   updatedAt: integer('updated_at').notNull(),
 });
 
+/**
+ * The DM conversations a user pinned to the space sidebar, as a JSON array of
+ * conversation keys (`DmSidebarPinKey`), in pin order. Replicated to every
+ * instance the client is connected to and merged last-writer-wins on
+ * `updatedAt`, like `user_space_layout`.
+ */
+export const userDmPins = sqliteTable('user_dm_pins', {
+  userId: text('user_id').primaryKey().references(() => users.id, { onDelete: 'cascade' }),
+  pins: text('pins').notNull().default('[]'),
+  updatedAt: integer('updated_at').notNull(),
+});
+
+/**
+ * A browser's Web Push subscription, registered by the user's account on this
+ * instance (for a federated member, their account here). One row per push
+ * endpoint: a browser that signs in as someone else moves the row to them.
+ * Rows the push service reports gone (404/410) are deleted. docs/systems/push.md.
+ */
+export const pushSubscriptions = sqliteTable('push_subscriptions', {
+  endpoint: text('endpoint').primaryKey(),
+  userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  p256dh: text('p256dh').notNull(),
+  auth: text('auth').notNull(),
+  createdAt: integer('created_at').notNull(),
+  lastUsedAt: integer('last_used_at').notNull(),
+}, (table) => ({
+  userIdx: index('idx_push_subscriptions_user_id').on(table.userId),
+}));
+
 export const instanceSettings = sqliteTable('instance_settings', {
   id: integer('id').primaryKey().default(1),
   instanceName: text('instance_name').default('Backspace'),
@@ -448,6 +477,9 @@ export const instanceSettings = sqliteTable('instance_settings', {
    * peer's friend events from before it (utils/federationSync.ts).
    */
   ledgerStartedAt: integer('ledger_started_at'),
+  /** VAPID key pair (base64url) this instance signs Web Push with; minted by ensureDefaults. */
+  pushVapidPublicKey: text('push_vapid_public_key'),
+  pushVapidPrivateKey: text('push_vapid_private_key'),
   updatedAt: integer('updated_at').notNull(),
 });
 

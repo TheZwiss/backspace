@@ -525,9 +525,9 @@
       },
       "left": "Du hast den Space verlassen",
       "leaveFailed": "Space konnte nicht verlassen werden",
-      "unreadMessages_one": "{{count}} ungelesene Nachricht",
-      "unreadMessages_other": "{{count}} ungelesene Nachrichten",
-      "unreadMessagesOver99": "Mehr als 99 ungelesene Nachrichten"
+      "unreadMentions_one": "{{count}} ungelesene Erwähnung",
+      "unreadMentions_other": "{{count}} ungelesene Erwähnungen",
+      "unreadMentionsOver99": "Mehr als 99 ungelesene Erwähnungen"
     },
     "dmList": {
       "explore": "Entdecken",
@@ -561,7 +561,15 @@
     },
     "dmUnreadMessages_one": "{{count}} ungelesene Direktnachricht",
     "dmUnreadMessages_other": "{{count}} ungelesene Direktnachrichten",
-    "dmUnreadMessagesOver99": "Mehr als 99 ungelesene Direktnachrichten"
+    "dmUnreadMessagesOver99": "Mehr als 99 ungelesene Direktnachrichten",
+    "dmPins": {
+      "pin": "An Seitenleiste anheften",
+      "unpin": "Von Seitenleiste lösen",
+      "limitReached": "Du kannst bis zu {{max}} Unterhaltungen anheften."
+    },
+    "friendRequests_one": "{{count}} ausstehende Freundschaftsanfrage",
+    "friendRequests_other": "{{count}} ausstehende Freundschaftsanfragen",
+    "friendRequestsOver99": "Mehr als 99 ausstehende Freundschaftsanfragen"
   },
   "channels": {
     "loading": "Kanäle werden geladen",

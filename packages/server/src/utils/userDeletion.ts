@@ -149,6 +149,10 @@ export function tombstoneUser(uid: string, options?: TombstoneOptions): string[]
       tx.delete(schema.dmReactions).where(eq(schema.dmReactions.userId, uid)).run();
     }
     tx.delete(schema.spaceFolders).where(eq(schema.spaceFolders.userId, uid)).run();
+    tx.delete(schema.userDmPins).where(eq(schema.userDmPins.userId, uid)).run();
+    // A tombstone keeps the users row, so the cascade never fires: without this
+    // the deleted account's browsers would keep receiving pushes.
+    tx.delete(schema.pushSubscriptions).where(eq(schema.pushSubscriptions.userId, uid)).run();
 
     // The per-remote federation credentials are live secrets for accounts on
     // OTHER instances. A tombstone keeps the users row, so the ON DELETE CASCADE

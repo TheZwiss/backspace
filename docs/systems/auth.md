@@ -73,6 +73,7 @@ There is **no token blocklist**. The only revocation mechanism is the `passwordC
 - When a user changes their password (or an admin resets it), `passwordChangedAt` is set to `Date.now()`
 - All tokens issued before that timestamp (`iat < passwordChangedAt/1000`) are rejected
 - A fresh token is issued after password change
+- The account's Web Push subscriptions on this instance are deleted at the same time (`deleteAllPushSubscriptions`, push.md): a signed-out browser must stop receiving the account's notifications. The browser that changed the password registers again on its own
 
 **Exception:** Federation password self-healing (see section 4) does NOT set `passwordChangedAt` -- it is a state correction, not a password change, so existing valid JWTs remain valid.
 

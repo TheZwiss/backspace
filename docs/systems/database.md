@@ -355,6 +355,29 @@ PK: userId
 | layout | text NOT NULL | `'[]'` | JSON array of {t:'s',id} | {t:'f',id} |
 | updatedAt | integer NOT NULL | | |
 
+### user_dm_pins
+PK: userId. Migration `0032_push_notifications_and_dm_pins`.
+| Column | Type | Default | Notes |
+|--------|------|---------|-------|
+| userId | text PK | | FK → users.id CASCADE |
+| pins | text NOT NULL | `'[]'` | JSON array of DM conversation keys pinned to the space sidebar, in pin order: a `federatedId`, or `channel:<id>` for a conversation without one (`dmSidebarPinKey`). At most 50 (`DM_SIDEBAR_PIN_LIMIT`), each at most 200 characters. |
+| updatedAt | integer NOT NULL | | The client's timestamp of the change; a write older than the row is not applied (last writer wins) |
+
+Replicated like `user_space_layout`: the client writes its list to every instance it is connected to, and each instance keeps the newest. Deleted with the account's other personal state when it is tombstoned. See [dm-system.md](dm-system.md), "Sidebar pins".
+
+### push_subscriptions
+PK: endpoint. Index `idx_push_subscriptions_user_id` (userId). Migration `0032_push_notifications_and_dm_pins`.
+| Column | Type | Default | Notes |
+|--------|------|---------|-------|
+| endpoint | text PK | | The browser's push service URL (`https:`, public address, ≤ 2048 characters). One row per endpoint: a browser that signs in as someone else moves the row to them. |
+| userId | text NOT NULL | | FK → users.id CASCADE. The account on **this** instance that registered it (for a federated member, their account here). |
+| p256dh | text NOT NULL | | The browser's P-256 public key, base64url (65 bytes) |
+| auth | text NOT NULL | | The browser's auth secret, base64url (16 bytes) |
+| createdAt | integer NOT NULL | | |
+| lastUsedAt | integer NOT NULL | | Last registration or successful delivery; the per-account limit (20) evicts the smallest |
+
+Rows are deleted when the push service answers 404 or 410, when the user unregisters (sign-out, turning notifications off), when the password is changed or reset by an admin (every other session is signed out), and when the account is tombstoned. See [push.md](push.md).
+
 ---
 
 ## Moderation Tables
@@ -467,6 +490,8 @@ The user INSERT, `usedCount` increment, and redemption row INSERT all run in a s
 | supportCardEnabled | integer (boolean mode) NOT NULL | 1 | The web client's Backspace page shows the Support card, which links to the project's Ko-fi page. Read only by the web client, through `supportCardEnabled` on `GET /api/instance/info`; it hides only that card and changes nothing the server does. Default 1; migration `0017_fat_rafael_vega.sql` adds it, and an existing row takes the default. Written through `PATCH /api/settings/instance`. |
 | installedAt | integer | | First-boot timestamp (epoch ms). Backfilled by `ensureDefaults` from the oldest local non-deleted account, or `Date.now()` on a fresh DB, so it is non-null after boot and never overwritten. |
 | ledgerStartedAt | integer | | When this instance began recording applied relay events in `federation_applied_events` (epoch ms): set by migration 0022 on an existing instance, null on one that ran it before its first boot. The pull reads no friend event older than it (federation.md "Pull sync", "Cursor") |
+| pushVapidPublicKey | text | | The VAPID public key (base64url) this instance signs Web Push with. Minted by `ensureDefaults` on first boot after migration 0032 and never rotated: every browser subscription is bound to it ([push.md](push.md)). |
+| pushVapidPrivateKey | text | | Its private key (base64url). A secret: database backups carry it, like the rest of the instance's data. |
 | updatedAt | integer NOT NULL | | |
 
 ---

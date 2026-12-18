@@ -165,7 +165,9 @@
   },
   "notification": {
     "unknownSender": "Alguém",
-    "attachmentOnly": "Enviou um anexo"
+    "attachmentOnly": "Enviou um anexo",
+    "spaceMessageTitle": "{{author}} (#{{channel}}, {{space}})",
+    "groupDmTitle": "{{author}} ({{group}})"
   },
   "embed": {
     "loadAction": "Clique para carregar",

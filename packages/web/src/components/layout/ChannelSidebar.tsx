@@ -33,6 +33,7 @@ import { HubUpdateDot } from '../projectHub/HubUpdateDot';
 import { DropdownItem } from '../modals/settingsPanels/_shared/SettingsPickerPrimitives';
 import type { UserSettingsTab } from '../modals/UserSettings';
 import { ChannelMutedIndicator } from '../notifications/ChannelMutedIndicator';
+import { dmPinMenuItem } from './dmPinMenu';
 
 export function ChannelSidebar() {
   const { t } = useTranslation(['spaces', 'common', 'project']);
@@ -390,11 +391,15 @@ export function ChannelSidebar() {
   const handleDmContextMenu = useCallback((e: React.MouseEvent, dmId: string) => {
     e.preventDefault();
     e.stopPropagation();
+    const dm = useSpaceStore.getState().dmChannels.find((channel) => channel.id === dmId);
+    if (!dm) return;
     openContextMenu({ x: e.clientX, y: e.clientY }, [
+      dmPinMenuItem(dm),
       {
         key: 'leave-group',
         type: 'action',
         label: t('spaces:sidebar.dmList.leaveGroup'),
+        hidden: !dm.ownerId,
         danger: true,
         icon: (
           <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">

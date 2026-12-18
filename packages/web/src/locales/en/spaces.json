@@ -525,9 +525,9 @@
       },
       "left": "Left space",
       "leaveFailed": "Failed to leave space",
-      "unreadMessages_one": "{{count}} unread message",
-      "unreadMessages_other": "{{count}} unread messages",
-      "unreadMessagesOver99": "More than 99 unread messages"
+      "unreadMentions_one": "{{count}} unread mention",
+      "unreadMentions_other": "{{count}} unread mentions",
+      "unreadMentionsOver99": "More than 99 unread mentions"
     },
     "dmList": {
       "explore": "Explore",
@@ -561,7 +561,15 @@
     },
     "dmUnreadMessages_one": "{{count}} unread direct message",
     "dmUnreadMessages_other": "{{count}} unread direct messages",
-    "dmUnreadMessagesOver99": "More than 99 unread direct messages"
+    "dmUnreadMessagesOver99": "More than 99 unread direct messages",
+    "dmPins": {
+      "pin": "Pin to sidebar",
+      "unpin": "Unpin from sidebar",
+      "limitReached": "You can pin up to {{max}} conversations."
+    },
+    "friendRequests_one": "{{count}} pending friend request",
+    "friendRequests_other": "{{count}} pending friend requests",
+    "friendRequestsOver99": "More than 99 pending friend requests"
   },
   "channels": {
     "loading": "Loading channels",

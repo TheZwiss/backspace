@@ -208,8 +208,8 @@ export function DmListItem({ dm, isActive, isUnread, user, onSelect, onClose, on
     </div>
   );
 
-  // Group DMs get a context menu wrapper
-  if (isGroup && handleContextMenu) {
+  // Every DM has a context menu (pin to the space sidebar; groups can also be left)
+  if (handleContextMenu) {
     return <div onContextMenu={handleContextMenu}>{itemJsx}</div>;
   }
 

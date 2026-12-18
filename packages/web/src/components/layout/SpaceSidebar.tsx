@@ -1,4 +1,5 @@
-import { DmUnreadBadge } from './DmUnreadBadge';
+import { FriendRequestBadge } from './FriendRequestBadge';
+import { SidebarDmBubbles } from './SidebarDmBubbles';
 import { SpaceUnreadBadge } from './SpaceUnreadBadge';
 import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import ReactDOM from 'react-dom';
@@ -148,7 +149,7 @@ function SidebarItem({ id, name, icon, avatarColor, active, onClick, onContextMe
     <div className={`relative ${dropIndicator === 'merge' ? 'scale-110 ring-2 ring-accent-mint/60 rounded-full' : ''} transition-transform duration-150`}>
       {buttonContent}
       {type === 'space' && <SpaceUnreadBadge spaceId={id} />}
-      {type === 'dm' && <DmUnreadBadge />}
+      {type === 'dm' && <FriendRequestBadge />}
       {federationBadge && (
         <div className="absolute -bottom-0.5 -right-0.5 w-[14px] h-[14px] rounded-full bg-surface-base flex items-center justify-center">
           {federationDisconnected ? (
@@ -604,7 +605,6 @@ export function SpaceSidebar() {
   const currentSpaceId = useSpaceStore((s) => s.currentSpaceId);
   const setCurrentSpace = useSpaceStore((s) => s.setCurrentSpace);
   const channelToSpaceMap = useSpaceStore((s) => s.channelToSpaceMap);
-  const dmChannels = useSpaceStore((s) => s.dmChannels);
   const folders = useSpaceStore((s) => s.folders);
   const spaceLayout = useSpaceStore((s) => s.spaceLayout);
   const updateSpaceLayout = useSpaceStore((s) => s.updateSpaceLayout);
@@ -749,14 +749,6 @@ export function SpaceSidebar() {
     }
     return ids;
   }, [unreadChannels, channelToSpaceMap]);
-
-  // Check if any DM channels are unread
-  const hasDmUnread = useMemo(() => {
-    for (const dm of dmChannels) {
-      if (unreadChannels.has(dm.id)) return true;
-    }
-    return false;
-  }, [unreadChannels, dmChannels]);
 
   const handleSpaceClick = useCallback((spaceId: string) => {
     const space = spaceMap.get(spaceId);
@@ -1090,8 +1082,10 @@ export function SpaceSidebar() {
         active={showDms || activeHomeNavItem(location.pathname, currentChannelId) === 'backspace'}
         onClick={handleDmClick}
         type="dm"
-        hasUnread={hasDmUnread}
       />
+
+      {/* Pinned and unread DM conversations, apart from the spaces */}
+      <SidebarDmBubbles />
 
       <div className="w-8 h-[2px] bg-white/[0.06] rounded-full mb-1.5 shrink-0" />
 
@@ -1216,7 +1210,11 @@ export function SpaceSidebar() {
         );
       })}
 
-      <div className="w-8 h-[2px] bg-white/[0.06] rounded-full mb-1.5 shrink-0" />
+      {/* Closes the space list; with no space, the divider above already
+          separates the actions, and a second one would stack under it. */}
+      {resolvedLayout.length > 0 && (
+        <div className="w-8 h-[2px] bg-white/[0.06] rounded-full mb-1.5 shrink-0" />
+      )}
 
       <SidebarItem
         id="add-space"
