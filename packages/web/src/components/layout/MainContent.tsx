@@ -35,6 +35,7 @@ import { ChannelHeaderTopic } from './ChannelHeaderTopic';
 import { isDmChannel } from '../../stores/spaceStore';
 import { usePointerReveal, VOICE_CHROME_ATTR } from '../../hooks/usePointerReveal';
 import { useFullscreenElement } from '../../hooks/usePortalContainer';
+import { MAC_FULLSCREEN_HEADER_TOP, useMacFullscreenInset } from '../../hooks/useMacFullscreenInset';
 
 /**
  * Voice channel header, in both of its shapes.
@@ -47,13 +48,16 @@ import { useFullscreenElement } from '../../hooks/usePortalContainer';
  * fullscreen and would hold hover forever. `focus-within` keeps it reachable
  * by keyboard, and pointers that cannot hover keep it up permanently.
  */
-function voiceHeaderClassName(fullscreen: boolean, revealed: boolean): string {
+function voiceHeaderClassName(fullscreen: boolean, revealed: boolean, clearMacMenuBar: boolean): string {
   const base = 'h-12 px-5 flex items-center justify-between bg-surface-base transition-opacity duration-300';
   if (!fullscreen) {
     return `${base} border-b border-border-hard flex-shrink-0`;
   }
+  // Below macOS's menu bar and title bar, which slide over the top of a
+  // fullscreen window and would cover the header's buttons (useMacFullscreenInset).
+  const top = clearMacMenuBar ? MAC_FULLSCREEN_HEADER_TOP : 'top-0';
   const overlay =
-    'pointer-events-none absolute inset-x-0 top-0 z-30 border-b border-white/5 bg-gradient-to-b from-black/90 via-black/70 to-transparent';
+    `pointer-events-none absolute inset-x-0 ${top} z-30 border-b border-white/5 bg-gradient-to-b from-black/90 via-black/70 to-transparent`;
   const visibility = revealed
     ? 'opacity-100'
     : 'opacity-0 focus-within:opacity-100 [@media(hover:none)]:opacity-100 [@media(any-pointer:coarse)]:opacity-100';
@@ -95,6 +99,7 @@ export function MainContent() {
   // the right panel (member list) itself; AppLayout drops its own meanwhile.
   // The in-page maximize fallback leaves AppLayout's panel visible beside it.
   const fullscreenElement = useFullscreenElement();
+  const clearMacMenuBar = useMacFullscreenInset();
   const callHostsRightPanel = voiceFullscreen && fullscreenElement !== null;
   const searchButtonRef = useRef<HTMLButtonElement>(null);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -258,7 +263,7 @@ export function MainContent() {
       const dmCallHeader = (
         <div
           data-testid="voice-header-overlay"
-          className={voiceHeaderClassName(voiceFullscreen, chromeRevealed)}
+          className={voiceHeaderClassName(voiceFullscreen, chromeRevealed, clearMacMenuBar)}
           {...(voiceFullscreen ? { [VOICE_CHROME_ATTR]: '' } : {})}
         >
           <div className="flex items-center gap-[10px]">
@@ -277,7 +282,7 @@ export function MainContent() {
               <span className="text-xs text-status-idle font-medium ml-2">{t('spaces:main.voice.connecting')}</span>
             )}
           </div>
-          <div className={`flex items-center gap-1 flex-shrink-0 ${voiceFullscreen ? 'pointer-events-auto mr-24' : ''}`}>
+          <div className={`flex items-center gap-1 flex-shrink-0 ${voiceFullscreen ? 'pointer-events-auto' : ''}`}>
             <TransferIndicator />
             <VoiceChatToggleButton />
             <MemberListToggleButton />
@@ -516,7 +521,7 @@ export function MainContent() {
     const voiceChannelHeader = (
       <div
         data-testid="voice-header-overlay"
-        className={voiceHeaderClassName(voiceFullscreen, chromeRevealed)}
+        className={voiceHeaderClassName(voiceFullscreen, chromeRevealed, clearMacMenuBar)}
         {...(voiceFullscreen ? { [VOICE_CHROME_ATTR]: '' } : {})}
       >
         <div className="flex items-center gap-[10px]">
@@ -535,7 +540,7 @@ export function MainContent() {
             <span className="text-xs text-status-idle font-medium ml-2">{t('spaces:main.voice.connecting')}</span>
           )}
         </div>
-        <div className={`flex items-center gap-1 flex-shrink-0 ${voiceFullscreen ? 'pointer-events-auto mr-24' : ''}`}>
+        <div className={`flex items-center gap-1 flex-shrink-0 ${voiceFullscreen ? 'pointer-events-auto' : ''}`}>
           <TransferIndicator />
           <VoiceChatToggleButton />
           <MemberListToggleButton />
