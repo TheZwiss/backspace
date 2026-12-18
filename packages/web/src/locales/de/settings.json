@@ -126,6 +126,7 @@
       "account": "Konto",
       "appearance": "Darstellung",
       "voice": "Sprache & Video",
+      "notifications": "Benachrichtigungen",
       "privacy": "Privatsphäre",
       "connections": "Verbindungen",
       "keybinds": "Tastenkürzel",
@@ -429,5 +430,30 @@
     },
     "version": "Version {{version}}",
     "allReleases": "Alle Versionen auf GitHub"
+  },
+  "notifications": {
+    "title": "Benachrichtigungen",
+    "device": {
+      "sectionTitle": "Auf diesem Gerät",
+      "label": "Benachrichtigungen anzeigen",
+      "descriptionBrowser": "Direktnachrichten, Erwähnungen, Freundschaftsanfragen und Anrufe, wenn Backspace nicht das Fenster ist, das du gerade ansiehst.",
+      "descriptionDesktop": "Direktnachrichten, Erwähnungen, Freundschaftsanfragen und Anrufe, solange die App läuft, auch minimiert oder im Infobereich."
+    },
+    "status": {
+      "unsupported": "Dieser Browser kann keine Benachrichtigungen anzeigen.",
+      "blocked": "Benachrichtigungen sind für diese Seite blockiert. Erlaube sie in den Website-Einstellungen deines Browsers und schalte sie dann hier ein.",
+      "pushActive": "Du erhältst sie auch, wenn Backspace geschlossen ist.",
+      "pushStarting": "Verbindung zum Push-Dienst deines Browsers wird hergestellt…",
+      "pushUnavailable": "Dieser Browser zeigt sie nur, solange Backspace geöffnet ist.",
+      "appleHomeScreen": "Füge Backspace auf iPhone und iPad zuerst zum Home-Bildschirm hinzu und schalte sie dann dort ein."
+    },
+    "test": {
+      "button": "Testbenachrichtigung senden",
+      "title": "Backspace",
+      "body": "Benachrichtigungen funktionieren auf diesem Gerät.",
+      "sent": "Testbenachrichtigung gesendet. Wenn nichts erscheint, prüfe, ob dein System Benachrichtigungen für diesen Browser erlaubt.",
+      "failed": "Dieser Browser hat die Benachrichtigung abgelehnt. Prüfe seine Benachrichtigungsberechtigung für diese Seite."
+    },
+    "whatAlerts": "Welche Nachrichten dich benachrichtigen, legst du pro Space und Kanal fest: Rechtsklick auf einen Space, dann Benachrichtigungen."
   }
 }

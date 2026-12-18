@@ -37,12 +37,14 @@
     "jsonwebtoken": "^9.0.2",
     "livekit-server-sdk": "^2.19.1",
     "sharp": "^0.35.5",
-    "tsx": "^4.23.15"
+    "tsx": "^4.23.15",
+    "web-push": "^3.6.7"
   },
   "devDependencies": {
     "@types/better-sqlite3": "^9.6.0",
     "@types/jsonwebtoken": "^9.0.6",
     "@types/node": "^22.20.4",
+    "@types/web-push": "^3.6.4",
     "@types/ws": "^8.18.1",
     "cross-env": "^10.1.0",
     "drizzle-kit": "^0.31.11",

@@ -64,6 +64,7 @@ import { resolveRemoteIdentityForClient } from '../utils/federationClientIdentit
 import { dmSystemContent, dmSystemName } from '../utils/dmSystemMessages.js';
 import { announceDmReconcile } from '../utils/dmConversationEvents.js';
 import { parseDmSystemEvent } from '@backspace/shared/src/dmSystemEvents.js';
+import { pushDmMessage } from '../push/triggers.js';
 
 /**
  * Batch-fetch reactions for a set of DM message IDs.
@@ -343,6 +344,8 @@ export function broadcastDmMessage(dmChannelId: string, message: DmMessageWithUs
       message,
     });
   }
+
+  pushDmMessage(dmChannelId, message);
 }
 
 /**

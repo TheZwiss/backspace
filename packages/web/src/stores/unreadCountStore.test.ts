@@ -26,3 +26,23 @@ describe('unread count snapshots', () => {
     expect(useUnreadCountStore.getState().counts).toEqual({ remote: { b: 1 } });
   });
 });
+
+describe('mention counts', () => {
+  beforeEach(() => useUnreadCountStore.getState().reset());
+
+  it('keeps mentions per origin beside the message counts', () => {
+    const store = useUnreadCountStore.getState();
+    store.hydrate('', { chat: 4 }, { chat: 1 });
+    store.updateCounts('', { chat: 5 }, { chat: 2 });
+    store.updateCounts('', { dm: 1 });
+    expect(useUnreadCountStore.getState().counts).toEqual({ '': { chat: 5, dm: 1 } });
+    expect(useUnreadCountStore.getState().mentions).toEqual({ '': { chat: 2 } });
+  });
+
+  it('forgets an origin\'s mentions when its ready carries none (an instance from before them)', () => {
+    const store = useUnreadCountStore.getState();
+    store.hydrate('remote', { chat: 4 }, { chat: 1 });
+    store.hydrate('remote', { chat: 4 });
+    expect(useUnreadCountStore.getState().mentions).toEqual({});
+  });
+});

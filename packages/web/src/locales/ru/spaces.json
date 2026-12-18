@@ -539,11 +539,11 @@
       },
       "left": "Вы покинули пространство",
       "leaveFailed": "Не удалось покинуть пространство",
-      "unreadMessages_one": "{{count}} непрочитанное сообщение",
-      "unreadMessages_few": "{{count}} непрочитанных сообщения",
-      "unreadMessages_many": "{{count}} непрочитанных сообщений",
-      "unreadMessages_other": "{{count}} непрочитанного сообщения",
-      "unreadMessagesOver99": "Более 99 непрочитанных сообщений"
+      "unreadMentions_one": "{{count}} непрочитанное упоминание",
+      "unreadMentions_few": "{{count}} непрочитанных упоминания",
+      "unreadMentions_many": "{{count}} непрочитанных упоминаний",
+      "unreadMentions_other": "{{count}} непрочитанного упоминания",
+      "unreadMentionsOver99": "Более 99 непрочитанных упоминаний"
     },
     "dmList": {
       "explore": "Обзор",
@@ -579,7 +579,17 @@
     "dmUnreadMessages_few": "{{count}} непрочитанных личных сообщения",
     "dmUnreadMessages_many": "{{count}} непрочитанных личных сообщений",
     "dmUnreadMessages_other": "{{count}} непрочитанного личного сообщения",
-    "dmUnreadMessagesOver99": "Более 99 непрочитанных личных сообщений"
+    "dmUnreadMessagesOver99": "Более 99 непрочитанных личных сообщений",
+    "dmPins": {
+      "pin": "Закрепить на боковой панели",
+      "unpin": "Открепить от боковой панели",
+      "limitReached": "Можно закрепить не более {{max}} бесед."
+    },
+    "friendRequests_one": "{{count}} входящий запрос в друзья",
+    "friendRequests_few": "{{count}} входящих запроса в друзья",
+    "friendRequests_many": "{{count}} входящих запросов в друзья",
+    "friendRequests_other": "{{count}} входящего запроса в друзья",
+    "friendRequestsOver99": "Более 99 входящих запросов в друзья"
   },
   "channels": {
     "loading": "Загрузка каналов",

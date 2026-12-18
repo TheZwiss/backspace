@@ -14,7 +14,9 @@ import { useSettingsStore } from './settingsStore';
 import { useExploreStore } from './exploreStore';
 import { useDirectoryStore } from './directoryStore';
 import { useNotificationSettingsStore } from './notificationSettingsStore';
+import { useDmSidebarPinStore } from './dmSidebarPinStore';
 import { deleteAccountOnRemotes } from '../utils/federationOps';
+import { revokePushOnSignOut } from '../platform/webPush';
 import { homeHostOf, homeIdentityOf, isMine, ownRowAt, selfIdentityOf, type IdentityFields, type SelfIdentity } from '../utils/identity';
 import { myChosenStatus, statusAuthority, type OwnStatusReport } from '../utils/selfStatus';
 import i18n from '../i18n';
@@ -87,6 +89,7 @@ function resetUserStores() {
   useExploreStore.getState().reset();
   useDirectoryStore.getState().reset();
   useNotificationSettingsStore.getState().reset();
+  useDmSidebarPinStore.getState().reset();
   useSettingsStore.getState().resetUpdateState();
 }
 
@@ -244,6 +247,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   logout: () => {
+    // Before the token goes: the unregister requests need this session's credentials.
+    revokePushOnSignOut();
     localStorage.removeItem('backspace_token');
     resetUserStores();
     cancelKeptStatusExpiry();

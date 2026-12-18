@@ -9,6 +9,7 @@ import { and, eq, or } from 'drizzle-orm';
 import type { FederationRelayEvent } from '@backspace/shared';
 import { extractDomain, isOwnDomain, resolveOrCreateReplicatedUser, resolveRelayActor, attributionRefusal, type RelayActor } from '../identity.js';
 import { hydrateReplicatedUserProfile } from '../profile.js';
+import { pushFriendRequest } from '../../../push/triggers.js';
 
 /**
  * Whether a friendship side names a user homed on this instance. Compared by
@@ -159,6 +160,7 @@ export async function processFriendRequestCreateEvent(
       user: sanitizeUser(fromUser),
     },
   });
+  pushFriendRequest(toUser.id, fromUser);
 
   accepted.push(event.messageId);
 }

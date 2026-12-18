@@ -11,10 +11,17 @@ Source files:
   (`handleViewerWatchToggle`)
 - Audio engine: `packages/web/src/audio/AudioManager.ts`
 - Alert gate (Do Not Disturb): `packages/web/src/utils/alerts.ts`
-  (`playAlertSound`, `showAlertNotification`), pure rule `isAlertAllowed` in
-  `utils/notificationFilters.ts`; OS notifications raised by
+  (`playAlertSound`, `showAlertNotification`), pure rules `isAlertAllowed` and
+  `isMessageAlert` in `packages/shared/src/messageAlerts.ts` (shared with the
+  server's Web Push, push.md); OS notifications raised by
   `packages/web/src/components/NotificationController.tsx`
-- Pure helpers: `packages/web/src/utils/notificationFilters.ts`,
+- OS notifications on this device: `packages/web/src/stores/desktopNotificationStore.ts`
+  (the setting and the permission),
+  `packages/web/src/components/modals/settingsPanels/NotificationsPanel.tsx`;
+  Web Push hand-off: `packages/web/src/components/PushController.tsx`,
+  `packages/web/src/platform/webPush.ts` (push.md)
+- App badge: `packages/web/src/utils/appBadge.ts`
+- Pure helpers: `packages/shared/src/messageAlerts.ts`,
   `packages/web/src/utils/streamWatchProtocol.ts`,
   `packages/web/src/utils/voiceSoundTransitions.ts` (mute/deafen cue selection)
 - SFX volume: `packages/web/src/utils/sfx.ts` (`getSfxVolume`, `SFX_BASE_VOLUME`)
@@ -57,9 +64,12 @@ Source files:
 
 One predicate decides whether a newly arrived message alerts the user:
 `messageAlertsUser(event, { everyMessage })` in `utils/alerts.ts`, over the pure
-rule `isMessageAlert` in `utils/notificationFilters.ts`. `SoundController`
+rule `isMessageAlert` in `packages/shared/src/messageAlerts.ts`. `SoundController`
 calls it before `message.ogg` and `NotificationController` calls it before the
-new-message OS notification, so the two outputs cannot drift apart.
+new-message OS notification, so the two outputs cannot drift apart. The server
+applies the same `isMessageAlert` to choose who receives a Web Push
+(`push/triggers.ts`, push.md "What is pushed"), with the channel settings it
+stores itself, so a push and the open client agree.
 
 **Rule.** Never for the user's own message. Otherwise always for a DM. For a
 space channel it follows the channel's notification policy (below): never
@@ -199,17 +209,19 @@ bell; their text chat follows the space setting.
 
 ## Do Not Disturb
 
-Two cues are **alerts**: they draw attention to something another person did.
-Every other cue is feedback on the user's own action or on the call they are
-in. Only alerts are subject to the user's status.
+Three kinds of event are **alerts**: they draw attention to something another
+person did. Every other cue is feedback on the user's own action or on the call
+they are in. Only alerts are subject to the user's status.
 
-| Alert kind (`AlertKind`) | Cue | OS notification |
-|---|---|---|
-| `message` | `message.ogg` | new-message notification (window unfocused) |
-| `incoming_call` | `call_ringing.ogg` loop | "is calling you" notification (window unfocused) |
+| Alert kind (`AlertKind`) | Cue | OS notification | Web Push |
+|---|---|---|---|
+| `message` | `message.ogg` | new-message notification (window unfocused) | yes |
+| `incoming_call` | `call_ringing.ogg` loop | "is calling you" notification (window unfocused) | yes |
+| `friend_request` | none | "sent you a friend request" notification (window unfocused) | yes |
 
-**Rule.** While the user's status is `dnd`, both outputs of every alert kind
-are withheld. `online` and `idle` do not suppress anything, and neither does an
+**Rule.** While the user's status is `dnd`, every output of every alert kind
+is withheld, the server's Web Push included (it reads the status the same
+instance knows, push.md). `online` and `idle` do not suppress anything, and neither does an
 unknown status (no user loaded yet).
 
 **What still happens on `dnd`:**
@@ -240,7 +252,7 @@ raised again when the user leaves `dnd`, because the in-app card already shows
 the waiting call.
 
 **One decision point.** The rule lives in `isAlertAllowed(kind, selfStatus)`
-(`utils/notificationFilters.ts`, pure). Callers never test the status
+(`packages/shared/src/messageAlerts.ts`, pure). Callers never test the status
 themselves: they raise an alert through `playAlertSound(kind)` or
 `showAlertNotification(kind, ...)` (`utils/alerts.ts`), which read the status
 at the moment of the alert, so a status change applies to the next alert
@@ -433,6 +445,57 @@ channel, a same-instance DM call); a cross-instance DM viewer on an older
 client names the sharer by an id the sharer's client does not know, so its
 ping is dropped and the sharer hears no cue for it, as before.
 
+## OS notifications
+
+Whether this device shows OS notifications at all is a **device setting**
+(`desktopNotificationStore`, localStorage key `backspace-desktop-notifications`),
+set in Settings → Notifications. It is not synced: the same account may want
+notifications on a phone and not on a shared computer.
+
+- **Desktop app:** on by default and needs no permission; notifications show
+  while the app runs, including minimized or in the tray. A quit app shows
+  nothing (Electron has no push service).
+- **Browser:** on by default too, but the browser must grant the permission,
+  and its prompt only answers a user action: while the permission is
+  undecided, `PushController` asks (`Notification.requestPermission`) on the
+  first click or key press in the app, and turning the setting on in the panel
+  asks as well. A refused prompt leaves notifications off, and the panel says
+  when the site is blocked. Turning the setting off is remembered. With the
+  permission granted, `PushController` subscribes the browser to Web Push on
+  every connected instance (push.md), so notifications also arrive while the
+  tab or the browser is closed. iPhone and iPad offer this only to a web app
+  added to the Home Screen; the panel says so there. A test button raises a
+  notification at once, through a push worker when there is one (the page's
+  own `Notification` is refused by some browsers, Chrome on Android), and
+  says whether the browser accepted it.
+
+`showAlertNotification(kind, title, body, options, origin)` raises one only when
+the gate allows the kind, the device setting is on with the permission
+granted, and the instance at `origin` (the one the alert came from) is **not**
+pushing to this browser. When it is, the push worker shows the same alert under
+a tag that keeps it to one notification, and stays silent while a Backspace
+window has focus; the page shows nothing itself, so the user never gets two.
+
+**Friend requests** raise a notification for a request that arrives while the
+session runs (the requests already pending when it loaded are not news). They
+have no sound.
+
+### App badge
+
+The number on the app icon (dock, taskbar, installed web app) counts what
+waits for the user, not everything unread (`appBadgeCount`, `utils/appBadge.ts`):
+
+- unread DM messages, as each conversation's instance counted them, once per
+  conversation (an instance without counts adds one per unread conversation);
+- unread mentions in space channels, as each space's instance counted them
+  (the numbers on the space badges, websocket.md "Unread counts"); unread
+  messages that mention no one add nothing;
+- friend requests waiting for an answer.
+
+It is silent and ignores Do Not Disturb. In the desktop app it goes through
+`set-badge-count` (desktop.md, "App badge"); in a browser through the Badging
+API (`navigator.setAppBadge`), which only an installed web app shows.
+
 ---
 
 ## Settings
@@ -441,8 +504,10 @@ ping is dropped and the sharer hears no cue for it, as before.
 |---|---|---|---|
 | `voiceStore.soundEffectVolume` | number 0–200 | 100 | persisted |
 | `voiceStore.messageSoundAllChannels` | boolean | false | persisted |
+| `desktopNotificationStore.enabled` | boolean | true | localStorage, per device |
 
-UI lives in `VoicePanel.tsx` for both today.
+UI lives in `VoicePanel.tsx` for the first two and in `NotificationsPanel.tsx`
+for the device setting.
 
 > **Long-term placement note:** `messageSoundAllChannels` is conceptually a
 > notifications preference, not a voice preference. It currently lives in the
@@ -462,5 +527,6 @@ of them is a future change that requires sourcing new audio:
 - DM call missed / declined / ended-remotely
 - Moderator move-to-channel / kick-from-voice (the LK disconnect already plays
   `disconnect.ogg` for forced disconnects)
-- Friend request received / accepted
+- Friend request received / accepted (a received request raises an OS
+  notification, see "OS notifications", but has no cue)
 - Mention-everyone / @here (Backspace doesn't currently parse these)

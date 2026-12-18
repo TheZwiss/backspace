@@ -92,6 +92,7 @@ POST   /users/@me/verify-password  { password }          → { valid }
 POST   /users/@me/change-password  { currentPassword?, newPassword } → { token }
 DELETE /users/@me             { password, username }      → { success }
 PUT    /users/@me/space-layout { items, folders, updatedAt? } → { items, folders, updatedAt }
+PUT    /users/@me/dm-pins   { pins: string[], updatedAt? } → { pins, updatedAt } (dm-system.md, "Sidebar pins"; 400 validation_failed past 50 keys)
 GET    /users/@me/federation-registry                    → { registry: FederationRegistryEntry[], updatedAt: number }
 PUT    /users/@me/federation-registry { registry, updatedAt } → { ok: true, updatedAt } (409 if not newer)
 POST   /users/@me/federation-credential { origin, markProvisioned? } → { origin, secret, provisioned }
@@ -412,6 +413,18 @@ The PATCH body changes only the fields it carries, and needs at least one: `leve
 GET lists only rows of spaces the caller is a member of, and channel rows of channels they can see (`VIEW_CHANNEL` or `ADMINISTRATOR`). Rows outlive leaving a space or losing a channel: they come back if the user rejoins or regains it, and go with the user, space or channel row (cascade).
 
 Errors: `400 validation_failed` (no known field, or a value of the wrong kind), `404 space_not_found`, `404 channel_not_found`, `403 not_space_member`, `403 missing_permission` (`{ permission: 'VIEW_CHANNEL' }`) for a channel the caller cannot see.
+
+## Push (`routes/push.ts`) — auth required
+```
+GET    /push/config                                  → { publicKey }   (503 internal_error before the keys exist)
+PUT    /push/subscriptions { endpoint, keys: { p256dh, auth } } → 204  (rate limit: 30/min)
+DELETE /push/subscriptions { endpoint }              → 204
+```
+Web Push registration on **this** instance ([push.md](push.md)). The client calls these on every instance it is connected to, signed in as its account there, so a federated member registers their account on the remote; no global id is involved. `publicKey` is the instance's VAPID key (base64url), which the browser subscribes with.
+
+PUT takes `PushSubscription.toJSON()`: `endpoint` must be an `https:` URL without credentials, at most 2048 characters, that resolves to a public address (`validateExternalUrl`, since the server will POST to it); `p256dh` must decode to 65 bytes and `auth` to 16. The endpoint is the row's key: registering an endpoint already bound to another account moves it to the caller. An account keeps at most 20 endpoints; registering a 21st drops the least recently used. DELETE removes the endpoint only if the caller owns it, and answers 204 either way.
+
+Errors: `400 validation_failed` (`{ field, reason }`).
 
 ## Admin (`routes/admin.ts`) — admin required
 ```

@@ -157,7 +157,9 @@
   },
   "notification": {
     "unknownSender": "有人",
-    "attachmentOnly": "发送了一个附件"
+    "attachmentOnly": "发送了一个附件",
+    "spaceMessageTitle": "{{author}}（#{{channel}}，{{space}}）",
+    "groupDmTitle": "{{author}}（{{group}}）"
   },
   "embed": {
     "loadAction": "点击加载",

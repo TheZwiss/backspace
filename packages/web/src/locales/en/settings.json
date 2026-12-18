@@ -126,6 +126,7 @@
       "account": "Account",
       "appearance": "Appearance",
       "voice": "Voice & Video",
+      "notifications": "Notifications",
       "privacy": "Privacy",
       "connections": "Connections",
       "keybinds": "Keybinds",
@@ -429,5 +430,30 @@
     },
     "version": "Version {{version}}",
     "allReleases": "All releases on GitHub"
+  },
+  "notifications": {
+    "title": "Notifications",
+    "device": {
+      "sectionTitle": "On this device",
+      "label": "Show notifications",
+      "descriptionBrowser": "Direct messages, mentions, friend requests and calls, when Backspace is not the window you are looking at.",
+      "descriptionDesktop": "Direct messages, mentions, friend requests and calls, while the app runs, also minimized or in the tray."
+    },
+    "status": {
+      "unsupported": "This browser cannot show notifications.",
+      "blocked": "Notifications are blocked for this site. Allow them in your browser’s site settings, then turn this on.",
+      "pushActive": "You also get them when Backspace is closed.",
+      "pushStarting": "Connecting to your browser’s push service…",
+      "pushUnavailable": "This browser shows them only while Backspace is open.",
+      "appleHomeScreen": "On iPhone and iPad, add Backspace to your Home Screen first, then turn this on from there."
+    },
+    "test": {
+      "button": "Send a test notification",
+      "title": "Backspace",
+      "body": "Notifications work on this device.",
+      "sent": "Test notification sent. If nothing appears, check that your system allows notifications for this browser.",
+      "failed": "This browser refused to show the notification. Check its notification permission for this site."
+    },
+    "whatAlerts": "Which messages alert you is set per space and channel: right-click a space, then Notifications."
   }
 }

@@ -518,8 +518,8 @@
       },
       "left": "已退出空间",
       "leaveFailed": "退出空间失败",
-      "unreadMessages_other": "{{count}} 条未读消息",
-      "unreadMessagesOver99": "超过 99 条未读消息"
+      "unreadMentions_other": "{{count}} 条未读提及",
+      "unreadMentionsOver99": "超过 99 条未读提及"
     },
     "dmList": {
       "explore": "探索",
@@ -552,7 +552,14 @@
       "permissionMuted": "已静音（无发言权限）"
     },
     "dmUnreadMessages_other": "{{count}} 条未读私信",
-    "dmUnreadMessagesOver99": "超过 99 条未读私信"
+    "dmUnreadMessagesOver99": "超过 99 条未读私信",
+    "dmPins": {
+      "pin": "固定到侧边栏",
+      "unpin": "从侧边栏取消固定",
+      "limitReached": "最多可以固定 {{max}} 个会话。"
+    },
+    "friendRequests_other": "{{count}} 个待处理的好友申请",
+    "friendRequestsOver99": "超过 99 个待处理的好友申请"
   },
   "channels": {
     "loading": "正在加载频道",

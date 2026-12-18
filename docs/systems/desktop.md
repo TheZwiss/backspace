@@ -95,7 +95,7 @@ the native controls at every scale. See `design-system.md` → Interface scale.
 
 ### Focus Tracking
 
-Window `focus`/`blur` events send `window-focus-changed` (boolean) to the renderer via IPC. The web client uses this for notification suppression (no desktop notifications when the window is focused).
+Window `focus`/`blur` events send `window-focus-changed` (boolean) to the renderer via IPC. The web client uses this for notification suppression (no desktop notifications when the window is focused). `focus` also stops a taskbar flash ("App badge").
 
 ### External Links
 
@@ -774,7 +774,29 @@ chat screen to the top when the URL already points at that chat.
 
 Do Not Disturb and the badge: see sounds.md ("Do Not Disturb").
 
-Badge count: `set-badge-count` IPC calls `app.setBadgeCount()` (macOS dock badge, Windows taskbar overlay).
+### App badge
+
+What the number counts is decided by the renderer (sounds.md, "App badge"); the
+main process only shows it. `set-badge-count` is accepted from the main window
+only, and its value is made a whole number from 0 (`sanitizeBadgeCount`,
+`badgeOverlay.ts`).
+
+- **macOS and Linux:** `app.setBadgeCount(count)`: the dock badge on macOS, and
+  the launcher count on Linux desktops that implement it (Unity's launcher API,
+  e.g. KDE Plasma and Ubuntu's dock with the `.desktop` file installed).
+- **Windows:** `app.setBadgeCount` does nothing there, so the taskbar gets an
+  overlay icon (`setOverlayIcon`): a dot in the notification colour, drawn in
+  code as a 16×16 BGRA bitmap (`badgeOverlayBitmap`), with "Unread
+  notifications: N" (desktop catalog key `badge.description`) as its
+  accessible description. Zero removes it.
+- **Taskbar flash:** when the count rises while the window is not focused
+  (`shouldFlashForBadge`), the main process calls `flashFrame(true)`; the
+  window's `focus` event stops it. Windows flashes the taskbar entry; Linux
+  window managers that support urgency hints mark the window urgent; macOS
+  bounces the dock icon once.
+
+The renderer feature-detects `setBadgeCount`, so a newer web client in an
+older desktop build shows no badge rather than failing.
 
 **Win32 attribution:** `app.setAppUserModelId('com.backspace.desktop')` set early in startup so notifications attribute to "Backspace" in Windows Action Center.
 
@@ -887,7 +909,7 @@ All handlers registered in `main.ts:registerIpcHandlers()`.
 |---------|-----------|---------|--------|
 | `show-notification` | R->M | `{ title, body, options?: { channelId?, spaceId?, userId? } }` | Show native notification with optional chat target |
 | `notification-click` | M->R | `{ channelId?, spaceId?, userId? }` | Open the notification's chat in the originating session |
-| `set-badge-count` | R->M | `number` | Set dock/taskbar badge |
+| `set-badge-count` | R->M | `number` | Set dock/launcher badge, Windows overlay, flash on rise ("App badge") |
 | `minimize-window` | R->M | — | Minimize window |
 | `maximize-window` | R->M | — | Toggle maximize/unmaximize |
 | `close-window` | R->M | — | Close (hides to tray) |

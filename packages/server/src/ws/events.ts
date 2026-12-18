@@ -30,6 +30,7 @@ import type { ErrorCode, ErrorDetails } from '@backspace/shared/src/errors';
 import { checkDmMessageCreate, checkDmMessageDelete, checkDmMessageEdit } from '../utils/dmMessageRules.js';
 import { consumeWsDmMessageCreate } from '../utils/dmMessageRateLimit.js';
 import { socketAddressOf } from './socketAddress.js';
+import { pushDmCallRing, pushSpaceMessage } from '../push/triggers.js';
 
 /**
  * Re-evaluate SPEAK permission for all participants in voice channels
@@ -309,6 +310,7 @@ function handleMessageCreate(event: Record<string, unknown>, userId: string): vo
       type: 'message_created',
       message: messageWithUser,
     });
+    pushSpaceMessage(spaceId, channelId, messageWithUser);
 
     // Resolve embeds asynchronously
     setImmediate(() => {
@@ -1463,6 +1465,7 @@ async function handleDmCallStart(event: Record<string, unknown>, userId: string,
     callerId: userId,
     callerName: username,
   }, userId);
+  pushDmCallRing(dmChannelId, userId, username);
 
   // Federation: notify remote instances (fire-and-forget)
   sendFederatedCallStart(dmChannelId, userId, username)

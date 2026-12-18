@@ -24,7 +24,9 @@
     "./src/channelSystemEvents": "./src/channelSystemEvents.ts",
     "./src/channelSystemEvents.js": "./src/channelSystemEvents.ts",
     "./src/mentions": "./src/mentions.ts",
-    "./src/mentions.js": "./src/mentions.ts"
+    "./src/mentions.js": "./src/mentions.ts",
+    "./src/messageAlerts": "./src/messageAlerts.ts",
+    "./src/messageAlerts.js": "./src/messageAlerts.ts"
   },
   "scripts": {
     "build": "tsc",

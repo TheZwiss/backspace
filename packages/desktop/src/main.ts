@@ -61,6 +61,7 @@ import {
   type ScreenSharePickerMode,
 } from './screenSharePolicy';
 import { getDesktopLanguage, isDesktopLanguage, saveStoredLanguage, translateDesktop } from './l10n';
+import { BADGE_OVERLAY_SIZE, badgeOverlayBitmap, sanitizeBadgeCount, shouldFlashForBadge } from './badgeOverlay';
 
 // Override Electron's package.json-derived app name so userData lives at
 // "<appData>/Backspace" instead of leaking the monorepo's "@backspace/desktop"
@@ -479,6 +480,7 @@ function createWindow(): void {
 
   // Window focus IPC for notification suppression
   mainWindow.on('focus', () => {
+    mainWindow?.flashFrame(false);
     mainWindow?.webContents.send('window-focus-changed', true);
   });
   mainWindow.on('blur', () => {
@@ -543,6 +545,16 @@ function createTray(): void {
 }
 
 // ─── Notifications ──────────────────────────────────────────────────────────
+
+/** The badge count the renderer last reported, so a rise can flash the taskbar. */
+let lastBadgeCount = 0;
+let cachedBadgeOverlay: Electron.NativeImage | null = null;
+
+/** The Windows taskbar overlay dot (badgeOverlay.ts). */
+function badgeOverlayImage(): Electron.NativeImage {
+  cachedBadgeOverlay ??= nativeImage.createFromBitmap(badgeOverlayBitmap(), { width: BADGE_OVERLAY_SIZE, height: BADGE_OVERLAY_SIZE });
+  return cachedBadgeOverlay;
+}
 
 /**
  * Every shown notification stays referenced until it is clicked, closed or
@@ -650,10 +662,23 @@ function registerIpcHandlers(): void {
     });
   });
 
-  ipcMain.on('set-badge-count', (_event, count: number) => {
-    if (app.setBadgeCount) {
-      app.setBadgeCount(count);
+  ipcMain.on('set-badge-count', (event, value: unknown) => {
+    if (event.sender !== mainWindow?.webContents) return;
+    const count = sanitizeBadgeCount(value);
+    const previous = lastBadgeCount;
+    lastBadgeCount = count;
+    // macOS dock and Linux launchers that support it; a no-op on Windows.
+    app.setBadgeCount(count);
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    if (process.platform === 'win32') {
+      mainWindow.setOverlayIcon(
+        count > 0 ? badgeOverlayImage() : null,
+        count > 0 ? translateDesktop(getDesktopLanguage(), 'badge.description', { count: String(count) }) : '',
+      );
     }
+    // Something new arrived while the user looks elsewhere: draw the eye to
+    // the taskbar entry (Windows, and Linux desktops that support it).
+    if (shouldFlashForBadge(previous, count, mainWindow.isFocused())) mainWindow.flashFrame(true);
   });
 
   ipcMain.on('minimize-window', () => {

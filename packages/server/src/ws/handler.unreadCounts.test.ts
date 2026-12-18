@@ -96,9 +96,9 @@ describe('unread count fan-out', () => {
     const id = addMessage(2, CHAT, 'bob');
     connectionManager.sendToChannel(SPACE, CHAT, { type: 'message_created', message: { id, channelId: CHAT, userId: 'bob' } as MessageWithUser });
     expect(frames('alice').map(f => f.type)).toEqual(['message_created', 'channel_unread_count']);
-    expect(frames('alice')[1]).toEqual({ type: 'channel_unread_count', counts: { [CHAT]: 1 } });
+    expect(frames('alice')[1]).toEqual({ type: 'channel_unread_count', counts: { [CHAT]: 1 }, mentionCounts: { [CHAT]: 0 } });
     // The author's own messages are not unread for them.
-    expect(frames('bob')[1]).toEqual({ type: 'channel_unread_count', counts: { [CHAT]: 1 } });
+    expect(frames('bob')[1]).toEqual({ type: 'channel_unread_count', counts: { [CHAT]: 1 }, mentionCounts: { [CHAT]: 0 } });
   });
 
   it('reaches no one who cannot see the channel', () => {
@@ -107,7 +107,7 @@ describe('unread count fan-out', () => {
     expect(frames('bob')).toEqual([]);
     expect(frames('alice')).toEqual([
       expect.objectContaining({ type: 'message_created' }),
-      { type: 'channel_unread_count', counts: { [STAFF]: 0 } },
+      { type: 'channel_unread_count', counts: { [STAFF]: 0 }, mentionCounts: { [STAFF]: 0 } },
     ]);
   });
 

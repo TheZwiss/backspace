@@ -126,6 +126,7 @@
       "account": "Conta",
       "appearance": "Aparência",
       "voice": "Voz e vídeo",
+      "notifications": "Notificações",
       "privacy": "Privacidade",
       "connections": "Conexões",
       "keybinds": "Atalhos",
@@ -430,5 +431,30 @@
     },
     "version": "Versão {{version}}",
     "allReleases": "Todas as versões no GitHub"
+  },
+  "notifications": {
+    "title": "Notificações",
+    "device": {
+      "sectionTitle": "Neste dispositivo",
+      "label": "Mostrar notificações",
+      "descriptionBrowser": "Mensagens diretas, menções, solicitações de amizade e chamadas, quando o Backspace não é a janela que você está olhando.",
+      "descriptionDesktop": "Mensagens diretas, menções, solicitações de amizade e chamadas, enquanto o aplicativo estiver aberto, mesmo minimizado ou na bandeja."
+    },
+    "status": {
+      "unsupported": "Este navegador não consegue mostrar notificações.",
+      "blocked": "As notificações estão bloqueadas para este site. Permita-as nas configurações do site no seu navegador e depois ative aqui.",
+      "pushActive": "Você também as recebe quando o Backspace está fechado.",
+      "pushStarting": "Conectando ao serviço de push do seu navegador…",
+      "pushUnavailable": "Este navegador só as mostra enquanto o Backspace está aberto.",
+      "appleHomeScreen": "No iPhone e no iPad, adicione primeiro o Backspace à Tela de Início e ative por lá."
+    },
+    "test": {
+      "button": "Enviar uma notificação de teste",
+      "title": "Backspace",
+      "body": "As notificações funcionam neste dispositivo.",
+      "sent": "Notificação de teste enviada. Se nada aparecer, verifique se o seu sistema permite notificações deste navegador.",
+      "failed": "Este navegador recusou mostrar a notificação. Verifique a permissão de notificações dele para este site."
+    },
+    "whatAlerts": "Quais mensagens notificam você é definido por space e por canal: clique com o botão direito em um space e depois em Notificações."
   }
 }
