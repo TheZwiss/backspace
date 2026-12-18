@@ -11,7 +11,10 @@ import { useFullscreenElement } from './usePortalContainer';
  * as a row under it, above the tiles, instead of floating over them.
  *
  * The band is the menu bar (about 37px on a Mac with a notch) plus the title
- * bar (about 33px), measured on a MacBook in fullscreen.
+ * bar (about 33px), measured on a MacBook in fullscreen. It is drawn by macOS,
+ * so it does not grow with the interface scale (`zoom` on the page): the
+ * padding is divided by `--interface-scale` to stay that size on screen, as
+ * `--titlebar-inset` does.
  */
 export function useMacFullscreenInset(): boolean {
   const fullscreenElement = useFullscreenElement();
@@ -19,7 +22,7 @@ export function useMacFullscreenInset(): boolean {
 }
 
 /** The empty band the fullscreen call leaves at the top of the screen while `useMacFullscreenInset()` holds. */
-export const MAC_FULLSCREEN_TOP_PADDING = 'pt-[72px]';
+export const MAC_FULLSCREEN_TOP_PADDING = 'pt-[calc(70px/var(--interface-scale))]';
 /**
  * Top offset of the fullscreen corner actions while it holds: the header is a
  * row above the grid then, so they sit at the grid's own top, not below a

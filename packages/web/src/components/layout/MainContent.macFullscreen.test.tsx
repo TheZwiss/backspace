@@ -96,7 +96,7 @@ describe('fullscreen call on macOS', () => {
     expect(header).not.toHaveClass('absolute');
     // A row above the call and its chat panel, as when docked.
     expect(header.nextElementSibling?.contains(screen.getByTestId('voice-chat-panel'))).toBe(true);
-    expect(header.parentElement).toHaveClass('pt-[72px]');
+    expect(header.parentElement).toHaveClass('pt-[calc(70px/var(--interface-scale))]');
   });
 
   it('does the same in a fullscreen DM call', () => {
@@ -105,7 +105,7 @@ describe('fullscreen call on macOS', () => {
     renderAt(`/channels/@me/${dm.id}`);
     const header = screen.getByTestId('voice-header-overlay');
     expect(header).not.toHaveClass('absolute');
-    expect(header.parentElement).toHaveClass('pt-[72px]');
+    expect(header.parentElement).toHaveClass('pt-[calc(70px/var(--interface-scale))]');
   });
 
   it('keeps the floating header in the in-page maximize fallback, where macOS takes nothing', () => {
