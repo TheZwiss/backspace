@@ -1026,3 +1026,12 @@
 {"snapshot_date":"2026-12-17","dimension":"l.meta.ai","title":"","count":2,"uniques":1}
 {"snapshot_date":"2026-12-17","dimension":"org.telegram.messenger.web","title":"","count":1,"uniques":1}
 {"snapshot_date":"2026-12-17","dimension":"steamcommunity.com","title":"","count":1,"uniques":1}
+{"snapshot_date":"2026-12-18","dimension":"github.com","title":"","count":45,"uniques":34}
+{"snapshot_date":"2026-12-18","dimension":"Google","title":"","count":35,"uniques":27}
+{"snapshot_date":"2026-12-18","dimension":"backspacechat.com","title":"","count":28,"uniques":23}
+{"snapshot_date":"2026-12-18","dimension":"chatgpt.com","title":"","count":16,"uniques":13}
+{"snapshot_date":"2026-12-18","dimension":"search.brave.com","title":"","count":4,"uniques":4}
+{"snapshot_date":"2026-12-18","dimension":"yandex.ru","title":"","count":3,"uniques":3}
+{"snapshot_date":"2026-12-18","dimension":"l.meta.ai","title":"","count":2,"uniques":1}
+{"snapshot_date":"2026-12-18","dimension":"org.telegram.messenger.web","title":"","count":1,"uniques":1}
+{"snapshot_date":"2026-12-18","dimension":"steamcommunity.com","title":"","count":1,"uniques":1}
