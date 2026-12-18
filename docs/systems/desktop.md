@@ -124,7 +124,7 @@ After navigation (both to an instance URL and back to the picker), the main proc
 
 ### Non-destructive "Change Instance" navigation
 
-The tray menu, macOS app menu, and recovery surface all include a "Change Instance" option. This navigation is **non-destructive**: the saved instance URL is preserved when navigating to the picker. The picker's `init()` function reads the current saved URL via `getInstanceUrl()` IPC and, if one exists:
+The tray menu, macOS app menu, and recovery surface all include a "Change Instance" option. In the desktop app the web client's login page also shows "Current instance: <host>"; clicking the host calls `openInstancePicker()` (`packages/web/src/platform/platform.ts`), which sends the same `change-instance` recovery action, so it works with any desktop build that has the recovery bridge. This navigation is **non-destructive**: the saved instance URL is preserved when navigating to the picker. The picker's `init()` function reads the current saved URL via `getInstanceUrl()` IPC and, if one exists:
 
 - Pre-fills the URL input with the current value.
 - Shows a Cancel button (hidden by default; only shown when a saved URL exists).

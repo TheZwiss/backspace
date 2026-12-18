@@ -6,6 +6,7 @@ import { api, RateLimitError } from '../../api/client';
 import type { InstanceInfoResponse } from '@backspace/shared';
 import { SourceCodeLink } from '../ui/SourceCodeLink';
 import { describeError } from '../../i18n/errors';
+import { isElectron, openInstancePicker } from '../../platform/platform';
 
 export function LoginPage() {
   const { t } = useTranslation(['auth', 'common']);
@@ -147,6 +148,26 @@ export function LoginPage() {
               }}
             />
           </p>
+
+          {isElectron() && (
+            <p className="mt-2 text-sm text-txt-tertiary">
+              <Trans
+                t={t}
+                i18nKey="auth:login.currentInstance"
+                values={{ host: window.location.host }}
+                components={{
+                  actionLink: (
+                    <button
+                      type="button"
+                      onClick={openInstancePicker}
+                      title={t('auth:login.changeInstance')}
+                      className="text-accent-primary hover:underline"
+                    />
+                  ),
+                }}
+              />
+            </p>
+          )}
         </form>
 
         {instanceInfo && (
