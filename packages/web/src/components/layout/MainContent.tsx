@@ -35,7 +35,7 @@ import { ChannelHeaderTopic } from './ChannelHeaderTopic';
 import { isDmChannel } from '../../stores/spaceStore';
 import { usePointerReveal, VOICE_CHROME_ATTR } from '../../hooks/usePointerReveal';
 import { useFullscreenElement } from '../../hooks/usePortalContainer';
-import { MAC_FULLSCREEN_HEADER_TOP, useMacFullscreenInset } from '../../hooks/useMacFullscreenInset';
+import { MAC_FULLSCREEN_TOP_PADDING, useMacFullscreenInset } from '../../hooks/useMacFullscreenInset';
 
 /**
  * Voice channel header, in both of its shapes.
@@ -48,16 +48,19 @@ import { MAC_FULLSCREEN_HEADER_TOP, useMacFullscreenInset } from '../../hooks/us
  * fullscreen and would hold hover forever. `focus-within` keeps it reachable
  * by keyboard, and pointers that cannot hover keep it up permanently.
  */
-function voiceHeaderClassName(fullscreen: boolean, revealed: boolean, clearMacMenuBar: boolean): string {
+/**
+ * The voice header's classes. `floating` is the fullscreen overlay over the
+ * video column; otherwise it is a row above the call (docked, and in
+ * fullscreen on macOS, where it sits under the band macOS keeps for its menu
+ * bar instead of covering the tiles, see useMacFullscreenInset).
+ */
+function voiceHeaderClassName(floating: boolean, revealed: boolean): string {
   const base = 'h-12 px-5 flex items-center justify-between bg-surface-base transition-opacity duration-300';
-  if (!fullscreen) {
+  if (!floating) {
     return `${base} border-b border-border-hard flex-shrink-0`;
   }
-  // Below macOS's menu bar and title bar, which slide over the top of a
-  // fullscreen window and would cover the header's buttons (useMacFullscreenInset).
-  const top = clearMacMenuBar ? MAC_FULLSCREEN_HEADER_TOP : 'top-0';
   const overlay =
-    `pointer-events-none absolute inset-x-0 ${top} z-30 border-b border-white/5 bg-gradient-to-b from-black/90 via-black/70 to-transparent`;
+    'pointer-events-none absolute inset-x-0 top-0 z-30 border-b border-white/5 bg-gradient-to-b from-black/90 via-black/70 to-transparent';
   const visibility = revealed
     ? 'opacity-100'
     : 'opacity-0 focus-within:opacity-100 [@media(hover:none)]:opacity-100 [@media(any-pointer:coarse)]:opacity-100';
@@ -100,6 +103,12 @@ export function MainContent() {
   // The in-page maximize fallback leaves AppLayout's panel visible beside it.
   const fullscreenElement = useFullscreenElement();
   const clearMacMenuBar = useMacFullscreenInset();
+  // The fullscreen header floats over the video, except on macOS where it is
+  // a row under the band macOS keeps (useMacFullscreenInset).
+  const floatingVoiceHeader = voiceFullscreen && !clearMacMenuBar;
+  const voiceFullscreenClass = voiceFullscreen
+    ? `h-screen bg-black ${clearMacMenuBar ? MAC_FULLSCREEN_TOP_PADDING : ''}`
+    : 'bg-surface-base';
   const callHostsRightPanel = voiceFullscreen && fullscreenElement !== null;
   const searchButtonRef = useRef<HTMLButtonElement>(null);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -257,14 +266,15 @@ export function MainContent() {
     };
 
     if (isInDmCall) {
-      // Docked, the header is a row above the call and its chat panel. In
-      // fullscreen it floats over the video column only, so it never covers
+      // Docked (and in fullscreen on macOS), the header is a row above the call
+      // and its chat panel. In fullscreen elsewhere it floats over the video
+      // column only, so it never covers
       // the chat panel beside it.
       const dmCallHeader = (
         <div
           data-testid="voice-header-overlay"
-          className={voiceHeaderClassName(voiceFullscreen, chromeRevealed, clearMacMenuBar)}
-          {...(voiceFullscreen ? { [VOICE_CHROME_ATTR]: '' } : {})}
+          className={voiceHeaderClassName(floatingVoiceHeader, chromeRevealed)}
+          {...(floatingVoiceHeader ? { [VOICE_CHROME_ATTR]: '' } : {})}
         >
           <div className="flex items-center gap-[10px]">
             <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" className="text-txt-tertiary">
@@ -282,7 +292,7 @@ export function MainContent() {
               <span className="text-xs text-status-idle font-medium ml-2">{t('spaces:main.voice.connecting')}</span>
             )}
           </div>
-          <div className={`flex items-center gap-1 flex-shrink-0 ${voiceFullscreen ? 'pointer-events-auto' : ''}`}>
+          <div className={`flex items-center gap-1 flex-shrink-0 ${floatingVoiceHeader ? 'pointer-events-auto' : ''}`}>
             <TransferIndicator />
             <VoiceChatToggleButton />
             <MemberListToggleButton />
@@ -293,13 +303,13 @@ export function MainContent() {
       return (
         <div
           ref={voiceContainerRef}
-          className={`flex-1 flex flex-col min-w-0 group/voice relative overflow-hidden ${voiceFullscreen ? 'h-screen bg-black' : 'bg-surface-base'}`}
+          className={`flex-1 flex flex-col min-w-0 group/voice relative overflow-hidden ${voiceFullscreenClass}`}
         >
-          {!voiceFullscreen && dmCallHeader}
+          {!floatingVoiceHeader && dmCallHeader}
 
           <div className="flex-1 flex overflow-hidden min-h-0">
             <div className={`flex-1 min-w-0 flex relative ${voiceFullscreen ? '' : 'pb-20'}`}>
-              {voiceFullscreen && dmCallHeader}
+              {floatingVoiceHeader && dmCallHeader}
               <VoiceGrid
                 participants={participants}
                 fullscreen={voiceFullscreen}
@@ -515,14 +525,15 @@ export function MainContent() {
       );
     }
 
-    // Docked, the header is a row above the call and its chat panel. In
-    // fullscreen it floats over the video column only, so it never covers the
+    // Docked (and in fullscreen on macOS), the header is a row above the call
+    // and its chat panel. In fullscreen elsewhere it floats over the video
+    // column only, so it never covers the
     // chat panel beside it.
     const voiceChannelHeader = (
       <div
         data-testid="voice-header-overlay"
-        className={voiceHeaderClassName(voiceFullscreen, chromeRevealed, clearMacMenuBar)}
-        {...(voiceFullscreen ? { [VOICE_CHROME_ATTR]: '' } : {})}
+        className={voiceHeaderClassName(floatingVoiceHeader, chromeRevealed)}
+        {...(floatingVoiceHeader ? { [VOICE_CHROME_ATTR]: '' } : {})}
       >
         <div className="flex items-center gap-[10px]">
           <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" className="text-txt-tertiary">
@@ -540,7 +551,7 @@ export function MainContent() {
             <span className="text-xs text-status-idle font-medium ml-2">{t('spaces:main.voice.connecting')}</span>
           )}
         </div>
-        <div className={`flex items-center gap-1 flex-shrink-0 ${voiceFullscreen ? 'pointer-events-auto' : ''}`}>
+        <div className={`flex items-center gap-1 flex-shrink-0 ${floatingVoiceHeader ? 'pointer-events-auto' : ''}`}>
           <TransferIndicator />
           <VoiceChatToggleButton />
           <MemberListToggleButton />
@@ -551,13 +562,13 @@ export function MainContent() {
     return (
       <div
         ref={voiceContainerRef}
-        className={`flex-1 flex flex-col min-w-0 group/voice relative overflow-hidden ${voiceFullscreen ? 'h-screen bg-black' : 'bg-surface-base'}`}
+        className={`flex-1 flex flex-col min-w-0 group/voice relative overflow-hidden ${voiceFullscreenClass}`}
       >
-        {!voiceFullscreen && voiceChannelHeader}
+        {!floatingVoiceHeader && voiceChannelHeader}
 
         <div className="flex-1 flex overflow-hidden min-h-0">
           <div className={`flex-1 min-w-0 flex relative ${voiceFullscreen ? '' : 'pb-20'}`}>
-            {voiceFullscreen && voiceChannelHeader}
+            {floatingVoiceHeader && voiceChannelHeader}
             <VoiceGrid
               participants={participants}
               fullscreen={voiceFullscreen}

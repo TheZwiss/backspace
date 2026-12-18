@@ -6,18 +6,23 @@ import { useFullscreenElement } from './usePortalContainer';
  * on macOS with an element in fullscreen (a call or a stream). macOS then
  * slides its menu bar and the window's title bar down over the top of the
  * screen as soon as the pointer comes near, and they cover anything placed
- * there, so clicks never reach it. The fullscreen call chrome moves below
- * that band while this is true.
+ * there, so clicks never reach it. While this is true the fullscreen call
+ * leaves that band empty (`MAC_FULLSCREEN_TOP_PADDING`) and shows its header
+ * as a row under it, above the tiles, instead of floating over them.
  *
- * The band is the menu bar (taller on a Mac with a notch) plus the title bar:
- * `MAC_FULLSCREEN_TOP_INSET` leaves room for both.
+ * The band is the menu bar (about 37px on a Mac with a notch) plus the title
+ * bar (about 33px), measured on a MacBook in fullscreen.
  */
 export function useMacFullscreenInset(): boolean {
   const fullscreenElement = useFullscreenElement();
   return fullscreenElement !== null && isElectronMac();
 }
 
-/** Top offset of the fullscreen call header while `useMacFullscreenInset()` holds. */
-export const MAC_FULLSCREEN_HEADER_TOP = 'top-[72px]';
-/** Top offset of the fullscreen corner actions (just under the 48px header) while it holds. */
-export const MAC_FULLSCREEN_CORNER_TOP = 'top-[128px]';
+/** The empty band the fullscreen call leaves at the top of the screen while `useMacFullscreenInset()` holds. */
+export const MAC_FULLSCREEN_TOP_PADDING = 'pt-[72px]';
+/**
+ * Top offset of the fullscreen corner actions while it holds: the header is a
+ * row above the grid then, so they sit at the grid's own top, not below a
+ * floating header.
+ */
+export const MAC_FULLSCREEN_CORNER_TOP = 'top-3';
