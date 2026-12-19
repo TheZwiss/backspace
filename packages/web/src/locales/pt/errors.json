@@ -100,6 +100,7 @@
   "content_too_long": "As mensagens podem ter no máximo {{max}} caracteres.",
   "reply_target_invalid": "A mensagem que você está respondendo não está disponível.",
   "attachment_invalid": "Um dos anexos não é válido ou já foi usado.",
+  "attachment_processing": "Aguarde o processamento do anexo antes de enviar.",
   "message_create_failed": "Não foi possível enviar a mensagem. Tente novamente.",
   "message_update_failed": "Não foi possível atualizar a mensagem. Tente novamente.",
   "message_not_found": "Não foi possível encontrar essa mensagem.",

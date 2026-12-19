@@ -481,6 +481,13 @@ else
   MAX_UPLOAD_SIZE=104857600  # 100 MB
 fi
 
+# Keep the selected upload backend across reinstalls. Preserve quoted values
+# verbatim and never copy the installer's ambient AWS credentials into .env.
+storage_settings=""
+if [[ -f .env ]]; then
+  storage_settings=$(grep -E '^[[:space:]]*(STORAGE_BACKEND|S3_(BUCKET|REGION|PREFIX|ENDPOINT|FORCE_PATH_STYLE|UPLOAD_QUEUE_BYTES|PART_SIZE_MIB|UPLOAD_CONCURRENCY)|AWS_(REGION|ACCESS_KEY_ID|SECRET_ACCESS_KEY|SESSION_TOKEN))[[:space:]]*=' .env || true)
+fi
+
 # ── Trusted proxy configuration ─────────────────────────────
 # An empty explicit override clears a saved value. Compose supplies the
 # exact bundled Caddy address only for all-in-one mode.
@@ -594,6 +601,10 @@ REGISTRATION_OPEN=true
 # Max upload size in bytes
 MAX_UPLOAD_SIZE=${MAX_UPLOAD_SIZE}
 EOF
+
+  if [[ -n "$storage_settings" ]]; then
+    printf '\n%s\n%s\n' '# Upload storage (see .env.example)' "$storage_settings"
+  fi
 
   if [[ "$ENABLE_VOICE" == true ]]; then
     cat << EOF

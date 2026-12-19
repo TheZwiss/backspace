@@ -222,7 +222,7 @@ PATCH /api/settings/streaming   — admin only → InstanceStreamingLimits
 
 ### Storage Management
 
-All admin-only.
+All routes require admin access. Stats, orphan detection and cleanup use the active [upload store](deployment.md#upload-storage). S3 scans paginate the instance prefix and exclude subdirectories. The cleanup preview and live sweep skip remote orphans younger than one hour to protect uploads in progress. Resumable sessions always use local disk.
 
 ```
 GET  /api/admin/storage/stats         → StorageStats
@@ -241,7 +241,7 @@ The `cleanup-tus` route walks `.tus/`, deleting (or counting, if `dryRun`) any e
   totalSize: number;           // bytes
   referencedFiles: number;
   referencedSize: number;      // bytes
-  orphanedFiles: number;       // Files on disk not referenced by DB
+  orphanedFiles: number;       // Stored files without DB references
   orphanedSize: number;
   unlinkedAttachments: number; // Attachment records with no message
   unlinkedSize: number;

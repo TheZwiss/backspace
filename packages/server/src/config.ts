@@ -3,6 +3,7 @@ import { readFileSync } from 'fs';
 import { resolve, dirname } from 'path';
 import { fileURLToPath } from 'url';
 import { buildTrustProxy } from './utils/trustProxy.js';
+import { storageConfig } from './storage/config.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -215,6 +216,7 @@ export const config = {
     backoffDivisor: federationBackoffDivisor,
   },
 
+  storage: storageConfig(process.env),
   uploadDir: env('UPLOAD_DIR', resolve(__dirname, '../../../data/uploads')),
   tusUploadDir: resolve(env('UPLOAD_DIR', resolve(__dirname, '../../../data/uploads')), '.tus'),
   tusExpirationMs: envInt('TUS_EXPIRATION_HOURS', 24) * 60 * 60 * 1000,

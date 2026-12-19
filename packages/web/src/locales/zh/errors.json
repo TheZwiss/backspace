@@ -100,6 +100,7 @@
   "content_too_long": "消息最多包含 {{max}} 个字符。",
   "reply_target_invalid": "您要回复的消息已不可用。",
   "attachment_invalid": "其中一个附件无效或已被使用。",
+  "attachment_processing": "请等待附件处理完成后再发送。",
   "message_create_failed": "消息发送失败，请重试。",
   "message_update_failed": "消息更新失败，请重试。",
   "message_not_found": "未找到该消息。",

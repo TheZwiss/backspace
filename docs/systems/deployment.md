@@ -327,6 +327,53 @@ Remediation applies only to pre-change instances; newly installed instances neve
 
 ---
 
+### Upload storage
+
+Backspace stores finalized media in `UPLOAD_DIR` by default. To use Amazon S3 or an S3-compatible service, create a private bucket and dedicate one prefix to each Backspace instance. **Anyone with an upload URL can read that file through Backspace, and cleanup can delete unreferenced files under this prefix.** Keep backups and other applications' data elsewhere.
+
+Set these values in `.env`. Compose already passes this file to the server.
+
+```dotenv
+STORAGE_BACKEND=s3
+S3_BUCKET=chat-media
+S3_REGION=eu-west-1
+S3_PREFIX=backspace/uploads/
+```
+
+For a compatible provider, set `S3_ENDPOINT` to its service URL, for example `https://objects.example.org`. Set `S3_FORCE_PATH_STYLE=true` when the service expects the bucket in the URL path. Use the signing region specified by the provider. The default region is `AWS_REGION` or `us-east-1`. The default prefix is `backspace/uploads/`. Use letters, digits, dots, underscores and hyphens in each path segment.
+
+The server uses the [AWS SDK credential chain](https://docs.aws.amazon.com/sdk-for-javascript/v3/developer-guide/setting-credentials-node.html). Give the server an IAM role or set `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` and, for temporary credentials, `AWS_SESSION_TOKEN`. Grant `s3:ListBucket` on the bucket scoped to the prefix, plus `s3:GetObject`, `s3:PutObject`, `s3:DeleteObject` and `s3:AbortMultipartUpload` on objects under it. A lifecycle rule to abort incomplete multipart uploads can reclaim parts left by crashes.
+
+Keep the data volume mounted. SQLite, snapshots, resumable sessions and temporary media processing still need disk space. Back up the object prefix separately and restore it alongside the matching database. With bucket versioning enabled, retention of old versions and delete markers follows the bucket's lifecycle policy.
+
+#### S3 transfer settings
+
+For files of at least 64 MiB, `S3_PART_SIZE_MIB` sets the target part size in MiB (5–128, default 32). Smaller files use 5 MiB parts. `S3_UPLOAD_CONCURRENCY` limits parallel part requests per file (1–8, default 4). Both settings apply to direct uploads and queue workers. They are independent of the browser request size.
+
+Allow memory for the part size multiplied by concurrency per active file, plus streaming and application overhead. At the defaults, two busy queue workers can have 256 MiB of part data in flight between them. Concurrent direct uploads need additional memory.
+
+#### Optional local upload queue
+
+By default (`S3_UPLOAD_QUEUE_BYTES=0`), Backspace waits for S3 to confirm uploads. For a faster response on a slow S3 connection, set `S3_UPLOAD_QUEUE_BYTES=2147483648` for a 2 GiB queue. Backspace starts sending complete parts to S3 while the browser is still uploading. The server buffers any backlog on disk and can serve the complete local file while S3 finishes. The composer shows processing progress and enables sending only after S3 confirms the original and any preview. **Until the copy succeeds, the server disk holds the only copy of an acknowledged upload.** Use a persistent volume, keep the queue in backups and monitor the log for retry warnings.
+
+The budget covers reserved upload sizes and completed files awaiting S3 across the instance. Files that do not fit continue through the direct S3 path. Allow separate space for resumable sessions and media processing. The queue lives in `UPLOAD_DIR/.s3-queue/`, outside the temporary session sweeps. Run one server per upload directory.
+
+To disable the queue, set the budget to zero and restart. Existing files continue draining. Before changing the backend, bucket, prefix or endpoint, leave the original configuration running until the queue contains no files. The server keeps separate directories per destination to avoid copying pending data to a different bucket.
+
+#### Switching an existing installation
+
+Changing the backend selects a single store. Backspace neither copies old files automatically nor falls back to disk when S3 fails. The database keeps the same filenames and clients keep the same URLs.
+
+1. Stop Backspace and back up the database and current media. Keep the local `.tus/` directory in place for resumable sessions.
+2. Copy the completed uploads, thumbnails and `stickers/` directory into an empty prefix, preserving relative names. For the default Compose paths, run the following with the AWS CLI configured for your provider.
+
+   ```sh
+   aws s3 sync ./data/uploads/ s3://chat-media/backspace/uploads/ --exclude '.tus/*' --exclude '.s3-queue/*' --exclude '*.webp.*.tmp' --no-follow-symlinks
+   ```
+
+3. Check the copied files, update `.env` and recreate the server with `docker compose up -d --force-recreate backspace`. Verify an old file, a sticker, a new upload and the admin storage overview before retiring the previous copy.
+4. To return to local storage, stop the server, copy the current prefix into a clean upload directory, retain local resumable sessions and set `STORAGE_BACKEND=local` before restarting. Include any files written since the switch.
+
 ## 3. Database Backups
 
 Backspace takes **DB-only** SQLite snapshots via `VACUUM INTO`, which produces a consistent, fully-checkpointed copy of the live database without locking it for the duration of a file copy. Snapshots live in `data/backups/` (configurable). Uploads and other files under `data/` are **not** included — see the same-disk limitation below.
@@ -397,7 +444,7 @@ Local snapshots live on the **same disk** as the live DB. They protect against:
 
 They do **not** protect against **hardware loss** (disk failure, the box being destroyed). The snapshot dies with the disk that held the original.
 
-> **To survive hardware loss you must replicate off the box.** Either set `BACKUP_OFFSITE_CMD` to push every snapshot to remote storage, **or** run a host-level backup of the `data/` directory (which also captures uploads, not just the DB). One of these is **required** for real durability; the built-in snapshots alone are not a disaster-recovery solution.
+> **To survive hardware loss you must replicate off the box.** Use `BACKUP_OFFSITE_CMD` to copy snapshots or back up `data/` from the host. A host backup includes local uploads. Protect S3 media separately as described in [Upload storage](#upload-storage).
 
 ---
 

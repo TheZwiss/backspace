@@ -13,7 +13,8 @@ function lastUploadOpts(): any {
   return constructedOpts[constructedOpts.length - 1];
 }
 
-vi.mock('tus-js-client', () => {
+vi.mock('tus-js-client', async (importOriginal) => {
+  const { defaultOptions } = await importOriginal<typeof import('tus-js-client')>();
   class MockUpload {
     private opts: any;
     public url: string | null = null;
@@ -22,7 +23,7 @@ vi.mock('tus-js-client', () => {
       constructedOpts.push(opts);
     }
     start() {
-      startMock();
+      const finish = startMock();
       // 1. Simulate POST → Location returned.
       this.opts.onAfterResponse?.({}, {
         getHeader: (h: string) =>
@@ -32,6 +33,7 @@ vi.mock('tus-js-client', () => {
       });
       // 2. Simulate progress.
       this.opts.onProgress?.(50, 100);
+      if (finish === false) return;
       // 3. Simulate success with a body containing Attachment JSON.
       this.opts.onSuccess?.({
         lastResponse: {
@@ -54,7 +56,7 @@ vi.mock('tus-js-client', () => {
       return abortMock();
     }
   }
-  return { Upload: MockUpload };
+  return { Upload: MockUpload, defaultOptions };
 });
 
 // Authstore mock: provide token + user.
@@ -104,6 +106,130 @@ describe('transferStore.startUpload', () => {
     // against the origin it uploaded to (the page origin for home).
     expect(t!.tusUploadUrl).toBe('http://localhost:3000/api/files/abc-123');
     expect(t!.tusExpiresAt).toBeGreaterThan(Date.now());
+    expect(lastUploadOpts().chunkSize).toBe(5 * 1024 * 1024);
+  });
+
+  it('uses 32 MiB requests for large files, including after a pause', async () => {
+    const file = new File([], 'large.bin');
+    Object.defineProperty(file, 'size', { value: 8 * 1024 ** 3 });
+    startMock.mockReturnValueOnce(false);
+    const store = useTransferStore.getState();
+    const id = await store.startUpload(file, {});
+    expect(lastUploadOpts().chunkSize).toBe(32 * 1024 * 1024);
+    const report = (bytes: string) => lastUploadOpts().onAfterResponse({}, {
+      getHeader: (name: string) => name === 'Upload-Storage-Bytes' ? bytes : undefined,
+    });
+    report('32');
+    expect(store.get(id)).toMatchObject({ state: 'active', storageLoaded: 32, progress: { loaded: 50 } });
+    store.pauseUpload(id);
+    startMock.mockReturnValueOnce(false);
+    await store.resumeUpload(id);
+    expect(lastUploadOpts().uploadUrl).toBe('http://localhost:3000/api/files/abc-123');
+    expect(lastUploadOpts().chunkSize).toBe(32 * 1024 * 1024);
+    report('0'); // a restarted server begins a new multipart attempt
+    report('invalid');
+    expect(store.get(id)?.storageLoaded).toBe(0);
+    store.abortUpload(id);
+    store.remove(id);
+  });
+
+  it('batches processing receipts at their origin, waits for confirmation and ignores removed files', async () => {
+    vi.useFakeTimers();
+    const origin = 'https://remote.example.com';
+    setTokenForOriginResolver(value => value === origin ? 'remote-token' : null);
+    const store = useTransferStore.getState();
+    const progress = { loaded: 0, total: 100, retrying: false };
+    const poll = vi.fn()
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce(Response.json([
+        { id: '11', processing: { ...progress, loaded: 50 } },
+        { id: '12', processing: { ...progress, retrying: true } },
+      ]))
+      .mockResolvedValueOnce(Response.json([{ id: '11', processing: { ...progress, loaded: 100 } }]))
+      .mockResolvedValueOnce(Response.json([{ id: '11', processing: null }]));
+    vi.stubGlobal('fetch', poll);
+    try {
+      async function start(id: string, resume: boolean) {
+        startMock.mockReturnValueOnce(false);
+        const transfer = await store.startUpload(new File([new Uint8Array(100)], 'a.bin'), { origin });
+        if (resume) {
+          store.pauseUpload(transfer);
+          startMock.mockReturnValueOnce(false);
+          await store.resumeUpload(transfer);
+        }
+        lastUploadOpts().onSuccess({ lastResponse: {
+          getBody: () => JSON.stringify({ id, filename: id + '.bin', processing: progress }),
+        } });
+        return transfer;
+      }
+      const first = await start('11', false);
+      const second = await start('12', true);
+      expect(store.get(first)).toMatchObject({ state: 'processing', attachmentId: '11', progress: { loaded: 0 } });
+      expect(store.get(second)?.state).toBe('processing');
+      expect(useTransferStore.getState().hasInMemoryFile.size).toBe(0);
+      await vi.advanceTimersByTimeAsync(750);
+      expect(poll).toHaveBeenCalledOnce();
+      expect(poll.mock.calls[0]![0].toString()).toBe(origin + '/api/files/status?ids=11%2C12');
+      expect(poll.mock.calls[0]![1].headers.Authorization).toBe('Bearer remote-token');
+      expect(store.get(first)?.state).toBe('processing');
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(store.get(first)?.progress.loaded).toBe(50);
+      expect(store.get(second)?.processingRetrying).toBe(true);
+      store.remove(second);
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(store.get(first)).toMatchObject({ state: 'processing', progress: { loaded: 100 } });
+      expect(store.get(second)).toBeUndefined();
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(store.get(first)?.state).toBe('completed');
+      expect(poll).toHaveBeenCalledTimes(4);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+  });
+
+  it('resumes status checks from a persisted receipt without needing a local file', async () => {
+    vi.useFakeTimers();
+    const poll = vi.fn().mockResolvedValue(Response.json([{ id: '52', processing: null }]));
+    vi.stubGlobal('fetch', poll);
+    try {
+      localStorage.setItem('transferStore@v1', JSON.stringify({
+        version: 1,
+        state: { transfers: [['restored', {
+          id: 'restored', type: 'upload', state: 'processing', attachmentId: '52', attachmentFilename: '52.bin',
+          file: { name: 'data.bin', size: 100, mimetype: 'application/octet-stream' },
+          progress: { loaded: 25, total: 100 }, tray: true,
+        }]] },
+      }));
+      await useTransferStore.persist.rehydrate();
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(poll).toHaveBeenCalledOnce();
+      expect(useTransferStore.getState().get('restored')).toMatchObject({
+        state: 'completed', progress: { loaded: 100, total: 100 },
+      });
+      expect(startMock).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+  });
+
+  it('falls back once for a proxy PATCH size limit and preserves the other tus retry decisions', async () => {
+    const file = new File([], 'large.bin');
+    Object.defineProperty(file, 'size', { value: 64 * 1024 * 1024 });
+    await useTransferStore.getState().startUpload(file, {});
+    const opts = lastUploadOpts();
+    const retry = (method: string, status: number) => opts.onShouldRetry({
+      originalRequest: { getMethod: () => method },
+      originalResponse: { getStatus: () => status },
+    }, 0, opts);
+    expect(retry('POST', 413)).toBe(false);
+    expect(opts.chunkSize).toBe(32 * 1024 * 1024);
+    expect(retry('PATCH', 413)).toBe(true);
+    expect(opts.chunkSize).toBe(5 * 1024 * 1024);
+    expect(retry('PATCH', 413)).toBe(false);
+    expect(retry('PATCH', 503)).toBe(true);
+    expect(retry('PATCH', 403)).toBe(false);
   });
 
   it('captures Upload-Expires timestamp on the first response', async () => {

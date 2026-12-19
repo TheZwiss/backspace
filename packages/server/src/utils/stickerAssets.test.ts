@@ -43,7 +43,7 @@ afterEach(async () => {
 });
 
 describe('cleanupUnusedStickerAssets', () => {
-  it('keeps every asset something on this instance names and removes the rest', () => {
+  it('keeps every asset something on this instance names and removes the rest', async () => {
     for (let n = 1; n <= 7; n += 1) addAsset(idOf(n));
     db.insert(schema.personalStickers).values({ userId: 'alice', stickerId: idOf(1), name: 'Kept', createdAt: 1 }).run();
     sqlite.prepare("INSERT INTO messages (id, channel_id, user_id, content, created_at) VALUES ('m1', 'channel', 'alice', ?, 1)").run(tokenOf(idOf(2)));
@@ -53,24 +53,24 @@ describe('cleanupUnusedStickerAssets', () => {
     // Text that mentions an asset URL is not a sticker and keeps nothing.
     sqlite.prepare("INSERT INTO messages (id, channel_id, user_id, content, created_at) VALUES ('m2', 'channel', 'alice', ?, 1)").run(`look ${tokenOf(idOf(6))}`);
 
-    const dry = cleanupUnusedStickerAssets(true, NOW);
+    const dry = await cleanupUnusedStickerAssets(true, NOW);
     expect(dry).toEqual({ deletedFiles: 2, freedBytes: 20, errors: [] });
     expect(fs.existsSync(stickerAssetPath(idOf(6)))).toBe(true);
 
-    const result = cleanupUnusedStickerAssets(false, NOW);
+    const result = await cleanupUnusedStickerAssets(false, NOW);
     expect(result).toEqual({ deletedFiles: 2, freedBytes: 20, errors: [] });
     for (const n of [1, 2, 3, 4, 5]) expect(fs.existsSync(stickerAssetPath(idOf(n)))).toBe(true);
     for (const n of [6, 7]) expect(fs.existsSync(stickerAssetPath(idOf(n)))).toBe(false);
     expect(db.select().from(schema.stickerAssets).all().map(row => row.id).sort()).toEqual([1, 2, 3, 4, 5].map(idOf));
   });
 
-  it('leaves assets inside the grace period alone', () => {
+  it('leaves assets inside the grace period alone', async () => {
     addAsset(idOf(1), NOW - STICKER_ASSET_GRACE_MS + 1);
-    expect(cleanupUnusedStickerAssets(false, NOW).deletedFiles).toBe(0);
+    expect((await cleanupUnusedStickerAssets(false, NOW)).deletedFiles).toBe(0);
     expect(fs.existsSync(stickerAssetPath(idOf(1)))).toBe(true);
   });
 
-  it('removes a row whose file is already gone and old temporary files only', () => {
+  it('removes a row whose file is already gone and old temporary files only', async () => {
     db.insert(schema.stickerAssets).values({ id: idOf(1), createdAt: OLD }).run();
     const stale = path.join(stickerAssetDir(), `${idOf(2)}.webp.a.tmp`);
     const fresh = path.join(stickerAssetDir(), `${idOf(3)}.webp.b.tmp`);
@@ -78,7 +78,7 @@ describe('cleanupUnusedStickerAssets', () => {
     fs.writeFileSync(fresh, Buffer.alloc(4));
     fs.utimesSync(stale, new Date(0), new Date(0));
     fs.utimesSync(fresh, new Date(NOW), new Date(NOW));
-    const result = cleanupUnusedStickerAssets(false, NOW);
+    const result = await cleanupUnusedStickerAssets(false, NOW);
     expect(result).toEqual({ deletedFiles: 1, freedBytes: 4, errors: [] });
     expect(db.select().from(schema.stickerAssets).all()).toEqual([]);
     expect(fs.existsSync(stale)).toBe(false);

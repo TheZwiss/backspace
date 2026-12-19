@@ -4,7 +4,11 @@ import { and, eq, inArray, isNotNull, isNull, lt, lte, notExists } from 'drizzle
 import { FileStore } from '@tus/file-store';
 import { config } from '../config.js';
 import { getDb, getRawDb, schema } from '../db/index.js';
-import { deleteUploadFile, deleteAttachmentFiles } from './fileCleanup.js';
+import { uploadStore } from '../storage/index.js';
+import { attachmentProcessing } from '../storage/progress.js';
+import { isUploadName } from '../storage/store.js';
+import { thumbFilename } from './thumbnail.js';
+import { deleteAttachmentFiles } from './fileCleanup.js';
 import { generateSnowflake } from './snowflake.js';
 import { federationFetch } from './federationFetch.js';
 import { MUTATION_LOG_RETENTION_MS } from './federationOutbox.js';
@@ -29,36 +33,6 @@ function classifyFile(filename: string): string {
   if (AUDIO_EXTS.has(ext)) return 'audio';
   if (DOC_EXTS.has(ext)) return 'document';
   return 'other';
-}
-
-interface DiskFile {
-  filename: string;
-  size: number;
-  modifiedAt: number;
-}
-
-function getDiskFiles(): DiskFile[] {
-  try {
-    const entries = fs.readdirSync(config.uploadDir, { withFileTypes: true });
-    const files: DiskFile[] = [];
-    for (const entry of entries) {
-      if (!entry.isFile()) continue;
-      try {
-        const stat = fs.statSync(path.join(config.uploadDir, entry.name));
-        files.push({
-          filename: entry.name,
-          size: stat.size,
-          modifiedAt: stat.mtimeMs,
-        });
-      } catch {
-        // Skip files that vanished between readdir and stat
-      }
-    }
-    return files;
-  } catch (err: any) {
-    if (err.code === 'ENOENT') return [];
-    throw err;
-  }
 }
 
 /** Filenames referenced by user/space profiles (avatars, banners, icons). */
@@ -165,7 +139,7 @@ function getUnlinkedAttachments(): { id: string; filename: string; thumbnailFile
 
   return rows.filter(r =>
     r.messageId === null && r.dmMessageId === null && r.createdAt < cutoff
-    && !profileReferenced.has(path.basename(r.filename))
+    && !profileReferenced.has(path.basename(r.filename)) && !attachmentProcessing(r)
   ).map(r => ({
     id: r.id,
     filename: r.filename,
@@ -207,8 +181,8 @@ function getDanglingAttachments(): { id: string; filename: string; size: number 
  */
 const STALE_TUS_DISPLAY_THRESHOLD_MS = 60 * 60 * 1000;
 
-export function getStorageStats(): StorageStats {
-  const diskFiles = getDiskFiles();
+export async function getStorageStats(): Promise<StorageStats> {
+  const storedFiles = await uploadStore().list();
   const referenced = getReferencedFilenames();
   const unlinked = getUnlinkedAttachments();
   const dangling = getDanglingAttachments();
@@ -225,10 +199,10 @@ export function getStorageStats(): StorageStats {
   let referencedSize = 0;
   let orphanedFiles = 0;
   let orphanedSize = 0;
-  let danglingFilesOnDisk = 0;
+  let danglingFilesStored = 0;
   const breakdownMap = new Map<string, { count: number; size: number }>();
 
-  for (const file of diskFiles) {
+  for (const file of storedFiles) {
     totalSize += file.size;
     const type = classifyFile(file.filename);
     const entry = breakdownMap.get(type) || { count: 0, size: 0 };
@@ -237,8 +211,8 @@ export function getStorageStats(): StorageStats {
     breakdownMap.set(type, entry);
 
     if (danglingFilenames.has(file.filename)) {
-      // File is on disk but its attachment record points to a deleted message
-      danglingFilesOnDisk++;
+      // File is stored but its attachment record points to a deleted message
+      danglingFilesStored++;
     } else if (referenced.has(file.filename)) {
       referencedSize += file.size;
     } else {
@@ -259,9 +233,9 @@ export function getStorageStats(): StorageStats {
   breakdown.sort((a, b) => b.size - a.size);
 
   return {
-    totalFiles: diskFiles.length,
+    totalFiles: storedFiles.length,
     totalSize,
-    referencedFiles: diskFiles.length - orphanedFiles - danglingFilesOnDisk,
+    referencedFiles: storedFiles.length - orphanedFiles - danglingFilesStored,
     referencedSize,
     orphanedFiles,
     orphanedSize,
@@ -275,12 +249,12 @@ export function getStorageStats(): StorageStats {
   };
 }
 
-export function getOrphanedFiles(): OrphanedFile[] {
-  const diskFiles = getDiskFiles();
+export async function getOrphanedFiles(): Promise<OrphanedFile[]> {
+  const storedFiles = await uploadStore().list();
   const referenced = getReferencedFilenames();
 
   const orphans: OrphanedFile[] = [];
-  for (const file of diskFiles) {
+  for (const file of storedFiles) {
     if (!referenced.has(file.filename)) {
       orphans.push({
         filename: file.filename,
@@ -294,23 +268,32 @@ export function getOrphanedFiles(): OrphanedFile[] {
   return orphans;
 }
 
-export function cleanupStorage(dryRun: boolean): CleanupResult {
+async function removeAttachment(filename: string, thumbnail?: string | null): Promise<void> {
+  // A queued federation download still has a URL rather than a stored file.
+  if (!isUploadName(filename)) return;
+  const store = uploadStore();
+  await store.remove(filename);
+  await store.remove(thumbnail ?? thumbFilename(filename));
+}
+
+export async function cleanupStorage(dryRun: boolean): Promise<CleanupResult> {
   const db = getDb();
-  const orphans = getOrphanedFiles();
-  const unlinked = getUnlinkedAttachments();
-  const profileReferenced = getProfileReferencedFilenames();
+  const orphans = await getOrphanedFiles();
   const errors: string[] = [];
   let deletedFiles = 0;
   let freedBytes = 0;
   let deletedAttachmentRecords = 0;
 
-  // Phase 1: Delete orphaned disk files (not referenced by any DB record)
+  // Delete exactly the listed key. A similarly named thumbnail might still
+  // be referenced. A remote PUT can become visible before its DB write.
+  const cutoff = Date.now() - UNLINKED_AGE_MS;
   for (const orphan of orphans) {
+    if (config.storage?.backend === 's3' && orphan.modifiedAt > cutoff) continue;
     if (!dryRun) {
       try {
-        deleteUploadFile(orphan.filename);
-      } catch (err: any) {
-        errors.push(`Failed to delete ${orphan.filename}: ${err.message}`);
+        await uploadStore().remove(orphan.filename);
+      } catch (err) {
+        errors.push(`Failed to delete ${orphan.filename}: ${(err as Error).message}`);
         continue;
       }
     }
@@ -318,34 +301,23 @@ export function cleanupStorage(dryRun: boolean): CleanupResult {
     freedBytes += orphan.size;
   }
 
-  // Phase 2: Clean up stale unlinked attachment records.
-  // Files referenced by user/space profiles (avatars, banners, icons) are
-  // preserved on disk — only the orphaned attachment DB record is removed.
-  // Thumbnails are always deleted since profile images don't need them.
-  for (const att of unlinked) {
-    const fileInUseByProfile = profileReferenced.has(path.basename(att.filename));
-    if (!dryRun) {
-      try {
-        if (!fileInUseByProfile) {
-          deleteUploadFile(att.filename);
-        } else if (att.thumbnailFilename) {
-          // Main file is a profile image — keep it. But delete the thumbnail
-          // since it's only useful for message attachments, and the attachment
-          // record is about to be deleted (which would orphan the thumbnail).
-          const thumbPath = path.join(config.uploadDir, path.basename(att.thumbnailFilename));
-          try { fs.unlinkSync(thumbPath); } catch { /* may not exist */ }
-        }
-        db.delete(schema.attachments)
-          .where(eq(schema.attachments.id, att.id))
-          .run();
-      } catch (err: any) {
-        errors.push(`Failed to clean up attachment ${att.id}: ${err.message}`);
-        continue;
+  // Claim the unlinked rows synchronously with the reference scan. Otherwise
+  // a message could link an attachment while S3 was deleting its bytes.
+  const unlinked = getUnlinkedAttachments();
+  if (!dryRun) {
+    db.transaction((tx) => {
+      for (const att of unlinked) {
+        tx.delete(schema.attachments).where(eq(schema.attachments.id, att.id)).run();
       }
-    }
-    deletedAttachmentRecords++;
-    if (!fileInUseByProfile) {
+    });
+  }
+  deletedAttachmentRecords += unlinked.length;
+  for (const att of unlinked) {
+    try {
+      if (!dryRun) await removeAttachment(att.filename, att.thumbnailFilename);
       freedBytes += att.size;
+    } catch (err) {
+      errors.push(`Failed to clean up attachment ${att.id}: ${(err as Error).message}`);
     }
   }
 
@@ -355,12 +327,12 @@ export function cleanupStorage(dryRun: boolean): CleanupResult {
   for (const att of dangling) {
     if (!dryRun) {
       try {
-        deleteUploadFile(att.filename);
+        await removeAttachment(att.filename);
         db.delete(schema.attachments)
           .where(eq(schema.attachments.id, att.id))
           .run();
-      } catch (err: any) {
-        errors.push(`Failed to clean up dangling attachment ${att.id}: ${err.message}`);
+      } catch (err) {
+        errors.push(`Failed to clean up dangling attachment ${att.id}: ${(err as Error).message}`);
         continue;
       }
     }
@@ -371,7 +343,7 @@ export function cleanupStorage(dryRun: boolean): CleanupResult {
 
   // Phase 4: Sticker assets no collection, message or reaction on this
   // instance names any more, past their grace period (utils/stickerAssets.ts).
-  const stickers = cleanupUnusedStickerAssets(dryRun);
+  const stickers = await cleanupUnusedStickerAssets(dryRun);
   deletedFiles += stickers.deletedFiles;
   freedBytes += stickers.freedBytes;
   errors.push(...stickers.errors);
@@ -385,7 +357,7 @@ export function cleanupStorage(dryRun: boolean): CleanupResult {
   };
 }
 
-export function cleanupOldMedia(maxAgeDays: number, dryRun: boolean): CleanupResult {
+export async function cleanupOldMedia(maxAgeDays: number, dryRun: boolean): Promise<CleanupResult> {
   const db = getDb();
   const cutoff = Date.now() - maxAgeDays * 24 * 60 * 60 * 1000;
   const profileReferenced = getProfileReferencedFilenames();
@@ -408,12 +380,12 @@ export function cleanupOldMedia(maxAgeDays: number, dryRun: boolean): CleanupRes
 
     if (!dryRun) {
       try {
-        deleteUploadFile(att.filename);
+        await removeAttachment(att.filename);
         db.delete(schema.attachments)
           .where(eq(schema.attachments.id, att.id))
           .run();
-      } catch (err: any) {
-        errors.push(`Failed to delete old media ${att.id}: ${err.message}`);
+      } catch (err) {
+        errors.push(`Failed to delete old media ${att.id}: ${(err as Error).message}`);
         continue;
       }
     }
@@ -1024,7 +996,7 @@ export async function runFederationJanitor(): Promise<void> {
     if (now - lastStorageCleanupAt >= STORAGE_CLEANUP_INTERVAL_MS) {
       lastStorageCleanupAt = now;
       try {
-        const result = cleanupStorage(false);
+        const result = await cleanupStorage(false);
         if (result.deletedFiles > 0 || result.deletedAttachmentRecords > 0 || result.errors.length > 0) {
           console.log(
             `[storage-janitor] Daily storage sweep: deletedFiles=${result.deletedFiles} freedBytes=${result.freedBytes} deletedAttachmentRecords=${result.deletedAttachmentRecords} errors=${result.errors.length}`,

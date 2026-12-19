@@ -183,11 +183,6 @@
       "count": 7
     }
   },
-  "packages/server/src/utils/storageJanitor.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 5
-    }
-  },
   "packages/server/src/ws/events.ts": {
     "@typescript-eslint/no-unused-vars": {
       "count": 6

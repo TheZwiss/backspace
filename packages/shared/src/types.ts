@@ -509,6 +509,23 @@ export interface Reaction {
 
 // ─── Attachment Types ───────────────────────────────────────────────────────
 
+/** Bytes confirmed by the final store during this attempt. */
+export interface UploadProcessing {
+  loaded: number;
+  total: number;
+  retrying: boolean;
+}
+
+export interface UploadStatus {
+  id: string;
+  /** Only a completed publication returns null. */
+  processing: UploadProcessing | null;
+}
+
+export interface UploadReceipt extends Attachment {
+  processing?: UploadProcessing;
+}
+
 export interface Attachment {
   id: string;
   messageId: string;

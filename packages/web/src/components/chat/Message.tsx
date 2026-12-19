@@ -66,6 +66,8 @@ function PendingAttachmentTile({ transferId }: PendingAttachmentTileProps) {
         loaded={transfer.progress.loaded}
         total={transfer.progress.total}
         state={transfer.state}
+        storageLoaded={transfer.storageLoaded}
+        processingRetrying={transfer.processingRetrying}
         filename={transfer.file.name}
         error={transfer.error?.message}
         onPause={transfer.state === 'active' ? () => pauseUpload(transfer.id) : undefined}

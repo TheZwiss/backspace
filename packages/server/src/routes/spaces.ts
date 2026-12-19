@@ -13,7 +13,6 @@ import crypto from 'crypto';
 import { connectionManager } from '../ws/handler.js';
 import { deleteAttachmentFiles, deleteUploadFile, deleteAttachmentByFilename } from '../utils/fileCleanup.js';
 import { resizeProfileImage } from '../utils/thumbnail.js';
-import { config } from '../config.js';
 import type {
   CreateSpaceRequest,
   UpdateSpaceRequest,
@@ -351,12 +350,10 @@ export async function spaceRoutes(app: FastifyInstance): Promise<void> {
 
     // Resize profile images to optimal dimensions
     if (icon && typeof icon === 'string' && !icon.startsWith('http')) {
-      const filePath = path.join(config.uploadDir, path.basename(icon));
-      await resizeProfileImage(filePath, 'icon');
+      await resizeProfileImage(path.basename(icon), 'icon');
     }
     if (banner && typeof banner === 'string' && !banner.startsWith('http')) {
-      const filePath = path.join(config.uploadDir, path.basename(banner));
-      await resizeProfileImage(filePath, 'banner');
+      await resizeProfileImage(path.basename(banner), 'banner');
     }
 
     return reply.code(201).send(rowToSpace(server));
@@ -640,12 +637,10 @@ export async function spaceRoutes(app: FastifyInstance): Promise<void> {
 
     // Resize profile images to optimal dimensions
     if (icon && typeof icon === 'string' && !icon.startsWith('http')) {
-      const filePath = path.join(config.uploadDir, path.basename(icon));
-      await resizeProfileImage(filePath, 'icon');
+      await resizeProfileImage(path.basename(icon), 'icon');
     }
     if (banner && typeof banner === 'string' && !banner.startsWith('http')) {
-      const filePath = path.join(config.uploadDir, path.basename(banner));
-      await resizeProfileImage(filePath, 'banner');
+      await resizeProfileImage(path.basename(banner), 'banner');
     }
 
     const updated = db.select().from(schema.spaces).where(eq(schema.spaces.id, id)).get();

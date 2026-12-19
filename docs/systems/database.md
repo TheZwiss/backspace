@@ -146,7 +146,7 @@ Migration `0031_personal_stickers` adds only these two tables; message and react
 | personal_stickers | name | text NOT NULL | User’s collection label |
 | personal_stickers | created_at | integer NOT NULL | Epoch ms |
 
-The composite primary key (user_id, sticker_id) makes collection idempotent; one user holds at most 200 rows (`MAX_PERSONAL_STICKERS`, checked by the routes). Removing an entry or deleting its user removes only the association. An asset stays while any collection entry, message or reaction on this instance names it; after that, and once past its grace period, the storage cleanup deletes the row and its file (`cleanupUnusedStickerAssets`). Files live under `UPLOAD_DIR/stickers`, outside the attachment phases and the storage stats.
+The composite primary key (user_id, sticker_id) makes collection idempotent; one user holds at most 200 rows (`MAX_PERSONAL_STICKERS`, checked by the routes). Removing an entry or deleting its user removes only the association. An asset stays while any collection entry, message or reaction on this instance names it; after that, and once past its grace period, the storage cleanup deletes the row and its file (`cleanupUnusedStickerAssets`). Files live under `stickers/` in the active upload store, outside the attachment phases and the storage stats.
 
 ### embeds
 | Column | Type | Notes |

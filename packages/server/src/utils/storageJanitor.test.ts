@@ -131,7 +131,7 @@ describe('cleanupStorage — dm_channels.icon protection', () => {
     writeFile(filename);
     insertDmChannel({ id: 'dm-1', icon: filename });
 
-    const result = cleanupStorage(false);
+    const result = await cleanupStorage(false);
 
     expect(fs.existsSync(path.join(tmpUploadDir, filename))).toBe(true);
     expect(result.deletedFiles).toBe(0);
@@ -150,7 +150,7 @@ describe('cleanupStorage — dm_channels.icon protection', () => {
     insertDmChannel({ id: 'dm-2', icon: filename });
     insertAttachment({ id: 'att-1', filename });
 
-    const result = cleanupStorage(false);
+    const result = await cleanupStorage(false);
 
     // File must remain — referenced by dm_channels.icon (the bug fix)
     expect(fs.existsSync(path.join(tmpUploadDir, filename))).toBe(true);
@@ -170,7 +170,7 @@ describe('cleanupStorage — dm_channels.icon protection', () => {
     writeFile(filename);
     // No dm_channels.icon, no attachments row — pure orphan.
 
-    const result = cleanupStorage(false);
+    const result = await cleanupStorage(false);
 
     expect(fs.existsSync(path.join(tmpUploadDir, filename))).toBe(false);
     expect(result.deletedFiles).toBe(1);
@@ -186,7 +186,7 @@ describe('cleanupStorage — dm_channels.icon protection', () => {
     writeFile(filename);
     insertDmChannel({ id: 'dm-3', icon: filename, deletedAt: Date.now() - 60_000 });
 
-    const result = cleanupStorage(false);
+    const result = await cleanupStorage(false);
 
     expect(fs.existsSync(path.join(tmpUploadDir, filename))).toBe(false);
     expect(result.deletedFiles).toBe(1);
@@ -204,7 +204,7 @@ describe('cleanupStorage — dm_channels.icon protection', () => {
     const orphan = 'unrelated-orphan.png';
     writeFile(orphan);
 
-    const result = cleanupStorage(false);
+    const result = await cleanupStorage(false);
 
     expect(fs.existsSync(path.join(tmpUploadDir, orphan))).toBe(false);
     expect(result.deletedFiles).toBe(1);

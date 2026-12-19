@@ -1490,12 +1490,12 @@ The payload also carries `playable` (video web-playability, computed by the orig
 
 1. SSRF protection: validate sourceUrl hostname matches peerOrigin hostname
 2. Pre-download size check against `maxUploadSizeBytes` from instance settings
-3. Download via `fetch` with streaming pipeline to disk (`Readable.fromWeb` -> `fs.createWriteStream`)
+3. Stream the `safeFetch` response to a local staging file
 4. Post-download size verification (defense in depth)
-5. Generate thumbnail via `sharp` (same as local upload flow)
+5. Generate an optional thumbnail via `sharp` and publish both files through the receiving instance's upload store
 6. Update `attachments` row: `filename = localFilename`, `size`, `thumbnailFilename`
 7. Fallback: if no existing attachment row was found (legacy queue entry), insert a new one
-8. Mark file queue entry as `completed` with `targetFilename`
+8. Mark the queue entry as `completed` with `targetFilename` in the same transaction as the attachment write. If the transaction fails, remove the newly stored files before retrying.
 9. Broadcast `dm_message_updated` to refresh client-side attachment display
 
 ### Size Rejection Flow (`handleSizeRejection`)
@@ -1532,9 +1532,9 @@ When the origin instance receives a `file_rejected` event:
 
 Uses the same backoff schedule as outbox delivery. Max attempts: 10 (`MAX_FILE_ATTEMPTS`). After exceeding max attempts: `status = 'failed'`, `rejectionReason = 'max_attempts_exceeded'`.
 
-### Boundary vs. tus Upload Migration (2026-04)
+### Storage boundary
 
-The `federation_file_queue` worker downloads files from peer instances via plain `fetch` + `Readable.fromWeb` to disk, post-completion. It consumes finished files at `${uploadDir}/${filename}`. Whether a file got there via the legacy multipart endpoint, the current tus endpoint at `/api/files/*`, or any future protocol is invisible to this worker -- its contract is purely with the on-disk filename. No changes were required when the upload protocol changed.
+Peers fetch finished files through `/api/uploads/:filename`. Each instance chooses [local or S3 storage](deployment.md#upload-storage) independently. Bucket details and credentials stay on the host.
 
 ---
 
@@ -1774,7 +1774,7 @@ When a `profile_update` relay carries avatar or banner absolute URLs, the receiv
 2. `safeFetch` with 10s timeout. It validates the target and re-validates the destination of every redirect hop before following it, so the origin check cannot be sidestepped by a peer answering with a 30x.
 3. Content-type validation (`image/*` only)
 4. Size cap (`MAX_PROFILE_ASSET_BYTES`, 8 MiB). A declared `content-length` over the cap is refused before the file is opened; the body is then counted as it streams and the transfer is aborted the moment it exceeds the cap, so a peer cannot answer with an unbounded body.
-5. Stream to temp file (`temp_{snowflake}{ext}`), atomic rename to `{snowflake}{ext}`
+5. Stream to a temporary file and publish it as `{snowflake}{ext}` through the configured store
 6. Store local bare filename in user row
 
 **Fallback:** On any download failure (timeout, HTTP error, non-image content, origin mismatch, refused redirect target, over-cap body), the absolute URL is stored instead. The temp file is unlinked on every failure path. This degrades to the pre-replication behavior — the avatar loads cross-origin from the home instance.

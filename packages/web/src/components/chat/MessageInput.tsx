@@ -49,6 +49,10 @@ function makeFileHandleKey(): string {
   return `up-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
+function readyToSend(transfer: Transfer | undefined): transfer is Transfer {
+  return transfer?.state === 'completed' && !!transfer.attachmentId;
+}
+
 export function MessageInput({ channelId, channelName, placeholder }: MessageInputProps) {
   const { t } = useTranslation(['chat', 'common']);
   // Composer state lives in composerStore (per-channel, persisted)
@@ -112,14 +116,15 @@ export function MessageInput({ channelId, channelName, placeholder }: MessageInp
   const canAttachFiles = isDm === true || hasPermissionBit(channelPerms, PermissionBits.ATTACH_FILES);
 
   // Derive staged transfers from composerStore staged ids + transferStore map
-  const stagedTransfers: Transfer[] = useMemo(() => {
-    const out: Transfer[] = [];
-    for (const tid of composerState.stagedTransferIds) {
-      const t = transfers.get(tid);
-      if (t) out.push(t);
-    }
-    return out;
-  }, [composerState.stagedTransferIds, transfers]);
+  // A reload before the first tus response can leave a staged ID without a
+  // resumable transfer. Keep a removable tile so the draft is never locked.
+  const stagedTransfers = useMemo(() => composerState.stagedTransferIds.map<Transfer>(id =>
+    transfers.get(id) ?? {
+      id, type: 'upload', state: 'failed', tray: false,
+      file: { name: t('chat:message.upload.failed'), size: 0, mimetype: 'application/octet-stream' },
+      progress: { loaded: 0, total: 0 },
+    },
+  ), [composerState.stagedTransferIds, transfers, t]);
 
   const draftText = composerState.draftText;
   const { mentionState, setMentionState, mentionMatches, mentionModel, modelFor,
@@ -308,12 +313,11 @@ export function MessageInput({ channelId, channelName, placeholder }: MessageInp
     if (!trimmed && composer.stagedTransferIds.length === 0) return;
     if (submittedDraft.length > MAX_MESSAGE_LENGTH) return;
 
-    // Block submission when ANY staged transfer is in a non-shippable state
-    // (failed/aborted) — those would prevent the bubble from ever resolving.
-    const hasUnshippable = stagedTransfers.some(
-      (t) => t.state === 'failed' || t.state === 'aborted',
-    );
-    if (hasUnshippable) return;
+    // Both Enter and the button must leave the entire draft in place until
+    // the final store has confirmed every attachment. Never enqueue an early send.
+    const currentTransfers = useTransferStore.getState().transfers;
+    const attachments = composer.stagedTransferIds.map(id => currentTransfers.get(id));
+    if (!attachments.every(readyToSend)) return;
 
     setMentionState(null);
     setActivePopover(null);
@@ -324,7 +328,7 @@ export function MessageInput({ channelId, channelName, placeholder }: MessageInp
       typingTimeoutRef.current = undefined;
     }
 
-    if (stagedTransfers.length === 0) {
+    if (attachments.length === 0) {
       // Consume the draft synchronously; network completion must not erase newer typing.
       clearComposer(channelId);
       try {
@@ -344,15 +348,14 @@ export function MessageInput({ channelId, channelName, placeholder }: MessageInp
       return;
     }
 
-    // Attachment path — stage a pending bubble. The orchestrator dispatches the
-    // actual API call when every transfer reaches state='completed'.
+    // The pending bubble owns the message POST and its retry lifecycle.
     const clientId = crypto.randomUUID();
     const replyToId = chatReplyTo?.id ?? null;
 
     // tusExpiresAt: min across staged transfers, default to 24h from now if absent.
     const now = Date.now();
     const fallbackExpires = now + DEFAULT_TUS_TTL_MS;
-    const expirations = stagedTransfers
+    const expirations = attachments
       .map((t) => t.tusExpiresAt)
       .filter((x): x is number => typeof x === 'number' && x > 0);
     const tusExpiresAt = expirations.length > 0 ? Math.min(...expirations) : fallbackExpires;
@@ -365,7 +368,7 @@ export function MessageInput({ channelId, channelName, placeholder }: MessageInp
       channelId,
       content: trimmed,
       replyToId,
-      transferIds: stagedTransfers.map((t) => t.id),
+      transferIds: composer.stagedTransferIds,
       createdAtLocal: now,
       state: 'sending',
       tusExpiresAt,
@@ -531,20 +534,15 @@ export function MessageInput({ channelId, channelName, placeholder }: MessageInp
     setActivePopover((prev) => (prev === tab ? null : tab));
   }, []);
 
-  // anyActiveOrQueued: a visual indicator something is in flight; pending/paused
-  // bubbles are still allowed to ship (orchestrator handles them).
   const anyActiveOrQueued = stagedTransfers.some(
-    (t) => t.state === 'active' || t.state === 'queued',
+    (t) => t.state === 'active' || t.state === 'queued' || t.state === 'processing',
   );
-  const anyUnshippable = stagedTransfers.some(
-    (t) => t.state === 'failed' || t.state === 'aborted',
-  );
+  const attachmentsReady = composerState.stagedTransferIds.every(id => readyToSend(transfers.get(id)));
   const failedCount = stagedTransfers.filter((t) => t.state === 'failed').length;
 
-  const canSend =
+  const showSend =
     (draftText.trim().length > 0 || stagedTransfers.length > 0) &&
-    !isOverLimit &&
-    !anyUnshippable;
+    !isOverLimit;
 
   // Composer positioning model — IDENTICAL across desktop and mobile.
   // ─────────────────────────────────────────────────────────────────
@@ -921,10 +919,10 @@ export function MessageInput({ channelId, channelName, placeholder }: MessageInp
           </button>
 
           {/* Send button — appears when there's content/attachments to send */}
-          {canSend && (
+          {showSend && (
             <button
               onClick={() => void handleSubmit()}
-              disabled={anyUnshippable}
+              disabled={!attachmentsReady}
               className="w-10 h-10 desktop:w-[34px] desktop:h-[34px] flex items-center justify-center rounded-[6px] bg-accent-primary hover:bg-accent-primary-hover text-white transition-all duration-150 flex-shrink-0 disabled:opacity-50"
               aria-label={t('chat:composer.sendMessage')}
               title={t('chat:composer.send')}

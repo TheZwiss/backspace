@@ -1,15 +1,16 @@
 import { create } from 'zustand';
 import { persist, type PersistStorage, type StorageValue } from 'zustand/middleware';
-import { Upload, type UploadOptions } from 'tus-js-client';
+import { Upload, defaultOptions, type HttpResponse, type UploadOptions } from 'tus-js-client';
 import { resolveTusUrl, tusEndpoint } from '../utils/tusUrl';
-import type { Attachment } from '@backspace/shared';
+import type { UploadReceipt, UploadStatus } from '@backspace/shared';
+import i18n from '../i18n';
 import { useAuthStore } from './authStore';
 import { getTokenForOrigin } from '../utils/crossStoreResolvers';
 import { getHandle, putHandle, ensurePermission, queryHandlePermission } from '../utils/idbHandles';
 
 export type TransferType = 'upload' | 'download';
 export type TransferState =
-  | 'queued' | 'active' | 'paused' | 'completed' | 'failed' | 'aborted';
+  | 'queued' | 'active' | 'processing' | 'paused' | 'completed' | 'failed' | 'aborted';
 
 export interface TransferError {
   message: string;
@@ -34,6 +35,9 @@ export interface Transfer {
   attachmentId?: string;
   attachmentFilename?: string;
   uploaderUserId?: string;
+  /** Multipart bytes confirmed while the browser is still uploading. */
+  storageLoaded?: number;
+  processingRetrying?: boolean;
 
   // Download-specific
   sourceUrl?: string;
@@ -93,6 +97,27 @@ function uuid(): string {
   return crypto.randomUUID();
 }
 
+const MIB = 1024 * 1024;
+const SMALL_CHUNK = 5 * MIB;
+
+function tusTransferOptions(size: number): UploadOptions {
+  return {
+    retryDelays: [0, 1000, 3000, 5000, 10_000],
+    chunkSize: size >= 64 * MIB ? 32 * MIB : SMALL_CHUNK,
+    onShouldRetry(error, attempt, options) {
+      // Some reverse proxies only accept the previous request size. tus probes
+      // the offset on retry, so we can shrink the next PATCH without restarting.
+      // A 413 on POST rejects the whole file and must still reach the user.
+      if (error.originalResponse?.getStatus() === 413 && error.originalRequest.getMethod() === 'PATCH' &&
+          (options.chunkSize ?? 0) > SMALL_CHUNK) {
+        options.chunkSize = SMALL_CHUNK;
+        return true;
+      }
+      return defaultOptions.onShouldRetry?.(error, attempt, options) ?? false;
+    },
+  };
+}
+
 // Live tus Upload instances — keyed by transferId. Not serializable, never persisted.
 const liveUploads = new Map<string, Upload>();
 
@@ -150,6 +175,59 @@ export const useTransferStore = create<TransferStore>()(
           if (present) next.add(id); else next.delete(id);
           return { hasInMemoryFile: next };
         });
+      };
+
+      const afterUploadResponse = (id: string, res: HttpResponse) => {
+        const t = get().get(id);
+        if (!t) return;
+        const location = res.getHeader('Location');
+        if (location && !t.tusUploadUrl) {
+          const expires = res.getHeader('Upload-Expires');
+          const expiresMs = expires ? new Date(expires).getTime() : Date.now() + 24 * 60 * 60 * 1000;
+          get().setTusUrl(id, resolveTusUrl(location, t.origin), expiresMs);
+        }
+        const raw = res.getHeader('Upload-Storage-Bytes');
+        if (!raw || !/^\d+$/.test(raw)) return;
+        const storageLoaded = Number(raw);
+        if (storageLoaded > t.file.size || t.storageLoaded === storageLoaded) return;
+        set(s => {
+          const current = s.transfers.get(id);
+          if (!current || (current.state !== 'queued' && current.state !== 'active')) return s;
+          const transfers = new Map(s.transfers);
+          transfers.set(id, { ...current, storageLoaded });
+          return { transfers };
+        });
+      };
+
+      // The final PATCH can acknowledge a durable local copy. Publish the
+      // receipt and its state together so a subscriber cannot send prematurely.
+      const finishUpload = (id: string, body: string) => {
+        try {
+          const receipt = JSON.parse(body) as UploadReceipt;
+          if (!receipt.id || !receipt.filename) throw new Error('Invalid upload receipt');
+          const processing = receipt.processing;
+          set(s => {
+            const t = s.transfers.get(id);
+            if (!t || t.state === 'aborted') return s;
+            const next = new Map(s.transfers);
+            next.set(id, {
+              ...t, attachmentId: receipt.id, attachmentFilename: receipt.filename,
+              state: processing ? 'processing' : 'completed',
+              storageLoaded: undefined,
+              processingRetrying: processing?.retrying,
+              progress: { loaded: processing?.loaded ?? t.file.size, total: t.file.size },
+            });
+            return { transfers: next };
+          });
+          if (processing) scheduleProcessingPoll(get().get(id)?.origin ?? '');
+        } catch (e) {
+          const message = e instanceof Error ? e.message : 'Could not parse upload response';
+          get().setError(id, { message, permanent: true });
+        } finally {
+          liveUploads.delete(id);
+          liveUploadFiles.delete(id);
+          setInMemoryRef(id, false);
+        }
       };
 
       return ({
@@ -254,43 +332,19 @@ export const useTransferStore = create<TransferStore>()(
 
         const tusOpts: UploadOptions = {
           endpoint,
-          retryDelays: [0, 1000, 3000, 5000, 10_000],
+          ...tusTransferOptions(file.size),
           metadata: {
             filename: fileLike.name,
             filetype: fileLike.mimetype,
           },
-          chunkSize: 5 * 1024 * 1024,
           headers: { Authorization: `Bearer ${token}` },
           onProgress: (loaded: number) => {
             get().updateProgress(id, loaded);
             const t = get().get(id);
             if (t?.state === 'queued') get().setState_(id, 'active');
           },
-          onAfterResponse: (_req, res) => {
-            // res.getHeader returns string | undefined per tus-js-client v4 types.
-            const location = res.getHeader('Location');
-            const expires = res.getHeader('Upload-Expires');
-            if (location && !get().get(id)?.tusUploadUrl) {
-              const expiresMs = expires ? new Date(expires).getTime() : Date.now() + 24 * 60 * 60 * 1000;
-              get().setTusUrl(id, resolveTusUrl(location, opts.origin), expiresMs);
-            }
-          },
-          onSuccess: (payload) => {
-            try {
-              const body = payload.lastResponse?.getBody?.() ?? '';
-              const att = JSON.parse(body) as Attachment;
-              get().setAttachmentRef(id, att.id, att.filename);
-              get().setState_(id, 'completed');
-              get().updateProgress(id, fileLike.size);
-            } catch (e) {
-              const msg = e instanceof Error ? e.message : 'Could not parse upload response';
-              get().setError(id, { message: msg, permanent: true });
-            } finally {
-              liveUploads.delete(id);
-              liveUploadFiles.delete(id);
-              setInMemoryRef(id, false);
-            }
-          },
+          onAfterResponse: (_req, res) => afterUploadResponse(id, res),
+          onSuccess: payload => finishUpload(id, payload.lastResponse?.getBody?.() ?? ''),
           onError: (err: Error) => {
             const msg = err.message ?? 'Upload error';
             // Treat 4xx as permanent (no retry past tus's own retry chain).
@@ -335,6 +389,7 @@ export const useTransferStore = create<TransferStore>()(
       },
 
       pauseUpload: (id) => {
+        if (get().get(id)?.state === 'processing') return;
         const u = liveUploads.get(id);
         if (u) {
           // abort(false) keeps server-side state — resumable.
@@ -346,7 +401,7 @@ export const useTransferStore = create<TransferStore>()(
 
       resumeUpload: async (id) => {
         const t = get().get(id);
-        if (!t || t.type !== 'upload') return;
+        if (!t || t.type !== 'upload' || t.state === 'processing') return;
 
         const token = getTokenForOrigin(t.origin ?? '');
         if (!token) {
@@ -405,6 +460,7 @@ export const useTransferStore = create<TransferStore>()(
               tusExpiresAt: undefined,
               attachmentId: undefined,
               attachmentFilename: undefined,
+              storageLoaded: undefined,
               error: undefined,
               progress: { loaded: 0, total: blob!.size },
             });
@@ -420,8 +476,7 @@ export const useTransferStore = create<TransferStore>()(
 
         const tusOpts: UploadOptions = {
           endpoint: tusEndpoint(t.origin),
-          retryDelays: [0, 1000, 3000, 5000, 10_000],
-          chunkSize: 5 * 1024 * 1024,
+          ...tusTransferOptions(blob.size),
           headers: { Authorization: `Bearer ${token}` },
           ...(resumeUrl
             ? { uploadUrl: resumeUrl }
@@ -431,32 +486,8 @@ export const useTransferStore = create<TransferStore>()(
             const cur = get().get(id);
             if (cur?.state !== 'active') get().setState_(id, 'active');
           },
-          onAfterResponse: (_req, res) => {
-            // Capture the new Location for fresh sessions; resume reuses the existing one.
-            if (canResume) return;
-            const location = res.getHeader('Location');
-            const expires = res.getHeader('Upload-Expires');
-            if (location && !get().get(id)?.tusUploadUrl) {
-              const expiresMs = expires ? new Date(expires).getTime() : Date.now() + 24 * 60 * 60 * 1000;
-              get().setTusUrl(id, resolveTusUrl(location, t.origin), expiresMs);
-            }
-          },
-          onSuccess: (payload) => {
-            try {
-              const body = payload.lastResponse?.getBody?.() ?? '';
-              const att = JSON.parse(body) as Attachment;
-              get().setAttachmentRef(id, att.id, att.filename);
-              get().setState_(id, 'completed');
-              get().updateProgress(id, blob!.size);
-            } catch (e) {
-              const msg = e instanceof Error ? e.message : 'Upload completed but parse failed';
-              get().setError(id, { message: msg, permanent: true });
-            } finally {
-              liveUploads.delete(id);
-              liveUploadFiles.delete(id);
-              setInMemoryRef(id, false);
-            }
-          },
+          onAfterResponse: (_req, res) => afterUploadResponse(id, res),
+          onSuccess: payload => finishUpload(id, payload.lastResponse?.getBody?.() ?? ''),
           onError: (err: Error) => {
             const msg = err.message ?? 'Upload error';
             const permanent = /\b4\d\d\b/.test(msg);
@@ -688,7 +719,7 @@ export const useTransferStore = create<TransferStore>()(
       storage: mapAwareStorage,
       version: 1,
       // Only persist transfers that are meaningful to rehydrate:
-      //   - completed uploads waiting for the deferred POST (have attachmentId)
+      //   - processing and completed uploads with a server receipt (have attachmentId)
       //   - in-flight uploads with a tusUploadUrl (resumable on reload)
       //   - failed transfers (user may want to retry / discard)
       // Drop active in-flight without a tusUrl (their state is lost), drop aborted (user discarded).
@@ -736,6 +767,10 @@ async function normalizeRehydratedTransfers(): Promise<void> {
   const transfers = Array.from(store.transfers.values());
 
   for (const t of transfers) {
+    if (t.state === 'processing') {
+      scheduleProcessingPoll(t.origin ?? '');
+      continue;
+    }
     // 1) Demote any leaked 'active' state — no live worker exists post-reload.
     if (t.state === 'active') {
       store.setState_(t.id, 'paused');
@@ -788,5 +823,81 @@ async function normalizeRehydratedTransfers(): Promise<void> {
         // Resume to retry through the normal path.
       }
     }
+  }
+}
+
+// One in-flight poll per instance, shared by every file in every composer.
+// Re-read both the session token and the transfer list on each pass so
+// reconnects, aborts and removals require no per-transfer timers.
+const pollingOrigins = new Set<string>();
+
+function scheduleProcessingPoll(origin: string): void {
+  if (pollingOrigins.has(origin)) return;
+  pollingOrigins.add(origin);
+  setTimeout(() => void pollProcessing(origin), 750);
+}
+
+async function pollProcessing(origin: string): Promise<void> {
+  const transfers = Array.from(useTransferStore.getState().transfers.values()).filter(
+    t => t.state === 'processing' && t.attachmentId && (t.origin ?? '') === origin,
+  );
+  if (!transfers.length) {
+    pollingOrigins.delete(origin);
+    return;
+  }
+  let delay = 1000;
+  try {
+    const token = getTokenForOrigin(origin);
+    if (!token) {
+      // A restored remote instance may still be connecting.
+      delay = 3000;
+      return;
+    }
+    for (let i = 0; i < transfers.length; i += 50) {
+      const batch = transfers.slice(i, i + 50);
+      const url = new URL('status', tusEndpoint(origin));
+      url.searchParams.set('ids', batch.map(t => t.attachmentId).join(','));
+      const response = await fetch(url, {
+        headers: { Authorization: `Bearer ${token}` },
+        cache: 'no-store', signal: AbortSignal.timeout(10_000),
+      });
+      if (!response.ok) {
+        if (response.status === 401 || response.status === 403) {
+          for (const t of batch) {
+            const store = useTransferStore.getState();
+            if (store.get(t.id)?.state === 'processing') {
+              store.setError(t.id, { message: i18n.t('errors:unauthorized'), permanent: true });
+            }
+          }
+        }
+        delay = 3000;
+        continue;
+      }
+      const statuses: UploadStatus[] = await response.json();
+      const byId = new Map(statuses.map(status => [status.id, status.processing]));
+      const current = useTransferStore.getState().transfers;
+      const updates = new Map<string, Transfer>();
+      for (const submitted of batch) {
+        const t = current.get(submitted.id);
+        if (t?.state !== 'processing' || !t.attachmentId || t.attachmentId !== submitted.attachmentId) continue;
+        const progress = byId.get(t.attachmentId);
+        if (progress === undefined) {
+          updates.set(t.id, { ...t, state: 'failed', error: { message: i18n.t('errors:file_not_found'), permanent: true } });
+        } else if (progress === null) {
+          updates.set(t.id, { ...t, state: 'completed', processingRetrying: undefined,
+            progress: { loaded: t.file.size, total: t.file.size } });
+        } else if (progress.loaded !== t.progress.loaded || progress.retrying !== t.processingRetrying) {
+          updates.set(t.id, { ...t, processingRetrying: progress.retrying,
+            progress: { loaded: progress.loaded, total: progress.total } });
+        }
+      }
+      // Don't re-render composers or persist the entire history for unchanged polls.
+      if (updates.size) useTransferStore.setState({ transfers: new Map([...current, ...updates]) });
+    }
+  } catch {
+    // Network interruptions don't invalidate a receipt or require another PATCH.
+    delay = 3000;
+  } finally {
+    setTimeout(() => void pollProcessing(origin), delay);
   }
 }

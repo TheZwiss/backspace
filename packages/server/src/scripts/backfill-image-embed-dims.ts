@@ -9,15 +9,13 @@
  * Run from the running container:
  *   docker exec backspace node dist/scripts/backfill-image-embed-dims.js
  */
-import fs from 'fs';
-import path from 'path';
 import { initDatabase, getRawDb, schema } from '../db/index.js';
 import { probeRemoteImageDimensions } from '../utils/embedResolver.js';
 import { extractUrls } from '../utils/embedResolver.js';
 import { classifyUrl } from '../utils/embedClassifier.js';
 import { probeImageDimensions } from '../utils/thumbnail.js';
 import { generateSnowflake } from '../utils/snowflake.js';
-import { config } from '../config.js';
+import { withLocalUpload } from '../storage/index.js';
 
 const CONCURRENCY = 4;
 
@@ -120,7 +118,7 @@ async function main(): Promise<void> {
   }
 
   // ── Pass 3: image attachments missing dimensions ─────────────────────────
-  // Probe local files directly (the upload sits on the same filesystem). The
+  // Probe stored uploads through the configured backend. The
   // `failOn: 'none'` flag in `probeImageDimensions` handles animated GIFs
   // whose default sharp probe was failing on frame-data validation.
   const nullDimAttachments = db.prepare(
@@ -132,19 +130,10 @@ async function main(): Promise<void> {
   let attachmentSuccesses = 0;
   let attachmentSkipped = 0;
   for (const a of nullDimAttachments) {
-    const filepath = path.join(config.uploadDir, a.filename);
-    if (!fs.existsSync(filepath)) {
-      // Federated remote attachments live on the source instance, not here.
-      // Their dims need to be backfilled from the source side, or via the
-      // federation file-replication path. Skip silently.
-      attachmentSkipped++;
-      continue;
-    }
-    const dims = await probeImageDimensions(filepath);
-    if (dims) {
-      updateAttachment.run(dims.width, dims.height, a.id);
-      attachmentSuccesses++;
-    }
+    const dims = await withLocalUpload(a.filename, probeImageDimensions);
+    if (!dims) { attachmentSkipped++; continue; }
+    updateAttachment.run(dims.width, dims.height, a.id);
+    attachmentSuccesses++;
   }
   console.log(`[backfill] attachments updated=${attachmentSuccesses}, skipped (file not local)=${attachmentSkipped}`);
 
@@ -165,13 +154,10 @@ async function main(): Promise<void> {
   for (const e of localUploadEmbeds) {
     const match = e.url.match(/\/api\/uploads\/([^/?#]+)/);
     if (!match || !match[1]) { localEmbedSkipped++; continue; }
-    const filepath = path.join(config.uploadDir, match[1]);
-    if (!fs.existsSync(filepath)) { localEmbedSkipped++; continue; }
-    const dims = await probeImageDimensions(filepath);
-    if (dims) {
-      updateEmbedDims.run(dims.width, dims.height, e.id);
-      localEmbedSuccesses++;
-    }
+    const dims = await withLocalUpload(match[1], probeImageDimensions);
+    if (!dims) { localEmbedSkipped++; continue; }
+    updateEmbedDims.run(dims.width, dims.height, e.id);
+    localEmbedSuccesses++;
   }
   console.log(`[backfill] local-upload embeds updated=${localEmbedSuccesses}, skipped (no local file)=${localEmbedSkipped}`);
 

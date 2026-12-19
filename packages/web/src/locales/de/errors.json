@@ -100,6 +100,7 @@
   "content_too_long": "Nachrichten dürfen höchstens {{max}} Zeichen lang sein.",
   "reply_target_invalid": "Die Nachricht, auf die du antwortest, ist nicht verfügbar.",
   "attachment_invalid": "Einer der Anhänge ist ungültig oder wurde bereits verwendet.",
+  "attachment_processing": "Warte vor dem Senden, bis der Anhang verarbeitet wurde.",
   "message_create_failed": "Die Nachricht konnte nicht gesendet werden. Versuche es noch einmal.",
   "message_update_failed": "Die Nachricht konnte nicht geändert werden. Versuche es noch einmal.",
   "message_not_found": "Diese Nachricht wurde nicht gefunden.",

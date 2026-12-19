@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { uploadStore } from '../../storage/index.js';
 import { config } from '../../config.js';
 import { getDb, schema } from '../../db/index.js';
 import { deleteUploadFile } from '../../utils/fileCleanup.js';
@@ -163,9 +164,9 @@ export async function downloadProfileAsset(
   const ext = path.extname(new URL(url).pathname) || '.webp';
   const localId = generateSnowflake();
   const finalFilename = `${localId}${ext}`;
-  const tempFilename = `temp_${localId}${ext}`;
-  const tempPath = path.join(config.uploadDir, tempFilename);
-  const finalPath = path.join(config.uploadDir, finalFilename);
+  const tempFilename = `temp_${localId}.part`;
+  const stagingDir = config.storage?.backend === 's3' ? config.tusUploadDir : config.uploadDir;
+  const tempPath = path.join(stagingDir, tempFilename);
 
   try {
     // safeFetch, not fetch: the hostname check above constrains the FIRST hop
@@ -195,7 +196,7 @@ export async function downloadProfileAsset(
     }
 
     // Ensure upload directory exists
-    fs.mkdirSync(config.uploadDir, { recursive: true });
+    fs.mkdirSync(stagingDir, { recursive: true });
 
     // Stream to temp file, counting bytes, so the cap is enforced on what
     // actually arrives rather than on what the peer said it would send. The
@@ -217,8 +218,7 @@ export async function downloadProfileAsset(
     const writeStream = fs.createWriteStream(tempPath);
     await pipeline(nodeStream, writeStream);
 
-    // Atomic rename
-    fs.renameSync(tempPath, finalPath);
+    await uploadStore().commit(finalFilename, tempPath);
 
     return finalFilename;
   } catch (err) {

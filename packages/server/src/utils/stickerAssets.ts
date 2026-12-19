@@ -1,16 +1,24 @@
 import fs from 'fs';
 import path from 'path';
-import { inArray, like, lt } from 'drizzle-orm';
+import { eq, like, lt } from 'drizzle-orm';
 import { stickerIdOf } from '@backspace/shared/src/stickers.js';
+import { uploadStore } from '../storage/index.js';
 import { config } from '../config.js';
 import { getDb, schema } from '../db/index.js';
 
-/**
- * Sticker assets live in their own directory under the upload directory, one
- * immutable WebP per content hash. The attachment janitor reads only the top
- * level of the upload directory, so it never sees these files; they are
- * removed by `cleanupUnusedStickerAssets` below.
- */
+// Stickers have a separate namespace and reference scan from attachments.
+export function stickerKey(id: string): string {
+  return `stickers/${id}.webp`;
+}
+
+// Reserve candidates synchronously with the reference scan. Collect must
+// treat them as gone and re-upload must wait until DELETE has finished.
+const pendingDeletes = new Map<string, Promise<void>>();
+
+export function stickerDeletion(id: string): Promise<void> | undefined {
+  return pendingDeletes.get(id);
+}
+
 export function stickerAssetDir(): string {
   return path.join(config.uploadDir, 'stickers');
 }
@@ -64,21 +72,10 @@ export interface StickerCleanupResult {
   errors: string[];
 }
 
-function fileSize(filePath: string): number {
-  try {
-    return fs.statSync(filePath).size;
-  } catch {
-    return 0;
-  }
-}
-
 /**
  * Remove the assets nothing on this instance names any more (see
  * `getReferencedStickerIds`) once they are past the grace period, and the
  * temporary files of uploads that never finished.
- *
- * Synchronous from the reference scan to the last unlink, so no upload or
- * collect request runs in between: both write their rows without awaiting.
  *
  * A sticker sent only to a space hosted on another instance is not stored
  * here, so it does not keep its asset: once its sender removes it from their
@@ -86,36 +83,42 @@ function fileSize(filePath: string): number {
  * other instance shows a missing image. See docs/systems/uploads.md,
  * "Personal stickers".
  */
-export function cleanupUnusedStickerAssets(dryRun: boolean, now: number = Date.now()): StickerCleanupResult {
+export async function cleanupUnusedStickerAssets(dryRun: boolean, now: number = Date.now()): Promise<StickerCleanupResult> {
   const db = getDb();
   const result: StickerCleanupResult = { deletedFiles: 0, freedBytes: 0, errors: [] };
   const referenced = getReferencedStickerIds();
   const candidates = db.select({ id: schema.stickerAssets.id }).from(schema.stickerAssets)
     .where(lt(schema.stickerAssets.createdAt, now - STICKER_ASSET_GRACE_MS)).all()
     .map(row => row.id)
-    .filter(id => !referenced.has(id));
+    .filter(id => !referenced.has(id) && !pendingDeletes.has(id));
 
+  // Queue one at a time to bound outstanding requests on large collections.
+  let sweep = Promise.resolve();
   for (const id of candidates) {
-    const filePath = stickerAssetPath(id);
-    const size = fileSize(filePath);
-    if (!dryRun) {
+    sweep = sweep.then(async () => {
       try {
-        fs.rmSync(filePath, { force: true });
+        const key = stickerKey(id);
+        const size = await uploadStore().size(key);
+        if (!dryRun) {
+          if (size !== null) await uploadStore().remove(key);
+          db.delete(schema.stickerAssets).where(eq(schema.stickerAssets.id, id)).run();
+        }
+        if (size) {
+          result.deletedFiles += 1;
+          result.freedBytes += size;
+        }
       } catch (err) {
         result.errors.push(`Failed to delete sticker ${id}: ${(err as Error).message}`);
-        continue;
+      } finally {
+        if (!dryRun) pendingDeletes.delete(id);
       }
-    }
-    if (size > 0) result.deletedFiles += 1;
-    result.freedBytes += size;
+    });
+    if (!dryRun) pendingDeletes.set(id, sweep);
   }
-  if (!dryRun) {
-    // Chunked: SQLite caps the number of bound parameters in one statement.
-    for (let start = 0; start < candidates.length; start += 500) {
-      db.delete(schema.stickerAssets).where(inArray(schema.stickerAssets.id, candidates.slice(start, start + 500))).run();
-    }
-  }
+  await sweep;
 
+  // Only the local backend uses temporary sticker files.
+  if (config.storage?.backend === 's3') return result;
   let names: string[];
   try {
     names = fs.readdirSync(stickerAssetDir());

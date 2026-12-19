@@ -1,7 +1,9 @@
 import { useState, useRef, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useTransferStore, type Transfer } from '../../stores/transferStore';
+import { useComposerStore } from '../../stores/composerStore';
 import { useFormatters } from '../../i18n/formatters';
+import { transferProgress } from '../../utils/transferProgress';
 
 export function TransferIndicator() {
   const { t } = useTranslation(['uploads', 'common']);
@@ -21,7 +23,18 @@ export function TransferIndicator() {
   const pauseDl = useTransferStore((s) => s.pauseDownload);
   const resumeDl = useTransferStore((s) => s.resumeDownload);
   const abortDl = useTransferStore((s) => s.abortDownload);
-  const remove = useTransferStore((s) => s.remove);
+  const dismiss = (transfer: Transfer) => {
+    // Clearing the tray must not remove a staged attachment from its draft.
+    if (transfer.channelId && useComposerStore.getState().get(transfer.channelId).stagedTransferIds.includes(transfer.id)) {
+      useTransferStore.setState(s => {
+        const transfers = new Map(s.transfers);
+        transfers.set(transfer.id, { ...transfer, tray: false });
+        return { transfers };
+      });
+    } else {
+      useTransferStore.getState().remove(transfer.id);
+    }
+  };
 
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -44,7 +57,7 @@ export function TransferIndicator() {
   }, [open]);
 
   const active = visible.filter(
-    (t) => t.state === 'active' || t.state === 'paused' || t.state === 'queued',
+    (t) => t.state === 'active' || t.state === 'processing' || t.state === 'paused' || t.state === 'queued',
   );
   const failed = visible.some((t) => t.state === 'failed');
   const idle = visible.length === 0;
@@ -90,7 +103,7 @@ export function TransferIndicator() {
               onClick={() =>
                 visible
                   .filter((t) => t.state === 'completed' || t.state === 'aborted')
-                  .forEach((t) => remove(t.id))
+                  .forEach(dismiss)
               }
               className="text-txt-tertiary hover:text-txt-primary transition-colors"
             >
@@ -113,7 +126,7 @@ export function TransferIndicator() {
                   else void resumeDl(t.id);
                 }}
                 onAbort={() => (t.type === 'upload' ? abort(t.id) : abortDl(t.id))}
-                onDismiss={() => remove(t.id)}
+                onDismiss={() => dismiss(t)}
               />
             ))}
           </div>
@@ -133,11 +146,13 @@ interface TransferRowProps {
 
 function TransferRow({ transfer, onPause, onResume, onAbort, onDismiss }: TransferRowProps) {
   const { t } = useTranslation(['uploads', 'common']);
-  const { formatBytes } = useFormatters();
-  const pct =
-    transfer.progress.total > 0
-      ? Math.min(100, Math.round((transfer.progress.loaded / transfer.progress.total) * 100))
-      : 0;
+  const { formatBytes, formatPercent } = useFormatters();
+  const { percent: pct, finalizing } = transferProgress(
+    transfer.type, transfer.state, transfer.progress.loaded, transfer.progress.total,
+  );
+  const storagePct = transfer.state === 'active' && transfer.storageLoaded !== undefined
+    ? transferProgress('upload', 'processing', transfer.storageLoaded, transfer.progress.total).percent
+    : undefined;
   const barColor =
     transfer.state === 'failed'
       ? 'bg-accent-rose'
@@ -153,8 +168,13 @@ function TransferRow({ transfer, onPause, onResume, onAbort, onDismiss }: Transf
         <span className="text-txt-primary truncate flex-1">{transfer.file.name}</span>
       </div>
       <div className="mt-1 h-[3px] bg-surface-input rounded overflow-hidden">
-        <div className={`h-full ${barColor} transition-[width]`} style={{ width: `${pct}%` }} />
+        <div className={`h-full ${barColor} transition-[width] ${finalizing ? 'motion-safe:animate-pulse' : ''}`} style={{ width: `${pct}%` }} />
       </div>
+      {storagePct !== undefined && (
+        <div className="mt-1 text-[10px] text-txt-secondary tabular-nums">
+          {t('uploads:transfers.status.processing', { percent: formatPercent(storagePct) })}
+        </div>
+      )}
       <div className="mt-1 flex justify-between items-center text-[10px] text-txt-tertiary gap-2">
         <span className="truncate">
           {transfer.state === 'completed'
@@ -163,13 +183,19 @@ function TransferRow({ transfer, onPause, onResume, onAbort, onDismiss }: Transf
             ? t('uploads:transfers.status.failed', { reason: transfer.error?.message ?? t('common:states.unknown') })
             : transfer.state === 'aborted'
             ? t('uploads:transfers.status.aborted')
+            : transfer.state === 'processing'
+            ? transfer.processingRetrying
+              ? t('uploads:transfers.status.retrying')
+              : t('uploads:transfers.status.processing', { percent: formatPercent(pct) })
+            : finalizing
+            ? t('uploads:transfers.status.finalizing')
             : t('uploads:transfers.status.progress', {
                 loaded: formatBytes(transfer.progress.loaded),
                 total: formatBytes(transfer.progress.total),
               })}
         </span>
         <span className="flex gap-2 flex-shrink-0">
-          {transfer.state === 'active' && (
+          {transfer.state === 'active' && !finalizing && (
             <button onClick={onPause} className="hover:text-txt-primary transition-colors">
               {t('common:actions.pause')}
             </button>
