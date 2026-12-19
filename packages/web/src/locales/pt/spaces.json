@@ -532,10 +532,10 @@
       },
       "left": "Você saiu do espaço",
       "leaveFailed": "Falha ao sair do espaço",
-      "unreadMessages_one": "{{count}} mensagem não lida",
-      "unreadMessages_many": "{{count}} mensagens não lidas",
-      "unreadMessages_other": "{{count}} mensagens não lidas",
-      "unreadMessagesOver99": "Mais de 99 mensagens não lidas"
+      "unreadMentions_one": "{{count}} menção não lida",
+      "unreadMentions_many": "{{count}} menções não lidas",
+      "unreadMentions_other": "{{count}} menções não lidas",
+      "unreadMentionsOver99": "Mais de 99 menções não lidas"
     },
     "dmList": {
       "explore": "Explorar",
@@ -570,7 +570,16 @@
     "dmUnreadMessages_one": "{{count}} mensagem direta não lida",
     "dmUnreadMessages_many": "{{count}} mensagens diretas não lidas",
     "dmUnreadMessages_other": "{{count}} mensagens diretas não lidas",
-    "dmUnreadMessagesOver99": "Mais de 99 mensagens diretas não lidas"
+    "dmUnreadMessagesOver99": "Mais de 99 mensagens diretas não lidas",
+    "dmPins": {
+      "pin": "Fixar na barra lateral",
+      "unpin": "Desafixar da barra lateral",
+      "limitReached": "Você pode fixar até {{max}} conversas."
+    },
+    "friendRequests_one": "{{count}} solicitação de amizade pendente",
+    "friendRequests_many": "{{count}} solicitações de amizade pendentes",
+    "friendRequests_other": "{{count}} solicitações de amizade pendentes",
+    "friendRequestsOver99": "Mais de 99 solicitações de amizade pendentes"
   },
   "channels": {
     "loading": "Carregando canais",

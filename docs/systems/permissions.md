@@ -723,7 +723,7 @@ token as `@RoleName` and paints `@everyone` and `@here`, as the sent message
 does.
 
 Covered by `routes/messages.massMentions.test.ts`,
-`utils/notificationFilters.test.ts`, `utils/mentionTokens.test.ts`,
+`utils/messageAlerts.test.ts`, `utils/mentionTokens.test.ts`,
 `chat/composerMentions.test.ts`, `chat/MassMentionBadge.test.tsx` and
 `stores/spaceStore.reducedRoles.test.ts`.
 

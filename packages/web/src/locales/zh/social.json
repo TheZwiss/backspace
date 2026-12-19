@@ -79,5 +79,9 @@
     "online": "在线 — {{n}}",
     "offline": "离线 — {{n}}"
   },
-  "instanceNotConnected": "未连接到 {{host}}。请重新连接后再试。"
+  "instanceNotConnected": "未连接到 {{host}}。请重新连接后再试。",
+  "notifications": {
+    "friendRequestTitle": "好友申请",
+    "friendRequestBody": "{{name}} 向你发送了好友申请"
+  }
 }

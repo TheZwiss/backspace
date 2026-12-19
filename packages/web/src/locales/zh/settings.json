@@ -126,6 +126,7 @@
       "account": "账号",
       "appearance": "外观",
       "voice": "语音与视频",
+      "notifications": "通知",
       "privacy": "隐私",
       "connections": "连接",
       "keybinds": "按键绑定",
@@ -428,5 +429,30 @@
     },
     "version": "版本 {{version}}",
     "allReleases": "GitHub 上的所有版本"
+  },
+  "notifications": {
+    "title": "通知",
+    "device": {
+      "sectionTitle": "此设备",
+      "label": "显示通知",
+      "descriptionBrowser": "当你没有在看 Backspace 窗口时，接收私信、提及、好友申请和通话通知。",
+      "descriptionDesktop": "应用运行期间（包括最小化或在托盘中）接收私信、提及、好友申请和通话通知。"
+    },
+    "status": {
+      "unsupported": "此浏览器无法显示通知。",
+      "blocked": "此网站的通知已被屏蔽。请在浏览器的网站设置中允许通知，然后在这里开启。",
+      "pushActive": "即使 Backspace 已关闭，你也会收到通知。",
+      "pushStarting": "正在连接浏览器的推送服务…",
+      "pushUnavailable": "此浏览器只会在 Backspace 打开时显示通知。",
+      "appleHomeScreen": "在 iPhone 和 iPad 上，请先将 Backspace 添加到主屏幕，然后从那里开启通知。"
+    },
+    "test": {
+      "button": "发送测试通知",
+      "title": "Backspace",
+      "body": "此设备上的通知工作正常。",
+      "sent": "已发送测试通知。如果没有出现，请检查系统是否允许此浏览器发送通知。",
+      "failed": "此浏览器拒绝显示通知。请检查它对此网站的通知权限。"
+    },
+    "whatAlerts": "哪些消息会通知你，需要按空间和频道分别设置：右键点击一个空间，然后选择“通知”。"
   }
 }

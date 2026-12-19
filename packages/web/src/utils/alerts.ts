@@ -4,7 +4,9 @@ import type { RealtimeMessageEvent } from '../stores/chatStore';
 import { getChannelOrigin, isDmChannel, selectMyRoleIdsInChannel, useSpaceStore } from '../stores/spaceStore';
 import { AudioManager } from '../audio/AudioManager';
 import { sendNotification, type NotificationOptions } from '../platform/notifications';
-import { isAlertAllowed, isMessageAlert, type AlertKind } from './notificationFilters';
+import { isPushActiveFor } from '../platform/webPush';
+import { osNotificationsEnabled } from '../stores/desktopNotificationStore';
+import { isAlertAllowed, isMessageAlert, type AlertKind } from '@backspace/shared/src/messageAlerts';
 import { getSfxVolume } from './sfx';
 import { getChannelNotificationPolicy } from '../hooks/useNotificationSettings';
 
@@ -16,9 +18,11 @@ import { getChannelNotificationPolicy } from '../hooks/useNotificationSettings';
  * docs/systems/sounds.md ("Do Not Disturb").
  */
 
-const ALERT_SOUNDS: Record<AlertKind, string> = {
+/** The cue of each alert kind; a friend request has none (sounds.md). */
+const ALERT_SOUNDS: Record<AlertKind, string | null> = {
   message: 'message',
   incoming_call: 'call_ringing',
+  friend_request: null,
 };
 
 /**
@@ -90,20 +94,29 @@ export function playAlertSound(
   kind: AlertKind,
   options: { loop?: boolean } = {},
 ): Promise<AudioBufferSourceNode | null> {
-  if (!alertsAllowed(kind)) return Promise.resolve(null);
-  return AudioManager.getInstance().playSound(ALERT_SOUNDS[kind], {
+  const sound = ALERT_SOUNDS[kind];
+  if (!sound || !alertsAllowed(kind)) return Promise.resolve(null);
+  return AudioManager.getInstance().playSound(sound, {
     loop: options.loop === true,
     volume: getSfxVolume(),
   });
 }
 
-/** Raises the OS notification for an alert kind, unless the gate withholds it. */
+/**
+ * Raises the OS notification for an alert kind, unless the gate withholds it,
+ * OS notifications are off on this device, or the instance at `origin` (the
+ * one the alert came from) pushes to this browser: its push worker shows the
+ * same alert, under a tag that keeps it to one notification (push.md).
+ */
 export function showAlertNotification(
   kind: AlertKind,
   title: string,
   body: string,
-  options?: NotificationOptions,
+  options: NotificationOptions | undefined,
+  origin: string,
 ): void {
   if (!alertsAllowed(kind)) return;
+  if (!osNotificationsEnabled()) return;
+  if (isPushActiveFor(origin)) return;
   sendNotification(title, body, options);
 }

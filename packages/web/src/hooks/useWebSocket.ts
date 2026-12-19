@@ -139,6 +139,7 @@ function buildWsUrl(origin: string): string {
 
 import { buildCallUndeliverableToast } from '../utils/callUndeliverableToast';
 import { peerRejectedToast } from '../utils/peerRejectedToast';
+import { useDmSidebarPinStore } from '../stores/dmSidebarPinStore';
 
 export { buildCallUndeliverableToast };
 
@@ -269,7 +270,7 @@ function handleEvent(origin: string, event: ServerEvent, readyAlreadyDelivered =
       receiveChannelPoke(origin, event.message);
       break;
     case 'channel_unread_count':
-      useUnreadCountStore.getState().updateCounts(origin, event.counts);
+      useUnreadCountStore.getState().updateCounts(origin, event.counts, event.mentionCounts);
       break;
     case 'ready':
       useChannelPokeStore.getState().setHost(origin, event.supportsPoke === true);
@@ -309,6 +310,9 @@ function handleEvent(origin: string, event: ServerEvent, readyAlreadyDelivered =
       // The DM part goes through the merge module, whose pin rule moves a
       // conversation first listed from a sibling to its home copy.
       populateFromReady(origin, event.spaces, event.folders, event.dmChannels, event.spaceLayout, event.layoutUpdatedAt);
+      // DM conversations pinned to the space sidebar: last writer wins, and an
+      // instance holding an older list is sent ours (dm-system.md, "Sidebar pins").
+      useDmSidebarPinStore.getState().merge(origin, { pins: event.dmPins, updatedAt: event.dmPinsUpdatedAt }, true);
       // Pending messages restored at boot wait for the ready that lists their channel.
       notePendingOriginReady(origin);
       // This instance's notification settings for the spaces it hosts, read
@@ -383,7 +387,7 @@ function handleEvent(origin: string, event: ServerEvent, readyAlreadyDelivered =
         }
       }
 
-      useUnreadCountStore.getState().hydrate(origin, event.unreadCounts);
+      useUnreadCountStore.getState().hydrate(origin, event.unreadCounts, event.unreadMentionCounts);
       // Initialize/update unread tracking for this origin (home or remote)
       if (event.readStates) {
         const { channelLastMessageIds, channelOriginMap } = useSpaceStore.getState();
@@ -1359,6 +1363,11 @@ function handleEvent(origin: string, event: ServerEvent, readyAlreadyDelivered =
       // Settings live on the instance that hosts the space, so the socket
       // that delivered the change is the origin they belong to.
       useNotificationSettingsStore.getState().apply(origin, event.setting);
+      break;
+    }
+
+    case 'dm_pins_updated': {
+      useDmSidebarPinStore.getState().merge(origin, { pins: event.pins, updatedAt: event.updatedAt }, false);
       break;
     }
 

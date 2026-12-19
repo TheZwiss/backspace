@@ -29,7 +29,7 @@ import { isDeletedPartnerDm } from '../../utils/dmFormatters';
 import { isFederationGlobeApplicable, isMine, spaceMemberName } from '../../utils/identity';
 import { useCanonicalUserView } from '../../utils/userViewLookup';
 import { useSelfIdInChannel } from '../../utils/channelUser';
-import { mentionsReader } from '../../utils/notificationFilters';
+import { mentionsReader } from '@backspace/shared/src/messageAlerts';
 import {
   isPendingMessage,
   usePendingMessageStore,

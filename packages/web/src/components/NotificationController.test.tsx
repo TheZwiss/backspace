@@ -11,6 +11,7 @@ import { useChatStore } from '../stores/chatStore';
 import { useUIStore } from '../stores/uiStore';
 import { useVoiceStore } from '../stores/voiceStore';
 import { setLanguage } from '../i18n';
+import { useDesktopNotificationStore } from '../stores/desktopNotificationStore';
 
 vi.mock('../audio/AudioManager', () => ({ AudioManager: { getInstance: () => ({}) } }));
 
@@ -50,6 +51,8 @@ beforeEach(() => {
   });
   useChatStore.setState({ realtimeMessageEvents: [] });
   useUIStore.setState({ isMobile: false, mobileStack: [] });
+  // OS notifications are a device setting that starts off in a browser.
+  useDesktopNotificationStore.setState({ enabled: true, permission: 'granted' });
 });
 
 afterEach(() => {
@@ -424,5 +427,74 @@ describe('notification text follows the selected language', () => {
       ['Eingehender Anruf', 'Olle ruft dich an'],
     ]);
     act(() => useVoiceStore.setState({ incomingCall: null }));
+  });
+});
+
+describe('device setting, push hand-off and friend requests', () => {
+  const dmEvent = (id: string) => ({
+    channelId: 'dm',
+    message: { id, channelId: 'dm', userId: 'other', content: 'hello' } as MessageWithUser,
+  });
+
+  it('raises nothing while OS notifications are off on this device', () => {
+    useDesktopNotificationStore.setState({ enabled: false });
+    mount();
+    act(() => vi.advanceTimersByTime(1000));
+    act(() => useChatStore.setState({ realtimeMessageEvents: [dmEvent('m1')] }));
+    expect(BrowserNotification.instances).toHaveLength(0);
+  });
+
+  it('leaves the alert to the push worker of an instance that pushes to this browser', async () => {
+    const webPush = await import('../platform/webPush');
+    vi.spyOn(webPush, 'isPushActiveFor').mockImplementation((origin) => origin === '');
+    mount();
+    act(() => vi.advanceTimersByTime(1000));
+    act(() => useChatStore.setState({ realtimeMessageEvents: [dmEvent('m1')] }));
+    expect(BrowserNotification.instances).toHaveLength(0);
+  });
+
+  it('announces a friend request that arrives during the session, not one already pending', async () => {
+    const { useSocialStore } = await import('../stores/socialStore');
+    const pending = (id: string, name: string) => ({
+      id, fromId: name, toId: 'me', status: 'pending' as const, createdAt: 0,
+      user: { id: name, username: name, displayName: name.toUpperCase() } as User, _instanceOrigin: '',
+    });
+    useSocialStore.setState({ requests: [pending('r1', 'old')] });
+    mount();
+    act(() => vi.advanceTimersByTime(1000));
+    act(() => useSocialStore.setState({ requests: [pending('r1', 'old'), pending('r2', 'ada')] }));
+    expect(BrowserNotification.instances.map((n) => [n.title, n.body])).toEqual([
+      ['Friend request', 'ADA sent you a friend request'],
+    ]);
+    useSocialStore.setState({ requests: [] });
+  });
+
+  it('opens a click carried in the URL once the account and the conversation have loaded', () => {
+    useAuthStore.setState({ user: null });
+    useSpaceStore.setState({ dmChannels: [] });
+    const payload = { v: 1, kind: 'message', tag: 't', userId: 'me', channelId: 'dm', spaceId: null };
+    window.history.replaceState(null, '', `/channels/@me?pushClick=${encodeURIComponent(JSON.stringify({ payload }))}`);
+    const view = mount();
+    expect(window.location.search).toBe('');
+    expect(view.getByTestId('route')).toHaveTextContent('/channels/other/old');
+    act(() => useAuthStore.setState({ user: { id: 'me' } as User }));
+    expect(view.getByTestId('route')).toHaveTextContent('/channels/other/old');
+    act(() => useSpaceStore.setState({ dmChannels: [{ id: 'dm' } as DmChannel] }));
+    expect(view.getByTestId('route')).toHaveTextContent('/channels/@me/dm');
+  });
+
+  it('opens what a push worker click names, through the router', () => {
+    const listeners: Array<(event: MessageEvent) => void> = [];
+    vi.stubGlobal('navigator', Object.assign(Object.create(navigator), {
+      serviceWorker: {
+        addEventListener: (_type: string, listener: (event: MessageEvent) => void) => listeners.push(listener),
+        removeEventListener: vi.fn(),
+        startMessages: vi.fn(),
+      },
+    }));
+    const view = mount();
+    const payload = { v: 1, kind: 'message', tag: 't', userId: 'me', channelId: 'remote-chat', spaceId: 'remote-space' };
+    act(() => listeners.forEach((listener) => listener(new MessageEvent('message', { data: { type: 'backspace-push-click', data: { payload } } }))));
+    expect(view.getByTestId('route')).toHaveTextContent('/channels/remote-space/remote-chat');
   });
 });

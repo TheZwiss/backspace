@@ -277,6 +277,93 @@ export type SpaceLayoutItem =
   | { t: 's'; id: string }
   | { t: 'f'; id: string };
 
+// ─── DM Sidebar Pins ───────────────────────────────────────────────────────
+
+/**
+ * The most DM conversations a user can pin to the space sidebar. Bounds the
+ * stored JSON and the sidebar strip.
+ */
+export const DM_SIDEBAR_PIN_LIMIT = 50;
+
+/** Longest accepted pin key (a federated id or `channel:<id>`). */
+export const DM_SIDEBAR_PIN_KEY_MAX_LENGTH = 200;
+
+/**
+ * The key a pinned DM conversation is stored under: the conversation's
+ * `federatedId`, which every instance holding a copy shares, or
+ * `channel:<id>` for a conversation without one (a group no other instance
+ * holds), whose only copy has that id. dm-system.md, "Sidebar pins".
+ */
+export function dmSidebarPinKey(dm: Pick<DmChannel, 'id' | 'federatedId'>): string {
+  return dm.federatedId ?? `channel:${dm.id}`;
+}
+
+/** Body of `PUT /api/users/@me/dm-pins` and its response. */
+export interface DmSidebarPinsState {
+  pins: string[];
+  updatedAt: number;
+}
+
+// ─── Web Push ──────────────────────────────────────────────────────────────
+
+/** `GET /api/push/config`: the key a browser subscribes with. */
+export interface PushConfigResponse {
+  /** The instance's VAPID public key, base64url (uncompressed P-256 point). */
+  publicKey: string;
+}
+
+/** Body of `PUT /api/push/subscriptions` (a browser `PushSubscription` as JSON). */
+export interface PushSubscriptionRequest {
+  endpoint: string;
+  keys: { p256dh: string; auth: string };
+}
+
+/** Body of `DELETE /api/push/subscriptions`. */
+export interface PushUnsubscribeRequest {
+  endpoint: string;
+}
+
+/**
+ * What an instance pushes, as the service worker receives it. Carries data,
+ * not sentences: the service worker words it in the user's language.
+ * `userId` is the recipient's account on the sending instance; `tag` is the
+ * same for every instance that pushes the same thing, so the browser shows it
+ * once. docs/systems/push.md, "Payload".
+ */
+export type PushPayload =
+  | {
+      v: 1;
+      kind: 'message';
+      tag: string;
+      userId: string;
+      channelId: string;
+      /** Null for a DM. */
+      spaceId: string | null;
+      authorName: string;
+      /** The space channel's name, or the group DM's name; null for a 1-on-1. */
+      channelName: string | null;
+      spaceName: string | null;
+      isGroupDm: boolean;
+      /** The message text, cut short; null when the message is only attachments. */
+      content: string | null;
+      sticker: boolean;
+    }
+  | {
+      v: 1;
+      kind: 'incoming_call';
+      tag: string;
+      userId: string;
+      dmChannelId: string | null;
+      callerName: string;
+    }
+  | {
+      v: 1;
+      kind: 'friend_request';
+      tag: string;
+      userId: string;
+      fromName: string;
+    };
+
 // ─── Channel Types ──────────────────────────────────────────────────────────
 
 export type ChannelType = 'text' | 'voice';
@@ -736,8 +823,8 @@ export interface PresenceIdentity {
 // Server → Client Events
 export type ServerEvent =
   | { type: 'channel_poke'; message: MessageWithUser }
-  | { type: 'ready'; user: User; spaces: SpaceWithChannelsAndMembers[]; dmChannels: DmChannel[]; folders?: SpaceFolder[]; spaceLayout?: SpaceLayoutItem[] | null; layoutUpdatedAt?: number; voiceStates?: Record<string, string[]>; voiceChannelElapsedSeconds?: Record<string, number>; voiceUserStates?: Record<string, { isMuted: boolean; isDeafened: boolean; isCameraOn: boolean; isScreenSharing: boolean }>; supportsPoke?: boolean; unreadCounts?: Record<string, number>; readStates?: ReadState[]; activeCalls?: ActiveCallInfo[]; spaceVoiceStates?: Record<string, { spaceMuted: boolean; spaceDeafened: boolean }>; userActivities?: Record<string, Activity[]>; userActivityIdentities?: Record<string, PresenceIdentity>; rejectedPeerOrigins?: string[]; awaitingApprovalPeerOrigins?: string[]; activePeerOrigins?: string[]; pendingApprovalCount?: number }
-  | { type: 'channel_unread_count'; counts: Record<string, number> }
+  | { type: 'ready'; user: User; spaces: SpaceWithChannelsAndMembers[]; dmChannels: DmChannel[]; folders?: SpaceFolder[]; spaceLayout?: SpaceLayoutItem[] | null; layoutUpdatedAt?: number; dmPins?: string[]; dmPinsUpdatedAt?: number; voiceStates?: Record<string, string[]>; voiceChannelElapsedSeconds?: Record<string, number>; voiceUserStates?: Record<string, { isMuted: boolean; isDeafened: boolean; isCameraOn: boolean; isScreenSharing: boolean }>; supportsPoke?: boolean; unreadCounts?: Record<string, number>; unreadMentionCounts?: Record<string, number>; readStates?: ReadState[]; activeCalls?: ActiveCallInfo[]; spaceVoiceStates?: Record<string, { spaceMuted: boolean; spaceDeafened: boolean }>; userActivities?: Record<string, Activity[]>; userActivityIdentities?: Record<string, PresenceIdentity>; rejectedPeerOrigins?: string[]; awaitingApprovalPeerOrigins?: string[]; activePeerOrigins?: string[]; pendingApprovalCount?: number }
+  | { type: 'channel_unread_count'; counts: Record<string, number>; mentionCounts?: Record<string, number> }
   | { type: 'message_created'; message: MessageWithUser }
   | { type: 'message_updated'; message: MessageWithUser }
   | { type: 'message_deleted'; messageId: string; channelId: string }
@@ -798,6 +885,7 @@ export type ServerEvent =
   | { type: 'category_deleted'; categoryId: string; spaceId: string }
   | { type: 'channel_layout_updated'; spaceId: string; channels: Channel[]; categories: ChannelCategory[] }
   | { type: 'space_layout_updated'; layout: SpaceLayoutItem[]; folders: SpaceFolder[]; updatedAt?: number }
+  | { type: 'dm_pins_updated'; pins: string[]; updatedAt: number }
   // One of the user's notification settings on this instance changed (from
   // any of their sessions here). A setting with level null and not muted was
   // cleared. See docs/systems/websocket.md.

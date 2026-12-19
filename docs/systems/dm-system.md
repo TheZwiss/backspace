@@ -202,6 +202,41 @@ Close and reopen are relayed to all peer instances that hold a copy of the DM:
 
 ---
 
+## Sidebar pins
+
+A user can pin DM conversations to the space sidebar, where they show as
+bubbles between the Backspace button and the spaces, apart from the spaces
+(design-system.md, "Space sidebar DM bubbles"). Unread conversations show
+there too until they are read; a pinned one always shows.
+
+**Key.** A pin names a conversation, not a copy: `dmSidebarPinKey(dm)` in
+`@backspace/shared` is the conversation's `federatedId`, which every instance
+holding a copy shares, or `channel:<id>` for a conversation without one (a
+group no other instance holds, whose only copy has that id). The client's DM
+rows carry the conversation key as `federatedId` (`pinnedDmChannels`), so a
+pin matches whichever copy the client shows. Never a global user id.
+
+**Storage and sync.** Table `user_dm_pins` (database.md), one JSON list per
+account, at most 50 keys (`DM_SIDEBAR_PIN_LIMIT`). The client
+(`stores/dmSidebarPinStore.ts`) writes the whole list with its timestamp to
+every connected instance (`PUT /api/users/@me/dm-pins`), the same contract as
+the space layout: each instance keeps the newest write, `ready` carries
+`dmPins` and `dmPinsUpdatedAt`, the client keeps the newest copy it sees, and
+sends its own back to an instance whose copy is older. An applied write is
+pushed to the user's other sockets on that instance as `dm_pins_updated`
+(websocket.md).
+
+**Lifecycle.** Pinning past the limit is refused with a toast. A pin whose
+conversation is closed or left shows nothing until the conversation comes back
+to the DM list; it is not removed. The list is deleted with the account
+(tombstone).
+
+**UI.** "Pin to sidebar" / "Unpin from sidebar" is in the context menu of
+every DM in the DM list (`dmPinMenuItem`) and of every DM bubble. The mobile
+layout has no space sidebar and shows no bubbles.
+
+---
+
 ## Adding Members to an Existing Group DM
 
 **Endpoint:** `POST /api/dm/:id/members` -- `dm.ts:dmRoutes`

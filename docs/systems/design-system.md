@@ -257,7 +257,7 @@ When introducing a new input or contenteditable surface, no extra work is needed
 
 | Colour | Meaning | Used by |
 |--------|---------|---------|
-| `accent-rose` / `bg-notification` | Someone is waiting on you: unread messages, mentions, pending friend requests | channel unread dots, mobile bottom-nav badges, the space and DM count badges in the space sidebar (`UnreadCountBadge`, dark text; a muted space's badge is `interactive-muted`) |
+| `accent-rose` / `bg-notification` | Someone is waiting on you: unread messages, mentions, pending friend requests | channel unread dots, mobile bottom-nav badges, the space (unread mentions), DM bubble (unread messages) and friend request count badges in the space sidebar (`UnreadCountBadge`, dark text; a muted space's badge is `interactive-muted`) |
 | `accent-amber` | Informational, no one is blocked: an available instance update, pending federation approvals | settings tab and sidebar badges |
 
 A settings section carries a count (`SettingsSection.badgeCount`) when the number
@@ -278,6 +278,25 @@ the amber-means-update rule above, not a bug.
 3-column grid: 312px channel sidebar | main content | 240px members sidebar
 Glass server strip overlays left 72px of channel sidebar.
 Channel sidebar fully opaque with gradient at left edge feeding glass.
+
+### Space sidebar DM bubbles
+
+The strip reads top to bottom: the Backspace button, then, when there are
+any, a divider and the DM bubbles, then the divider, then the spaces and
+folders, then a divider and the add, join and explore buttons. With no bubble
+there is no divider above the conversations, and with no space no divider
+below the space list, so two dividers never stack. The DM bubbles are the conversations
+the user pinned (in pin order) followed by those with unread messages (most
+recent first), each a 40px avatar (a group's icon or `AvatarStack`) with the
+same shape, hover radius and left pill as a space icon (pill: active, hover,
+unread). An unread bubble carries the `UnreadCountBadge` of its conversation;
+a pinned bubble with nothing unread shows a small pin mark in the badge corner
+instead. A 1-on-1 bubble, pinned or unread, shows the partner's status in the
+bottom-right corner: an 8px status dot on a 14px `surface-base` disc, the same
+mark as a space icon's federation badge, drawn outside the bubble's clip. A
+group bubble has no status. A read, unpinned conversation leaves the strip. The Backspace
+button's badge counts pending incoming friend requests, not DMs
+(`FriendRequestBadge`). dm-system.md, "Sidebar pins".
 
 Card lists (Explore's Inner and Outer Space sections, the Friends page's
 discover list) share one class, `.card-grid` in `globals.css`: one full-width

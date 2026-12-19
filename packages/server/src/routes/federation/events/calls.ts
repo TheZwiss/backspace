@@ -9,6 +9,7 @@ import type { DmCallUndeliverableFailure, FederatedIdentity, FederationCallPaylo
 import { extractDomain, resolveOrCreateReplicatedUser, resolveRelayActor, attributionRefusal, type RelayActor } from '../identity.js';
 import { isGroupConversation } from '../../../utils/dmConversation.js';
 import { isDmMember } from '../../../utils/permissions.js';
+import { pushIncomingCall } from '../../../push/triggers.js';
 
 /**
  * The call's tokens by the local user each is for. A token names its holder
@@ -178,6 +179,12 @@ export function processDmCallStartEvent(
       ringedUserIds.push(member.userId);
     }
 
+    pushIncomingCall(ringedUserIds, {
+      dmChannelId: localDmChannelId,
+      callerName: callerStub.displayName ?? callerStub.username,
+      callKey: event.federatedId,
+    });
+
     if (ringedUserIds.length === 0) {
       // #18: no local member was reachable. Do not create a FederatedCallEntry
       // (it would strand with no accept/reject path); surface to the caller
@@ -261,6 +268,12 @@ export function processDmCallStartEvent(
       });
       ringedUserIds.push(localUser.id);
     }
+
+    pushIncomingCall(ringedUserIds, {
+      dmChannelId: null,
+      callerName: callerStub.displayName ?? callerStub.username,
+      callKey: event.federatedId,
+    });
 
     if (ringedUserIds.length === 0) {
       // No recipient reachable — signal to caller via third ack bucket (#18).

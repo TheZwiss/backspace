@@ -36,8 +36,9 @@ import { isGroupConversation } from '../utils/dmConversation.js';
 import { normalizeOriginForCompare } from '../utils/federationAuth.js';
 import { utcDay } from '../telemetry/day.js';
 import { memberRolesView, rolesForViewer } from '../utils/permissionDataView.js';
-import { canCountUnread, readyUnreadCounts, unreadCountFollowUp } from './channelUnreadCounts.js';
+import { canCountUnread, readyMentionCounts, readyUnreadCounts, unreadCountFollowUp } from './channelUnreadCounts.js';
 import { userWrittenMessages } from '../db/userWrittenMessages.js';
+import { readDmSidebarPins } from '../utils/dmSidebarPins.js';
 
 // ─── Heartbeat State ──────────────────────────────────────────────────────────
 const wsIsAlive: WeakMap<WebSocket, boolean> = new WeakMap();
@@ -1522,12 +1523,15 @@ export function buildReadyPayload(userId: string): {
   folders: SpaceFolder[];
   spaceLayout: SpaceLayoutItem[] | null;
   layoutUpdatedAt: number | null;
+  dmPins: string[] | undefined;
+  dmPinsUpdatedAt: number | undefined;
   voiceStates: Record<string, string[]>;
   voiceChannelElapsedSeconds: Record<string, number>;
   voiceUserStates: Record<string, { isMuted: boolean; isDeafened: boolean; isCameraOn: boolean; isScreenSharing: boolean }>;
   spaceVoiceStates: Record<string, { spaceMuted: boolean; spaceDeafened: boolean; permissionMuted: boolean }>;
   supportsPoke: boolean;
   unreadCounts: Record<string, number>;
+  unreadMentionCounts: Record<string, number>;
   readStates: ReadState[];
   activeCalls: ActiveCallInfo[];
   userActivities: Record<string, Activity[]>;
@@ -1822,6 +1826,11 @@ export function buildReadyPayload(userId: string): {
   const spaceLayout: SpaceLayoutItem[] | null = layoutRow ? JSON.parse(layoutRow.layout) : null;
   const layoutUpdatedAt: number | null = layoutRow?.updatedAt ?? null;
 
+  // DM conversations pinned to the space sidebar (absent until the user pins one here)
+  const dmPinsState = readDmSidebarPins(userId);
+  const dmPins = dmPinsState?.pins;
+  const dmPinsUpdatedAt = dmPinsState?.updatedAt;
+
   // Build voice states — who is currently in voice channels, plus space mute/
   // deafen and permission-mute, across all the user's spaces. Delegates to the
   // shared per-space helper (also used for the mid-session join push in
@@ -2003,13 +2012,10 @@ export function buildReadyPayload(userId: string): {
     pendingApprovalCount = countResult?.count ?? 0;
   }
 
-  const unreadCounts = readyUnreadCounts(
-    userId,
-    countableChannelIds,
-    dmChannels.map(dm => dm.id),
-    new Map(readStateRows.map(rs => [rs.channelId, rs.lastReadMessageId])),
-  );
-  return { supportsPoke: true, unreadCounts, user, spaces, dmChannels, folders, spaceLayout, layoutUpdatedAt, voiceStates, voiceChannelElapsedSeconds, voiceUserStates, spaceVoiceStates, readStates, activeCalls, userActivities, userActivityIdentities, rejectedPeerOrigins, awaitingApprovalPeerOrigins, activePeerOrigins, pendingApprovalCount };
+  const cursors = new Map(readStateRows.map(rs => [rs.channelId, rs.lastReadMessageId]));
+  const unreadCounts = readyUnreadCounts(userId, countableChannelIds, dmChannels.map(dm => dm.id), cursors);
+  const unreadMentionCounts = readyMentionCounts(userId, countableChannelIds, cursors);
+  return { supportsPoke: true, unreadCounts, unreadMentionCounts, user, spaces, dmChannels, folders, spaceLayout, layoutUpdatedAt, dmPins, dmPinsUpdatedAt, voiceStates, voiceChannelElapsedSeconds, voiceUserStates, spaceVoiceStates, readStates, activeCalls, userActivities, userActivityIdentities, rejectedPeerOrigins, awaitingApprovalPeerOrigins, activePeerOrigins, pendingApprovalCount };
 }
 
 export async function registerWebSocket(app: FastifyInstance): Promise<void> {

@@ -24,7 +24,7 @@ vi.mock('../utils/permissions.js', async () => {
   };
 });
 
-const { UNREAD_COUNT_CAP, canCountUnread, countChannelUnread, countDmUnread, readyUnreadCounts, unreadCountFollowUp } =
+const { UNREAD_COUNT_CAP, canCountUnread, countChannelMentions, countChannelUnread, countDmUnread, mentionContext, readyMentionCounts, readyUnreadCounts, unreadCountFollowUp } =
   await import('./channelUnreadCounts.js');
 
 const READ = PermissionBits.VIEW_CHANNEL | PermissionBits.READ_MESSAGE_HISTORY;
@@ -40,9 +40,9 @@ function applyMigrations(): void {
   }
 }
 
-function addMessage(id: string | bigint, channelId: string, userId: string): void {
+function addMessage(id: string | bigint, channelId: string, userId: string, content = 'x'): void {
   sqlite.prepare('INSERT INTO messages (id, channel_id, user_id, content, created_at) VALUES (?, ?, ?, ?, 1)')
-    .run(String(id), channelId, userId, 'x');
+    .run(String(id), channelId, userId, content);
 }
 
 function addDmMessage(id: string | bigint, dmChannelId: string, userId: string): void {
@@ -144,13 +144,13 @@ describe('follow-up events', () => {
 
   it('uses the permissions the fan-out already computed', () => {
     addMessage(newId(1), 'chat', 'other');
-    expect(unreadCountFollowUp('me', created('chat'), READ)).toEqual({ type: 'channel_unread_count', counts: { chat: 1 } });
+    expect(unreadCountFollowUp('me', created('chat'), READ)).toEqual({ type: 'channel_unread_count', counts: { chat: 1 }, mentionCounts: { chat: 0 } });
     expect(computePermissions).not.toHaveBeenCalled();
   });
 
   it('computes permissions when the caller has none, and counts zero without history', () => {
     addMessage(newId(1), 'hidden', 'other');
-    expect(unreadCountFollowUp('me', { type: 'channel_ack', channelId: 'hidden', messageId: '0' })).toEqual({ type: 'channel_unread_count', counts: { hidden: 0 } });
+    expect(unreadCountFollowUp('me', { type: 'channel_ack', channelId: 'hidden', messageId: '0' })).toEqual({ type: 'channel_unread_count', counts: { hidden: 0 }, mentionCounts: { hidden: 0 } });
     expect(computePermissions).toHaveBeenCalledWith('me', 'space', 'hidden');
   });
 
@@ -159,13 +159,13 @@ describe('follow-up events', () => {
     addMessage(newId(2), 'chat', 'other');
     sqlite.exec(`DELETE FROM messages WHERE id = '${newId(1)}'`);
     expect(unreadCountFollowUp('me', { type: 'message_deleted', channelId: 'chat', messageId: String(newId(1)) }, READ))
-      .toEqual({ type: 'channel_unread_count', counts: { chat: 1 } });
+      .toEqual({ type: 'channel_unread_count', counts: { chat: 1 }, mentionCounts: { chat: 0 } });
     setCursor('me', 'chat', String(newId(2)));
     expect(unreadCountFollowUp('me', { type: 'channel_ack', channelId: 'chat', messageId: String(newId(2)) }))
-      .toEqual({ type: 'channel_unread_count', counts: { chat: 0 } });
+      .toEqual({ type: 'channel_unread_count', counts: { chat: 0 }, mentionCounts: { chat: 0 } });
     sqlite.exec("DELETE FROM read_states WHERE channel_id = 'chat'");
     expect(unreadCountFollowUp('me', { type: 'mark_unread', channelId: 'chat', messageId: '0' }))
-      .toEqual({ type: 'channel_unread_count', counts: { chat: 1 } });
+      .toEqual({ type: 'channel_unread_count', counts: { chat: 1 }, mentionCounts: { chat: 0 } });
   });
 
   it('counts a DM only for an open member of a live conversation', () => {
@@ -191,5 +191,55 @@ describe('follow-up events', () => {
     expect(unreadCountFollowUp('me', { type: 'channel_deleted', channelId: 'chat', spaceId: 'space' })).toBeNull();
     expect(unreadCountFollowUp('me', { type: 'dm_channel_closed', dmChannelId: 'dm' })).toBeNull();
     expect(unreadCountFollowUp('me', { type: 'channel_ack', channelId: 'unknown', messageId: '1' })).toBeNull();
+  });
+});
+
+describe('mention counts', () => {
+  const none = { roleIds: [], suppressEveryone: false, suppressRoles: false };
+
+  it('counts unread messages that mention the reader directly, by a role they hold, or by @everyone', () => {
+    addMessage(newId(1), 'chat', 'other', 'hello');
+    addMessage(newId(2), 'chat', 'other', 'hi <@me>');
+    addMessage(newId(3), 'chat', 'other', '<@&mods> look');
+    addMessage(newId(4), 'chat', 'other', '@everyone meeting');
+    addMessage(newId(5), 'chat', 'other', '`<@me>` in code');
+    addMessage(newId(6), 'chat', 'me', 'my own <@me>');
+    expect(countChannelMentions('me', 'chat', '0', none)).toBe(2);
+    expect(countChannelMentions('me', 'chat', '0', { ...none, roleIds: ['mods'] })).toBe(3);
+    expect(countChannelMentions('me', 'chat', String(newId(2)), none)).toBe(1);
+  });
+
+  it('follows the space\'s suppress switches, never for a direct mention', () => {
+    addMessage(newId(1), 'chat', 'other', '<@me>');
+    addMessage(newId(2), 'chat', 'other', '@here');
+    addMessage(newId(3), 'chat', 'other', '<@&mods>');
+    expect(countChannelMentions('me', 'chat', '0', { roleIds: ['mods'], suppressEveryone: true, suppressRoles: true })).toBe(1);
+  });
+
+  it('reads roles and switches from the database, and puts every counted channel in the ready snapshot', () => {
+    sqlite.exec(`
+      INSERT INTO member_roles (space_id, user_id, role_id) VALUES ('space', 'me', 'mods');
+      INSERT INTO notification_settings (user_id, space_id, channel_id, level, muted, suppress_everyone, suppress_roles, updated_at)
+        VALUES ('me', 'space', NULL, NULL, 0, 1, 0, 1);
+    `);
+    expect(mentionContext('me', 'space')).toEqual({ roleIds: ['mods'], suppressEveryone: true, suppressRoles: false });
+    addMessage(newId(1), 'chat', 'other', '<@&mods> and @everyone');
+    addMessage(newId(2), 'chat', 'other', '@everyone');
+    expect(readyMentionCounts('me', ['chat', 'hidden'], new Map())).toEqual({ chat: 1, hidden: 0 });
+  });
+
+  it('follows a message with its mention count, and a space setting change with every channel\'s counts', () => {
+    addMessage(newId(1), 'chat', 'other', '@everyone');
+    expect(unreadCountFollowUp('me', { type: 'message_created', message: { channelId: 'chat' } as MessageWithUser }, READ))
+      .toEqual({ type: 'channel_unread_count', counts: { chat: 1 }, mentionCounts: { chat: 1 } });
+    sqlite.exec(`INSERT INTO notification_settings (user_id, space_id, channel_id, level, muted, suppress_everyone, suppress_roles, updated_at)
+      VALUES ('me', 'space', NULL, NULL, 0, 1, 0, 1)`);
+    const setting = { spaceId: 'space', channelId: null, level: null, muted: false, mutedUntil: null, suppressEveryone: true, suppressRoles: false, updatedAt: 1 };
+    expect(unreadCountFollowUp('me', { type: 'notification_settings_updated', setting }))
+      .toEqual({ type: 'channel_unread_count', counts: { chat: 1 }, mentionCounts: { chat: 0 } });
+    expect(unreadCountFollowUp('me', { type: 'notification_settings_updated', setting: { ...setting, channelId: 'chat' } })).toBeNull();
+    sqlite.exec(`UPDATE messages SET content = 'hi <@me>' WHERE id = '${newId(1)}'`);
+    expect(unreadCountFollowUp('me', { type: 'message_updated', message: { channelId: 'chat' } as MessageWithUser }, READ))
+      .toEqual({ type: 'channel_unread_count', counts: { chat: 1 }, mentionCounts: { chat: 1 } });
   });
 });

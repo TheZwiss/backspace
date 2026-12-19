@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { isAlertAllowed, isMessageAlert, mentionsReader, messageMentions, type MessageAlertInput } from './notificationFilters';
+import { isAlertAllowed, isMessageAlert, mentionsReader, messageMentions, type MessageAlertInput } from '@backspace/shared/src/messageAlerts';
 
 /** A space channel nobody configured: mentions, not muted. */
 const DEFAULT_POLICY: MessageAlertInput['notification'] = { level: 'mentions', muted: false };
@@ -221,7 +221,7 @@ describe('isMessageAlert with notification settings', () => {
 });
 
 describe('isAlertAllowed (Do Not Disturb gate)', () => {
-  it.each(['message', 'incoming_call'] as const)('suppresses %s alerts while the user is on dnd', (kind) => {
+  it.each(['message', 'incoming_call', 'friend_request'] as const)('suppresses %s alerts while the user is on dnd', (kind) => {
     expect(isAlertAllowed(kind, 'dnd')).toBe(false);
   });
 

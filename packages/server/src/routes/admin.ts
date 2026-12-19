@@ -11,6 +11,7 @@ import { deleteUploadFile } from '../utils/fileCleanup.js';
 import { sanitizeUser } from '../utils/sanitize.js';
 import { sendError, ERROR_MESSAGES } from '../utils/httpErrors.js';
 import type { AdminUser, AdminUserListResponse, AdminResetPasswordResponse } from '@backspace/shared';
+import { deleteAllPushSubscriptions } from '../push/subscriptions.js';
 
 function reasonOf(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
@@ -300,6 +301,7 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
         .set({ passwordHash: hash, passwordChangedAt: Date.now() })
         .where(eq(schema.users.id, targetId))
         .run();
+      deleteAllPushSubscriptions(targetId);
 
       // Force re-auth by disconnecting all sessions
       connectionManager.forceDisconnectUser(targetId);

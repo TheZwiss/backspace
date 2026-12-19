@@ -161,8 +161,9 @@ module.exports = tseslint.config(
   },
 
   {
-    // Scripts the generated service worker imports (vite.config.ts,
-    // `workbox.importScripts`). Classic worker scripts, no bundler.
+    // Classic worker scripts served as they are, no bundler: the ones the
+    // generated service worker imports (vite.config.ts, `workbox.importScripts`)
+    // and the Web Push worker, push-sw.js (docs/systems/push.md).
     files: ['packages/web/public/**/*.js'],
     languageOptions: {
       sourceType: 'script',

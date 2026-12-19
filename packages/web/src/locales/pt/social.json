@@ -83,5 +83,9 @@
     "online": "Online — {{n}}",
     "offline": "Offline — {{n}}"
   },
-  "instanceNotConnected": "Não conectado a {{host}}. Conecte-se novamente e tente de novo."
+  "instanceNotConnected": "Não conectado a {{host}}. Conecte-se novamente e tente de novo.",
+  "notifications": {
+    "friendRequestTitle": "Solicitação de amizade",
+    "friendRequestBody": "{{name}} enviou uma solicitação de amizade"
+  }
 }

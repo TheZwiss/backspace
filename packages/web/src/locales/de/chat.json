@@ -161,7 +161,9 @@
   },
   "notification": {
     "unknownSender": "Jemand",
-    "attachmentOnly": "Hat einen Anhang gesendet"
+    "attachmentOnly": "Hat einen Anhang gesendet",
+    "spaceMessageTitle": "{{author}} (#{{channel}}, {{space}})",
+    "groupDmTitle": "{{author}} ({{group}})"
   },
   "embed": {
     "loadAction": "Zum Laden klicken",

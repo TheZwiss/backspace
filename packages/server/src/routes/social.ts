@@ -23,6 +23,7 @@ import type {
 import { sanitizeUser } from '../utils/sanitize.js';
 import { relayHandleOf } from './federation/stubName.js';
 import { sendError } from '../utils/httpErrors.js';
+import { pushFriendRequest } from '../push/triggers.js';
 
 export function buildProfileSnapshot(user: typeof schema.users.$inferSelect): FederationRelayProfileSnapshot {
   if (user.isDeleted) {
@@ -147,6 +148,7 @@ async function handleLocalFriendRequest(
     type: 'friend_request_received',
     request: receivedPayload,
   });
+  pushFriendRequest(targetUser.id, sender);
 
   connectionManager.sendToUser(request.userId, {
     type: 'friend_request_sent',

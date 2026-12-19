@@ -37,6 +37,7 @@ const en = {
   'update.restartToInstall': 'Restart to Install Update',
   'update.downloadVersion': 'Download Backspace {version}…',
   'update.download': 'Download the Update…',
+  'badge.description': 'Unread notifications: {count}',
 } as const;
 
 export type DesktopStringKey = keyof typeof en;
@@ -60,6 +61,7 @@ const ru: Catalog = {
   'update.restartToInstall': 'Перезапустить для установки',
   'update.downloadVersion': 'Скачать Backspace {version}…',
   'update.download': 'Скачать обновление…',
+  'badge.description': 'Непрочитанные уведомления: {count}',
 };
 
 const de: Catalog = {
@@ -79,6 +81,7 @@ const de: Catalog = {
   'update.restartToInstall': 'Neu starten und Update installieren',
   'update.downloadVersion': 'Backspace {version} herunterladen…',
   'update.download': 'Update herunterladen…',
+  'badge.description': 'Ungelesene Benachrichtigungen: {count}',
 };
 
 const zh: Catalog = {
@@ -98,6 +101,7 @@ const zh: Catalog = {
   'update.restartToInstall': '重启以安装更新',
   'update.downloadVersion': '下载 Backspace {version}…',
   'update.download': '下载更新…',
+  'badge.description': '未读通知：{count}',
 };
 
 const pt: Catalog = {
@@ -117,6 +121,7 @@ const pt: Catalog = {
   'update.restartToInstall': 'Reiniciar para instalar',
   'update.downloadVersion': 'Baixar Backspace {version}…',
   'update.download': 'Baixar atualização…',
+  'badge.description': 'Notificações não lidas: {count}',
 };
 
 export const DESKTOP_CATALOGS: Record<DesktopLanguage, Catalog> = { en, ru, de, pt, zh };
