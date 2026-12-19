@@ -163,7 +163,17 @@
     "watch": "Смотреть трансляцию",
     "watchShort": "Смотреть",
     "mute": "Заглушить трансляцию",
-    "isStreaming": "{{name}} ведёт трансляцию"
+    "isStreaming": "{{name}} ведёт трансляцию",
+    "watchersLabel_one": "Вашу трансляцию смотрит {{count}} человек",
+    "watchersLabel_few": "Вашу трансляцию смотрят {{count}} человека",
+    "watchersLabel_many": "Вашу трансляцию смотрят {{count}} человек",
+    "watchersLabel_other": "Вашу трансляцию смотрят {{count}} человека",
+    "watchersTitle": "Кто смотрит",
+    "watchersHeading_one": "Зрители — {{count}}",
+    "watchersHeading_few": "Зрители — {{count}}",
+    "watchersHeading_many": "Зрители — {{count}}",
+    "watchersHeading_other": "Зрители — {{count}}",
+    "watchersEmpty": "Пока никто не смотрит"
   },
   "streamDiagnostics": {
     "publisherNetwork": "Нестабильная сеть у транслирующего",

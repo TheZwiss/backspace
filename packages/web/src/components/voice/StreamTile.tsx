@@ -12,6 +12,7 @@ import { encodeStreamWatch, streamWatchFor, type StreamWatchTarget } from '../..
 import { AudioManager } from '../../audio/AudioManager';
 import { getSfxVolume } from '../../utils/sfx';
 import { ScreenShareSettingsPopover } from './ScreenShareSettingsPopover';
+import { StreamWatchersBadge } from './StreamWatchersBadge';
 import { useVoiceParticipantMeta } from '../../hooks/useVoiceParticipantMeta';
 import type { StreamTile as StreamTileType } from '../../hooks/useLiveKit';
 import type { TrackStatsSnapshot } from '../../hooks/useTrackStats';
@@ -463,15 +464,21 @@ export function StreamTile({ tile, large, edgeToEdge = false, chromeVisible = tr
         </div>
       )}
 
-      {/* LIVE badge — top left */}
-      <div className={`absolute top-2 left-2 px-1.5 py-0.5 bg-accent-rose rounded text-[11px] font-bold text-white uppercase tracking-wide transition-opacity duration-300 ease-out ${overlayFade}`}>
-        {t('voice:badges.live')}
-      </div>
+      {/* Top row: LIVE badge and, on the sharer's own tile, who is watching
+          (left); stream status (right). One flex row so the viewer count
+          never runs under the status chips. */}
+      <div className={`absolute top-2 left-2 ${large ? 'right-24' : 'right-2'} flex items-start gap-1.5 pointer-events-none transition-opacity duration-300 ease-out ${overlayFade}`}>
+        <div className="flex flex-shrink-0 items-center gap-1">
+          <div className="px-1.5 py-0.5 bg-accent-rose rounded text-[11px] font-bold text-white uppercase tracking-wide">
+            {t('voice:badges.live')}
+          </div>
+          {isLocal && <StreamWatchersBadge sharerIdentity={participant.identity} interactive={chromeVisible} />}
+        </div>
 
       {/* Stream status — in focus mode this is the visual peer of the Grid
           action: same top edge, height, radius, and surface treatment. */}
       {(healthWarning || (qualityBadge && hasVideo)) && (
-        <div className={`absolute top-2 left-20 ${large ? 'right-24' : 'right-2'} flex items-start justify-end gap-1.5 pointer-events-none transition-opacity duration-300 ease-out ${overlayFade}`}>
+        <div className="flex-1 min-w-0 flex items-start justify-end gap-1.5">
           {healthWarning && (
             <div className={`${large ? 'h-7 rounded-lg' : 'rounded'} min-w-0 max-w-full px-2 bg-black/75 border border-status-idle/40 flex items-center text-[10px] leading-[15px] text-white/90 truncate`}>
               {t(STREAM_HEALTH_KEYS[healthWarning])}
@@ -487,6 +494,7 @@ export function StreamTile({ tile, large, edgeToEdge = false, chromeVisible = tr
           )}
         </div>
       )}
+      </div>
 
       {/* Bottom overlay */}
       {hasVideo && isWatching && <div data-testid="stream-tile-caption" className={`absolute bottom-0 left-0 right-0 px-3 py-2 bg-gradient-to-t from-black/70 via-black/30 to-transparent transition-opacity duration-300 ease-out ${overlayFade}`}>
