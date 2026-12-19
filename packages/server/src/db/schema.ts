@@ -1,4 +1,5 @@
 import { sqliteTable, text, integer, primaryKey, foreignKey, real, unique, index, uniqueIndex } from 'drizzle-orm/sqlite-core';
+import type { WebhookSnapshot } from '@backspace/shared';
 import { sql } from 'drizzle-orm';
 
 export const users = sqliteTable('users', {
@@ -112,10 +113,23 @@ export const channels = sqliteTable('channels', {
   spaceIdx: index('idx_channels_space_id').on(table.spaceId),
 }));
 
+export const webhooks = sqliteTable('webhooks', {
+  id: text('id').primaryKey(),
+  channelId: text('channel_id').notNull().references(() => channels.id, { onDelete: 'cascade' }),
+  issuerId: text('issuer_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  name: text('name').notNull(),
+  avatarUrl: text('avatar_url'),
+  tokenHash: text('token_hash').notNull(),
+  createdAt: integer('created_at').notNull(),
+}, (table) => ({
+  channelIdx: index('idx_webhooks_channel_id').on(table.channelId),
+}));
+
 export const messages = sqliteTable('messages', {
   id: text('id').primaryKey(),
   channelId: text('channel_id').notNull().references(() => channels.id, { onDelete: 'cascade' }),
   userId: text('user_id').notNull().references(() => users.id),
+  webhook: text('webhook', { mode: 'json' }).$type<WebhookSnapshot>(),
   replyToId: text('reply_to_id'),
   content: text('content'),
   type: text('type', { enum: ['user', 'system'] }).notNull().default('user'),

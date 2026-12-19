@@ -13,6 +13,9 @@ import type {
   SpaceWithChannelsAndMembers,
   Channel,
   ChannelCategory,
+  ChannelWebhook,
+  IssuedWebhook,
+  WebhookSettings,
   MessageWithUser,
   MemberWithUser,
   DmChannel,
@@ -269,6 +272,15 @@ export class BackspaceApiClient {
     unban: (spaceId: string, userId: string) => Promise<{ success: boolean }>;
     transferOwnership: (spaceId: string, newOwnerId: string) => Promise<Space>;
     invitePreview: (code: string) => Promise<InvitePreview>;
+  };
+
+  readonly webhooks: {
+    list: (channelId: string) => Promise<ChannelWebhook[]>;
+    create: (channelId: string, settings: WebhookSettings) => Promise<IssuedWebhook>;
+    update: (channelId: string, id: string, settings: WebhookSettings) => Promise<ChannelWebhook>;
+    token: (channelId: string, id: string) => Promise<{ token: string }>;
+    rotate: (channelId: string, id: string) => Promise<IssuedWebhook>;
+    delete: (channelId: string, id: string) => Promise<{ success: boolean }>;
   };
 
   readonly channels: {
@@ -623,6 +635,15 @@ export class BackspaceApiClient {
         request<Space>('PATCH', `/spaces/${spaceId}/transfer-ownership`, { newOwnerId }),
       invitePreview: (code: string) =>
         request<InvitePreview>('GET', `/spaces/invite/${encodeURIComponent(code)}/preview`, undefined, false),
+    };
+
+    this.webhooks = {
+      list: channelId => request('GET', `/channels/${channelId}/webhooks`),
+      create: (channelId, settings) => request('POST', `/channels/${channelId}/webhooks`, settings),
+      update: (channelId, id, settings) => request('PATCH', `/channels/${channelId}/webhooks/${id}`, settings),
+      token: (channelId, id) => request('POST', `/channels/${channelId}/webhooks/${id}/token`),
+      rotate: (channelId, id) => request('POST', `/channels/${channelId}/webhooks/${id}/rotate`),
+      delete: (channelId, id) => request('DELETE', `/channels/${channelId}/webhooks/${id}`),
     };
 
     this.channels = {

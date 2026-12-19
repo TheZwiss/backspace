@@ -41,6 +41,9 @@ export const BITRATE_MATRIX_KBPS: Record<number, Record<number, number>> = {
 
 // ─── Channel Constants ───────────────────────────────────────────────────────
 
+export const WEBHOOK_NAME_MAX_LENGTH = 80;
+export const MAX_CHANNEL_WEBHOOKS = 15;
+
 export const CHANNEL_NAME_MIN_LENGTH = 1;
 export const CHANNEL_NAME_MAX_LENGTH = 100;
 

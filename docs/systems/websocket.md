@@ -102,7 +102,7 @@ All four also need the actor to outrank the target (permissions.md, "Role hierar
 ### Messages
 | type | fields | scope |
 |------|--------|-------|
-| `message_created` | message: MessageWithUser | channel (VIEW_CHANNEL). The message carries `mentionEveryone` and `mentionRoleIds`, the mass mentions the space allowed (permissions.md, "Mass mentions"); clients alert on mass mentions from these alone |
+| `message_created` | message: MessageWithUser | channel (VIEW_CHANNEL). Webhook posts carry `webhookId`, a synthetic `webhook:<id>` author and the name and avatar saved at delivery. Cards use `embedType: "webhook"`. The message carries `mentionEveryone` and `mentionRoleIds`, the mass mentions the space allowed (permissions.md, "Mass mentions"); clients alert on mass mentions from these alone |
 | `message_updated` | message: MessageWithUser | channel (VIEW_CHANNEL) |
 | `message_deleted` | messageId, channelId | channel (VIEW_CHANNEL) |
 | `typing` | channelId, userId, username | channel (VIEW_CHANNEL, excludes sender) |

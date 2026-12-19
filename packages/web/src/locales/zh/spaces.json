@@ -22,6 +22,30 @@
     "submit": "创建",
     "submitting": "正在创建…"
   },
+  "webhooks": {
+    "title": "Webhook",
+    "description": "让其他应用向此频道发送更新。默认使用 Discord 地址，发送 Slack 格式的数据时使用 Slack 地址。",
+    "create": "创建 Webhook",
+    "name": "Webhook 名称",
+    "avatar": "头像（可选）",
+    "avatarFile": "上传",
+    "avatarUrl": "网址",
+    "avatarChoose": "选择图片",
+    "avatarRemove": "移除",
+    "avatarHint": "HTTPS 图片地址，或留空使用首字母兜底。",
+    "avatarInvalidFile": "请选择 PNG、JPEG 或 WebP 图片。",
+    "avatarTooLarge": "图片最大 {{max}} MB。",
+    "invalidName": "请输入单行可见名称。",
+    "secret": "持有任一地址的人都可以在此发送消息。请妥善保管这两个地址。",
+    "copyDiscord": "复制 Discord 地址",
+    "copySlack": "复制 Slack 地址",
+    "discord": "Discord 地址",
+    "slack": "Slack 地址",
+    "copyFailed": "请选中地址并手动复制。",
+    "rotate": "重置地址",
+    "remove": "删除 Webhook",
+    "revoke": "{{name}} 的两个现有地址将立即失效。已发送的消息会保留。"
+  },
   "channel": {
     "create": {
       "title": "创建频道",
@@ -442,6 +466,7 @@
       "kickMembers": "踢出成员",
       "banMembers": "封禁成员",
       "sendMessages": "发送消息",
+      "manageWebhooks": "管理 Webhook",
       "manageMessages": "管理消息",
       "attachFiles": "附加文件",
       "readMessageHistory": "阅读消息历史",

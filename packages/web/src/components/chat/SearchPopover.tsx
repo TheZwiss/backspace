@@ -5,6 +5,7 @@ import { formatters } from '../../i18n/formatters';
 import { createPortal } from 'react-dom';
 import { useFloatingPosition } from '../../hooks/useFloatingPosition';
 import { isDmChannel, getChannelOrigin, getApiForOrigin } from '../../stores/spaceStore';
+import { WebhookBadge } from './WebhookBadge';
 import { Avatar } from '../ui/Avatar';
 import { highlightMatch } from './searchHighlight';
 import { messageTextForPreview } from '../../utils/stickerMessages';
@@ -52,7 +53,9 @@ function SearchResultRow({
 }) {
   useEmojiShortcodeNames();
   const { t } = useTranslation(['search']);
-  const canonical = useCanonicalUserView(msg.user ?? _FALLBACK_USER, origin);
+  const profile = useCanonicalUserView(msg.user ?? _FALLBACK_USER, origin);
+  const webhook = 'webhookId' in msg && msg.webhookId;
+  const canonical = webhook ? msg.user : profile;
   const displayName = canonical.displayName ?? canonical.username ?? '?';
   const avatar = msg.user ? canonical.avatar : undefined;
   return (
@@ -73,6 +76,7 @@ function SearchResultRow({
           <span className="text-[13px] font-semibold text-txt-primary truncate">
             {displayName}
           </span>
+          {webhook && <WebhookBadge name={'webhookName' in msg ? msg.webhookName : undefined} />}
           <span className="text-[10px] text-txt-tertiary flex-shrink-0">
             {formatTime(msg.createdAt)}
           </span>

@@ -22,6 +22,30 @@
     "submit": "Erstellen",
     "submitting": "Wird erstellt…"
   },
+  "webhooks": {
+    "title": "Webhooks",
+    "description": "Sende Updates aus anderen Apps an diesen Kanal. Verwende standardmäßig die Discord-URL und für Slack-Daten die Slack-URL.",
+    "create": "Webhook erstellen",
+    "name": "Webhook-Name",
+    "avatar": "Profilbild (optional)",
+    "avatarFile": "Hochladen",
+    "avatarUrl": "Web-Adresse",
+    "avatarChoose": "Bild auswählen",
+    "avatarRemove": "Entfernen",
+    "avatarHint": "HTTPS-Bild-URL oder leer lassen für den Anfangsbuchstaben.",
+    "avatarInvalidFile": "Wähle ein PNG-, JPEG- oder WebP-Bild.",
+    "avatarTooLarge": "Das Bild darf höchstens {{max}} MB groß sein.",
+    "invalidName": "Gib einen sichtbaren Namen in einer Zeile ein.",
+    "secret": "Wer eine dieser URLs kennt, kann hier schreiben. Halte beide URLs geheim.",
+    "copyDiscord": "Discord-URL kopieren",
+    "copySlack": "Slack-URL kopieren",
+    "discord": "Discord-URL",
+    "slack": "Slack-URL",
+    "copyFailed": "Wähle die URL aus und kopiere sie manuell.",
+    "rotate": "URLs zurücksetzen",
+    "remove": "Webhook löschen",
+    "revoke": "Beide aktuellen URLs für {{name}} werden sofort ungültig. Bisherige Nachrichten bleiben erhalten."
+  },
   "channel": {
     "create": {
       "title": "Kanal erstellen",
@@ -445,6 +469,7 @@
       "kickMembers": "Mitglieder entfernen",
       "banMembers": "Mitglieder sperren",
       "sendMessages": "Nachrichten senden",
+      "manageWebhooks": "Webhooks verwalten",
       "manageMessages": "Nachrichten verwalten",
       "attachFiles": "Dateien anhängen",
       "readMessageHistory": "Nachrichtenverlauf lesen",

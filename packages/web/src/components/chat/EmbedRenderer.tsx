@@ -1,5 +1,6 @@
 import React from 'react';
 import type { Embed } from '@backspace/shared';
+import { WebhookEmbed } from './embeds/WebhookEmbed';
 import { GenericEmbed } from './embeds/GenericEmbed';
 import { VideoEmbed } from './embeds/VideoEmbed';
 import { ImageEmbed } from './embeds/ImageEmbed';
@@ -11,6 +12,9 @@ interface EmbedRendererProps {
 
 export function EmbedRenderer({ embed }: EmbedRendererProps) {
   switch (embed.embedType) {
+    case 'webhook':
+      return <WebhookEmbed embed={embed} />;
+
     case 'video':
       // i18n-check: allow-literal (switch/case punctuation between JSX returns, not text)
       return <VideoEmbed embed={embed} />;

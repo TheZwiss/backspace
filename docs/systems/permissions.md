@@ -61,6 +61,7 @@ and after the pass.
 | 13 | READ_MESSAGE_HISTORY | View message history |
 | 14 | ADD_REACTIONS | Add emoji reactions |
 | 15 | MENTION_EVERYONE | Send `@everyone`, `@here` and role mentions (see "Mass mentions") |
+| 16 | MANAGE_WEBHOOKS | Manage incoming webhooks in visible text channels. Issuing a URL also requires SEND_MESSAGES. Delivery rechecks the issuer’s permissions. |
 | 20 | CONNECT | Join voice channels |
 | 21 | SPEAK | Transmit audio |
 | 22 | MUTE_MEMBERS | Space-mute others |

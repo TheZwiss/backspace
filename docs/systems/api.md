@@ -1,6 +1,6 @@
 # REST API Reference
 
-Base: `/api`. Auth via `Authorization: Bearer <jwt>`. All responses JSON.
+Base: `/api`. Auth via `Authorization: Bearer <jwt>`. Responses are JSON unless specified otherwise.
 Source files: `packages/server/src/routes/*.ts`
 
 ---
@@ -39,7 +39,7 @@ in the app: give such a deployment its own address, or raise the limit.
 
 Routes may tighten the limit for themselves with `config.rateLimit`; those
 overrides sit with their routes (`routes/auth.ts`, `routes/directory.ts`,
-`routes/explore.ts`, `routes/messages.ts`, `routes/dm.ts`, `routes/gif.ts`,
+`routes/explore.ts`, `routes/messages.ts`, `routes/webhooks.ts`, `routes/dm.ts`, `routes/gif.ts`,
 `routes/users.ts`, `routes/social.ts`), and they are keyed the same way, per
 address, for the same reason. The WebSocket `dm_message_create` event applies
 the DM create route's limit to the socket's address in a counter of its own
@@ -189,6 +189,58 @@ GET    /categories/:id/overrides                            → { categoryId, ta
 PUT    /categories/:id/overrides     { targetType, targetId, allow, deny, version? } → { success, version }  [MANAGE_ROLES]
 DELETE /categories/:id/overrides/:tt/:tid  ?version=        → { success }  [MANAGE_ROLES]
 ```
+
+## Incoming webhooks (`routes/webhooks.ts`)
+
+In a text channel, open **Channel Settings → Webhooks → Create webhook**.
+Use **Copy Discord URL** or **Copy Slack URL** on a webhook row at any time. Both contain the same
+secret. Keep them out of source control and redact `/api/webhooks/*` in
+reverse proxy access logs. **Reset URLs** replaces both links at once.
+Deleting the webhook stops delivery and keeps its existing messages.
+
+Use the base URL for [Discord webhook JSON](https://docs.discord.com/developers/resources/webhook#execute-webhook).
+Append `/slack` for [Slack incoming webhook payloads](https://docs.slack.dev/messaging/sending-messages-using-incoming-webhooks/).
+Set `WEBHOOK_URL` to the copied **Discord URL** for both examples.
+
+```sh
+curl -H 'Content-Type: application/json' --data '{"content":"Build passed","embeds":[{"title":"Tests","description":"All checks passed","color":3066993}]}' "$WEBHOOK_URL"
+curl -H 'Content-Type: application/json' --data '{"text":"Build passed","attachments":[{"color":"good","text":"All checks passed"}]}' "$WEBHOOK_URL/slack"
+```
+
+| POST path | Accepted input | Success |
+|---|---|---|
+| `/webhooks/:id/:token` | `content`, `username`, `avatar_url`, `embeds`, `allowed_mentions` | 204 by default. Add `?wait=true` to get a Discord-shaped message with its ID. |
+| `/webhooks/:id/:token/slack` | `text`, `username`, `icon_url`, text from `blocks` and legacy `attachments`. Also accepts form-encoded `payload=<JSON>`. | 200 with plain text `ok`, or 204 with `?wait=false`. |
+
+The token alone authorizes delivery to the configured channel. A payload cannot
+redirect it. The issuer must still be active and have all three permissions
+listed below. Invalid or revoked tokens return 404. Each POST route permits
+five requests per five seconds per client address, with a 128 KiB body limit.
+
+Provide text (up to 4,000 characters), a card, or both. Up to ten cards can
+share 6,000 characters of text. Discord cards support title, URL, description,
+integer color, author name, footer text, fields, image and thumbnail. Use HTTPS
+URLs for links on cards, images and avatars. Slack attachment fields use
+`title`, `value` and `short`. Slack colors can be hex or `good`, `warning` and
+`danger`. File uploads, interactive components, polls and thread routing are
+unsupported. Mass mentions are refused. Use `"allowed_mentions":{"parse":[]}`
+to make Discord mentions inert, including individual mentions.
+
+### Management
+
+Management uses the usual bearer JWT on the space's host. Every operation
+requires `VIEW_CHANNEL` and `MANAGE_WEBHOOKS` in the channel. Creating, copying and rotating URLs additionally require `SEND_MESSAGES`.
+Creating or rotating makes the caller the issuer.
+A channel can have 15 webhooks. Names are 1–80 visible, single-line characters.
+
+| Method and path | Body | Response |
+|---|---|---|
+| `GET /channels/:channelId/webhooks` | | Array of `{ id, channelId, name, avatarUrl, createdAt }` |
+| `POST /channels/:channelId/webhooks` | `{ name, avatarUrl? }` | 201 with metadata and `token` |
+| `PATCH /channels/:channelId/webhooks/:id` | `{ name?, avatarUrl? }` (null clears avatar) | Updated metadata |
+| `POST /channels/:channelId/webhooks/:id/token` | | Current copyable `{ token }` |
+| `POST /channels/:channelId/webhooks/:id/rotate` | | Metadata and replacement `token` |
+| `DELETE /channels/:channelId/webhooks/:id` | | `{ success: true }` |
 
 ## Messages (`routes/messages.ts`) — auth required
 ```

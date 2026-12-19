@@ -95,15 +95,30 @@ PK: (spaceId, userId)
 | categoryId | text | | Soft FK → channel_categories |
 | createdAt | integer NOT NULL | | |
 
+### webhooks
+
+Migration `0032_channel_webhooks` adds the channel-indexed `webhooks` table.
+Each row holds a Snowflake id, `channelId` and `issuerId` (cascading references to
+channels and users), `name`, nullable `avatarUrl`, `createdAt` and `tokenHash`.
+New rows store a versioned random seed in `tokenHash`. The server derives the
+copyable token with HMAC-SHA-256 over a webhook-specific label, id and seed
+using the instance JWT secret. Changing that secret invalidates derived URLs.
+Earlier rows retain their SHA-256 digest and accept both the original URL and
+the copyable URL derived from that digest. Resetting URLs replaces the stored
+value and the issuer, revoking both forms. The first delivery creates a shared,
+undiscoverable deleted user row with id `webhook` for the required message
+author FK. No account receives author rights over webhook posts.
+
 ### messages
 | Column | Type | Notes |
 |--------|------|-------|
 | id | text PK | |
 | channelId | text NOT NULL | FK → channels.id CASCADE |
 | userId | text NOT NULL | FK → users.id |
+| webhook | text (JSON) | Optional snapshot of webhook id, name, avatar URL and embeds. Independent of the webhook lifecycle. |
 | replyToId | text | FK → messages.id SET NULL |
 | content | text | For a system row, JSON (`channelSystemEvents.ts`) |
-| type | text NOT NULL, default `'user'` | `user` (a member wrote it) or `system` (the instance wrote it; a poke is the only one so far, websocket.md "Channel pokes"). Migration `0029_persistent_channel_pokes` |
+| type | text NOT NULL, default `'user'` | `user` (a member or webhook wrote it) or `system` (the instance wrote it; a poke is the only one so far, websocket.md "Channel pokes"). Migration `0029_persistent_channel_pokes` |
 | editedAt | integer | |
 | createdAt | integer NOT NULL | |
 

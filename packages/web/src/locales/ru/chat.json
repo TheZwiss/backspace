@@ -1,5 +1,6 @@
 {
   "message": {
+    "webhook": "Вебхук",
     "edit": {
       "hint": "Esc для <cancel>отмены</cancel> • Enter для <save>сохранения</save>"
     },

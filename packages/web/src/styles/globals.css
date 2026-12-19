@@ -363,6 +363,18 @@
   html[data-viewport="desktop"] .card-grid {
     grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
   }
+
+  /* ── Webhook embed fields ──
+   * One column on phones; three across on desktop.
+   */
+  .webhook-embed-fields {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.5rem;
+  }
+  html[data-viewport="desktop"] .webhook-embed-fields {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }
 
 /* Accessibility: fall back to solid surfaces when transparency is reduced */
