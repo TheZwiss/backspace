@@ -118,7 +118,8 @@ export function DmListItem({ dm, isActive, isUnread, user, onSelect, onClose, on
 
   // ── Preview text ──────────────────────────────────────────────────────
   // formatDmSidebarPreview handles user/system messages and applies the
-  // sender prefix for group user-messages. We only need to provide the
+  // sender prefix ("You: " for the viewer's own messages, the sender's name
+  // for others' in groups). We only need to provide the
   // empty-group fallback ourselves.
   const preview = formatDmSidebarPreview(dm, viewer);
   const previewText = preview ?? (isGroup ? `${dm.members.length} Members` : null);
