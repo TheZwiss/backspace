@@ -112,7 +112,7 @@ describe('sendMessage optimistic rows on another instance', () => {
     void useChatStore.getState().sendMessage(DM, 'hi all');
     expect(patched!.lastMessage!.userId).toBe('o-7');
     const viewer = { self: selfIdentityOf(me, useAuthStore.getState().myRowIds), origin: ORBIT };
-    expect(formatDmSidebarPreview(patched!, viewer)).toBe('hi all');
+    expect(formatDmSidebarPreview(patched!, viewer)).toBe('You: hi all');
   });
 
   it("makes no optimistic row while the channel's instance has not named the user's row", () => {

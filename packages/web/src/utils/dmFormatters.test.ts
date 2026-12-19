@@ -457,6 +457,62 @@ describe('formatDmSidebarPreview — icon_changed system message', () => {
   });
 });
 
+describe('formatDmSidebarPreview: who wrote a user message', () => {
+  const partner = { ...actor, id: 'P1', username: 'pia', displayName: 'Pia' };
+  const me = { ...actor, id: 'ME', username: 'me', displayName: 'Me' };
+
+  function userMessage(userId: string, content: string | null, attachments?: DmLastMessagePreview['attachments']): DmLastMessagePreview {
+    return { id: 'm1', dmChannelId: 'd1', type: 'user', userId, content, createdAt: 1, attachments };
+  }
+
+  function oneOnOne(lastMessage: DmLastMessagePreview): Pick<DmChannel, 'lastMessage' | 'ownerId' | 'members'> {
+    return { ownerId: null, members: [me, partner], lastMessage };
+  }
+
+  function group(lastMessage: DmLastMessagePreview): Pick<DmChannel, 'lastMessage' | 'ownerId' | 'members'> {
+    return { ownerId: 'P1', members: [me, partner], lastMessage };
+  }
+
+  it("prefixes the viewer's own 1-on-1 message with \"You: \"", () => {
+    expect(formatDmSidebarPreview(oneOnOne(userMessage('ME', 'see you')), viewerAs('ME'))).toBe('You: see you');
+  });
+
+  it("leaves the partner's 1-on-1 message unprefixed", () => {
+    expect(formatDmSidebarPreview(oneOnOne(userMessage('P1', 'hey')), viewerAs('ME'))).toBe('hey');
+  });
+
+  it("prefixes the viewer's own group message with \"You: \"", () => {
+    expect(formatDmSidebarPreview(group(userMessage('ME', 'hi all')), viewerAs('ME'))).toBe('You: hi all');
+  });
+
+  it("names the sender of another member's group message", () => {
+    expect(formatDmSidebarPreview(group(userMessage('P1', 'hi all')), viewerAs('ME'))).toBe('Pia: hi all');
+  });
+
+  it("prefixes the viewer's own attachment-only message", () => {
+    const message = userMessage('ME', null, [{ type: 'image/png', filename: 'a.png' }]);
+    expect(formatDmSidebarPreview(oneOnOne(message), viewerAs('ME'))).toBe('You: 📷 Image');
+  });
+
+  it("recognises the viewer by an author the roster does not list", () => {
+    expect(formatDmSidebarPreview({ ownerId: null, members: [partner], lastMessage: userMessage('ME', 'sent') }, viewerAs('ME'))).toBe('You: sent');
+  });
+
+  it("does not prefix the viewer's own system message", () => {
+    const message: DmLastMessagePreview = { id: 'm2', dmChannelId: 'd1', type: 'system', userId: 'ME', content: JSON.stringify({ event: 'icon_changed' }), createdAt: 1 };
+    expect(formatDmSidebarPreview(group(message), viewerAs('ME'))).toBe('Me updated the group icon');
+  });
+
+  it('translates the prefix in the selected language', async () => {
+    await setLanguage('de');
+    try {
+      expect(formatDmSidebarPreview(oneOnOne(userMessage('ME', 'bis später')), viewerAs('ME'))).toBe('Du: bis später');
+    } finally {
+      await setLanguage('en');
+    }
+  });
+});
+
 describe('isDeletedPartnerDm', () => {
   const me = { id: 'me', username: 'me' } as User;
   it('true for a 1-on-1 whose only other member is deleted', () => {

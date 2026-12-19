@@ -854,7 +854,7 @@ The sidebar uses the `type` field on the `lastMessage` payload (`'user' | 'syste
 
 `actorName` is `dmSystemActor` (above). System messages are NEVER prefixed with `${sender}: ` in group DMs — the rendered text already incorporates the actor.
 
-User messages keep the existing behavior: text/attachment formatting via `formatDmPreview`, with a `${senderDisplayName}: ` prefix in group DMs when the author is not the current user.
+User messages use text/attachment formatting via `formatDmPreview`, prefixed `You: ` (`dm:preview.fromYou`) when the viewer wrote the message, in 1-on-1 and group DMs alike, and `${senderDisplayName}: ` (`dm:preview.withSender`) for another member's message in a group DM. A 1-on-1 message from the partner has no prefix. The viewer is matched with `isMine` against the DM's origin, so a federated DM recognises the viewer's replicated row.
 
 The single source of truth on the client is `packages/web/src/utils/dmFormatters.ts:formatDmSidebarPreview(dm, currentUser)`. All call sites (`DmListItem`, `MobileDmsScreen`) MUST use it — never read `lastMessage.content` directly.
 

@@ -196,8 +196,9 @@ function isSystemMessage(m: LastMessageLike): boolean {
 
 /**
  * Produce the full sidebar preview line for a DM channel. Handles:
- *  - User messages → text/attachment formatting (with `Sender: ` prefix in groups
- *    when the author is not the current user)
+ *  - User messages → text/attachment formatting, prefixed `You: ` when the
+ *    viewer wrote it (1-on-1 and group) and `Sender: ` for someone else's
+ *    message in a group
  *  - System messages → human-readable rendering with no sender prefix (the system
  *    text already incorporates the actor where appropriate)
  *  - Empty state → null (caller decides the fallback, e.g. "N Members")
@@ -223,11 +224,15 @@ export function formatDmSidebarPreview(
   const text = formatDmPreview(lastMessage);
   if (!text) return null;
 
+  // The viewer's own message reads "You: …" in every DM, 1-on-1 or group.
+  if (isMine(actor ?? { id: lastMessage.userId }, viewer.origin, viewer.self)) {
+    return i18n.t('dm:preview.fromYou', { text });
+  }
+
+  // Someone else's message: a 1-on-1 has a single other author, so only
+  // groups name the sender.
   const isGroup = !!dm.ownerId;
   if (!isGroup) return text;
-
-  // Group user messages: prefix with sender display name unless it's the current user.
-  if (isMine(actor ?? { id: lastMessage.userId }, viewer.origin, viewer.self)) return text;
 
   return i18n.t('dm:preview.withSender', { name: resolveDisplayName(actor), text });
 }
