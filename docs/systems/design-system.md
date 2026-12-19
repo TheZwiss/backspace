@@ -291,7 +291,10 @@ recent first), each a 40px avatar (a group's icon or `AvatarStack`) with the
 same shape, hover radius and left pill as a space icon (pill: active, hover,
 unread). An unread bubble carries the `UnreadCountBadge` of its conversation;
 a pinned bubble with nothing unread shows a small pin mark in the badge corner
-instead. A read, unpinned conversation leaves the strip. The Backspace
+instead. A 1-on-1 bubble, pinned or unread, shows the partner's status in the
+bottom-right corner: an 8px status dot on a 14px `surface-base` disc, the same
+mark as a space icon's federation badge, drawn outside the bubble's clip. A
+group bubble has no status. A read, unpinned conversation leaves the strip. The Backspace
 button's badge counts pending incoming friend requests, not DMs
 (`FriendRequestBadge`). dm-system.md, "Sidebar pins".
 

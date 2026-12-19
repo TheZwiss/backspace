@@ -1,7 +1,7 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
-import type { DmChannel, User } from '@backspace/shared';
+import type { DmChannel, User, UserStatus } from '@backspace/shared';
 import { Avatar } from '../ui/Avatar';
 import { AvatarStack } from '../ui/AvatarStack';
 import { Tooltip } from '../ui/Tooltip';
@@ -69,11 +69,24 @@ function OneOnOneBubble({ dm, pinned, partner, origin }: { dm: DmChannel; pinned
       pinned={pinned}
       name={name}
       avatar={<Avatar src={view.avatar} name={name} size={40} userId={view.homeUserId ?? view.id} user={view} />}
+      status={view.status}
     />
   );
 }
 
-function DmBubbleFrame({ dm, pinned, name, avatar }: { dm: DmChannel; pinned: boolean; name: string; avatar: ReactNode }) {
+/** The status dot's colour, as `Avatar` paints it. */
+const STATUS_DOT_CLASS: Record<UserStatus, string> = {
+  online: 'bg-status-online',
+  idle: 'bg-status-idle',
+  dnd: 'bg-status-dnd',
+  offline: 'bg-status-offline',
+};
+
+/**
+ * `status` is the 1-on-1 partner's presence, drawn in the bottom-right corner
+ * like the federation mark on a space icon; a group has none.
+ */
+function DmBubbleFrame({ dm, pinned, name, avatar, status }: { dm: DmChannel; pinned: boolean; name: string; avatar: ReactNode; status?: UserStatus }) {
   const { t } = useTranslation('spaces');
   const navigate = useNavigate();
   const [isHovered, setIsHovered] = useState(false);
@@ -122,6 +135,18 @@ function DmBubbleFrame({ dm, pinned, name, avatar }: { dm: DmChannel; pinned: bo
           >
             {avatar}
           </button>
+          {/* Outside the button: its rounded clip would cut a dot drawn by the
+              avatar itself (`Avatar`'s `status`), the corner being outside the circle. */}
+          {status && (
+            <span
+              data-testid="dm-bubble-status"
+              data-status={status}
+              className="absolute -bottom-0.5 -right-0.5 w-[14px] h-[14px] rounded-full bg-surface-base flex items-center justify-center pointer-events-none"
+              aria-hidden="true"
+            >
+              <span className={`w-[8px] h-[8px] rounded-full ${STATUS_DOT_CLASS[status] ?? STATUS_DOT_CLASS.offline}`} />
+            </span>
+          )}
           {showCount && <UnreadCountBadge count={count} label={label} />}
           {pinned && !showCount && (
             <span className="absolute -right-1 -top-1 w-[16px] h-[16px] rounded-full bg-surface-base flex items-center justify-center pointer-events-none" aria-hidden="true">
