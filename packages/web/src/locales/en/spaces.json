@@ -507,7 +507,8 @@
       "created": "Folder created",
       "moved": "Moved to folder",
       "removed": "Removed from folder",
-      "ungrouped": "Folder ungrouped"
+      "ungrouped": "Folder ungrouped",
+      "voiceActive": "People are in voice in this folder"
     },
     "space": {
       "inviteCopied": "Invite link copied to clipboard",
@@ -527,7 +528,13 @@
       "leaveFailed": "Failed to leave space",
       "unreadMessages_one": "{{count}} unread message",
       "unreadMessages_other": "{{count}} unread messages",
-      "unreadMessagesOver99": "More than 99 unread messages"
+      "unreadMessagesOver99": "More than 99 unread messages",
+      "voiceActive": "People are in voice",
+      "voiceHeading_one": "In Voice — {{count}}",
+      "voiceHeading_other": "In Voice — {{count}}",
+      "voiceMore_one": "{{count}} more person in voice",
+      "voiceMore_other": "{{count}} more people in voice",
+      "voiceLoading": "Loading…"
     },
     "dmList": {
       "explore": "Explore",

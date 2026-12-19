@@ -514,7 +514,8 @@
       "created": "Pasta criada",
       "moved": "Movido para a pasta",
       "removed": "Removido da pasta",
-      "ungrouped": "Pasta desagrupada"
+      "ungrouped": "Pasta desagrupada",
+      "voiceActive": "Há pessoas na voz nesta pasta"
     },
     "space": {
       "inviteCopied": "Link de convite copiado para a área de transferência",
@@ -535,7 +536,15 @@
       "unreadMessages_one": "{{count}} mensagem não lida",
       "unreadMessages_many": "{{count}} mensagens não lidas",
       "unreadMessages_other": "{{count}} mensagens não lidas",
-      "unreadMessagesOver99": "Mais de 99 mensagens não lidas"
+      "unreadMessagesOver99": "Mais de 99 mensagens não lidas",
+      "voiceActive": "Há pessoas na voz",
+      "voiceHeading_one": "Na voz — {{count}}",
+      "voiceHeading_many": "Na voz — {{count}}",
+      "voiceHeading_other": "Na voz — {{count}}",
+      "voiceMore_one": "Mais {{count}} pessoa na voz",
+      "voiceMore_many": "Mais {{count}} pessoas na voz",
+      "voiceMore_other": "Mais {{count}} pessoas na voz",
+      "voiceLoading": "Carregando…"
     },
     "dmList": {
       "explore": "Explorar",
