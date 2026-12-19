@@ -8,6 +8,9 @@
       "done": "完成",
       "failed": "失败：{{reason}}",
       "aborted": "已中止",
+      "finalizing": "正在完成上传…",
+      "processing": "正在处理 {{percent}}",
+      "retrying": "正在重试…",
       "progress": "{{loaded}} / {{total}}"
     }
   },

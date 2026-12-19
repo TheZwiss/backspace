@@ -247,6 +247,7 @@ export const ERROR_CODES = [
   'content_too_long',
   'reply_target_invalid',
   'attachment_invalid',
+  'attachment_processing',
   'message_create_failed',
   'message_update_failed',
   'not_message_author',

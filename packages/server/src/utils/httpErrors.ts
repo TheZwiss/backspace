@@ -118,6 +118,7 @@ export const ERROR_MESSAGES: Record<ErrorCode, string> = {
   content_too_long: 'Message content must be {{max}} characters or less',
   reply_target_invalid: 'Invalid reply target',
   attachment_invalid: 'Invalid or already-used attachment',
+  attachment_processing: 'Wait for the attachment to finish processing before sending.',
   message_create_failed: 'Failed to create message',
   message_update_failed: 'Failed to update message',
   message_not_found: 'Message not found',

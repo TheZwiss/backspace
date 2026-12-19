@@ -4,6 +4,7 @@ import type { ErrorCode, ErrorDetails } from '@backspace/shared/src/errors';
 import { getDb, schema } from '../db/index.js';
 import { isDeadOneOnOne, isDmMember } from './permissions.js';
 import { dmMessageEditRefusal } from './dmSystemMessages.js';
+import { attachmentProcessing } from '../storage/progress.js';
 
 /**
  * The rules for creating, editing and deleting a DM message, in one place.
@@ -111,6 +112,7 @@ export function checkDmMessageCreate(
     const att = db.select().from(schema.attachments).where(eq(schema.attachments.id, attId)).get();
     if (!att || att.messageId || att.dmMessageId) return refuse(400, 'attachment_invalid');
     if (att.uploaderId && att.uploaderId !== userId) return refuse(400, 'attachment_not_owned');
+    if (attachmentProcessing(att)) return refuse(400, 'attachment_processing');
   }
 
   return { ok: true, value: { content: text.length > 0 ? text : null, attachmentIds, replyToId: reply } };

@@ -11,6 +11,9 @@
       "done": "Готово",
       "failed": "Ошибка: {{reason}}",
       "aborted": "Прервано",
+      "finalizing": "Завершение…",
+      "processing": "Обработка {{percent}}",
+      "retrying": "Повторная попытка…",
       "progress": "{{loaded}} / {{total}}"
     }
   },

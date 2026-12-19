@@ -14,6 +14,7 @@ import { evaluateAuthFailure, AUTH_FAILURE_THRESHOLD } from './federationAuthFai
 import { generateSnowflake } from './snowflake.js';
 import { getDmMessageWithUser } from '../routes/dm.js';
 import { connectionManager } from '../ws/handler.js';
+import { publishUpload, discardUpload } from '../storage/publish.js';
 import { generateThumbnail } from './thumbnail.js';
 import { safeFetch } from './ssrf.js';
 import { federationFetch } from './federationFetch.js';
@@ -989,10 +990,11 @@ async function processFileQueueEntry(
     const ext = path.extname(entry.originalName) || '';
     const localId = generateSnowflake();
     const localFilename = `${localId}${ext}`;
-    const localPath = path.join(config.uploadDir, localFilename);
+    // Keep an incoming .json attachment distinct from a tus sidecar.
+    const localPath = path.join(config.tusUploadDir, `${localId}.part`);
 
     // Ensure upload directory exists
-    fs.mkdirSync(config.uploadDir, { recursive: true });
+    fs.mkdirSync(config.tusUploadDir, { recursive: true });
 
     // Stream the response body to disk
     const nodeStream = Readable.fromWeb(response.body as ReadableStream);
@@ -1023,57 +1025,69 @@ async function processFileQueueEntry(
       return;
     }
 
-    // Generate thumbnail for images (same as local upload flow)
-    let thumbnailFilename: string | null = null;
+    const stagedThumb = await generateThumbnail(localPath, entry.mimetype, config.tusUploadDir);
+    let thumbnailFilename: string | null;
     try {
-      thumbnailFilename = await generateThumbnail(localPath, entry.mimetype, config.uploadDir);
-    } catch {
-      // Non-fatal — full image will be used instead
+      thumbnailFilename = await publishUpload(localFilename, localPath,
+        stagedThumb ? path.join(config.tusUploadDir, stagedThumb) : null);
+    } catch (error) {
+      try { fs.unlinkSync(localPath); } catch { /* staging sweep retries */ }
+      throw error;
     }
 
-    // Update the existing attachment row (created by processCreateEvent with
-    // sourceUrl as interim filename) to point to the local file
-    const updated = db.update(schema.attachments)
-      .set({
-        filename: localFilename,
-        size: stat.size,
-        thumbnailFilename,
-      })
-      .where(
-        and(
-          eq(schema.attachments.dmMessageId, entry.dmMessageId),
-          eq(schema.attachments.sourceUrl, entry.sourceUrl),
-        ),
-      )
-      .run();
+    // Commit the attachment and the queue state together. If either fails,
+    // the retry must not leave the previous attempt's objects behind.
+    try {
+      db.transaction((tx) => {
+        // Update the existing attachment row (created by processCreateEvent with
+        // sourceUrl as interim filename) to point to the local file
+        const updated = tx.update(schema.attachments)
+          .set({
+            filename: localFilename,
+            size: stat.size,
+            thumbnailFilename,
+          })
+          .where(
+            and(
+              eq(schema.attachments.dmMessageId, entry.dmMessageId),
+              eq(schema.attachments.sourceUrl, entry.sourceUrl),
+            ),
+          )
+          .run();
 
-    // Fallback: if no existing row was found (e.g., legacy queue entry from
-    // before processCreateEvent created rows), insert a new one
-    if (updated.changes === 0) {
-      db.insert(schema.attachments)
-        .values({
-          id: generateSnowflake(),
-          dmMessageId: entry.dmMessageId,
-          uploaderId: null,
-          filename: localFilename,
-          originalName: entry.originalName,
-          mimetype: entry.mimetype,
-          size: stat.size,
-          thumbnailFilename,
-          sourceUrl: entry.sourceUrl,
-          createdAt: now,
-        })
-        .run();
+        // Fallback: if no existing row was found (e.g., legacy queue entry from
+        // before processCreateEvent created rows), insert a new one
+        if (updated.changes === 0) {
+          tx.insert(schema.attachments)
+            .values({
+              id: generateSnowflake(),
+              dmMessageId: entry.dmMessageId,
+              uploaderId: null,
+              filename: localFilename,
+              originalName: entry.originalName,
+              mimetype: entry.mimetype,
+              size: stat.size,
+              thumbnailFilename,
+              sourceUrl: entry.sourceUrl,
+              createdAt: now,
+            })
+            .run();
+        }
+
+        // Mark file queue entry as completed
+        tx.update(schema.federationFileQueue)
+          .set({
+            status: 'completed',
+            targetFilename: localFilename,
+          })
+          .where(eq(schema.federationFileQueue.id, entry.id))
+          .run();
+      });
+    } catch (error) {
+      await discardUpload(localFilename);
+      if (thumbnailFilename) await discardUpload(thumbnailFilename);
+      throw error;
     }
-
-    // Mark file queue entry as completed
-    db.update(schema.federationFileQueue)
-      .set({
-        status: 'completed',
-        targetFilename: localFilename,
-      })
-      .where(eq(schema.federationFileQueue.id, entry.id))
-      .run();
 
     console.log(
       `[federation-worker] Downloaded federated file: ${entry.originalName} -> ${localFilename}`,

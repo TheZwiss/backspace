@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
+import * as storage from '../storage/index.js';
 import Fastify, { type FastifyInstance } from 'fastify';
 import Database from 'better-sqlite3';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
@@ -194,6 +195,27 @@ describe('channel and message routes send error codes', () => {
   });
 
   describe('messages', () => {
+    it('does not post a staged file while its preview is still being published', async () => {
+      testDb.insert(schema.attachments).values({
+        id: 'photo', uploaderId: 'member', filename: 'photo.png', thumbnailFilename: 'thumb.png',
+        originalName: 'photo.png', mimetype: 'image/png', size: 10, createdAt: NOW,
+      }).run();
+      const store = vi.spyOn(storage, 'uploadStore').mockReturnValue({
+        ...storage.uploadStore(),
+        processing: key => key === 'thumb.png' ? { loaded: 1, total: 1, retrying: false } : undefined,
+      });
+      try {
+        const res = await app.inject({ method: 'POST', url: `/api/channels/${GENERAL}/messages`,
+          payload: { content: 'wait', attachments: ['photo'] } });
+        expect(res.statusCode).toBe(400);
+        expect(res.json().code).toBe('attachment_processing');
+        expect(testDb.select().from(schema.messages).all()).toHaveLength(1);
+        expect(testDb.select().from(schema.attachments).get()?.messageId).toBeNull();
+      } finally {
+        store.mockRestore();
+      }
+    });
+
     it('unknown channel → channel_not_found, keeping the legacy text', async () => {
       const res = await app.inject({ method: 'GET', url: '/api/channels/nope/messages' });
       expect(res.statusCode).toBe(404);

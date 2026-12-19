@@ -9,6 +9,9 @@
       "done": "Fertig",
       "failed": "Fehlgeschlagen: {{reason}}",
       "aborted": "Abgebrochen",
+      "finalizing": "Wird abgeschlossen…",
+      "processing": "Verarbeitung {{percent}}",
+      "retrying": "Erneuter Versuch…",
       "progress": "{{loaded}} / {{total}}"
     }
   },

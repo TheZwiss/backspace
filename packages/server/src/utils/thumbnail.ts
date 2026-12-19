@@ -1,4 +1,5 @@
 import fs from 'fs';
+import { uploadStore, withLocalUpload } from '../storage/index.js';
 import path from 'path';
 import sharp from 'sharp';
 import { execFile as execFileCb } from 'child_process';
@@ -14,28 +15,30 @@ const PROFILE_LIMITS = { avatar: 256, icon: 256, banner: 1280 } as const;
 /**
  * Resize a profile image (avatar, icon, or banner) to the target max dimension.
  * Preserves animated GIF frames. No-op if the image is already small enough.
- * Writes to a temp file then atomically renames to avoid corruption.
+ * Publish a replacement only after encoding succeeds.
  */
 export async function resizeProfileImage(
-  filepath: string,
+  filename: string,
   type: 'avatar' | 'icon' | 'banner',
 ): Promise<void> {
   const maxDim = PROFILE_LIMITS[type];
   try {
-    const image = sharp(filepath, { animated: true });
-    const metadata = await image.metadata();
-    if (!metadata.width || metadata.width <= maxDim) return;
+    await withLocalUpload(filename, async (filepath) => {
+      const metadata = await sharp(filepath, { animated: true }).metadata();
+      if (!metadata.width || metadata.width <= maxDim) return;
 
-    const tmpPath = filepath + '.tmp';
-    await sharp(filepath, { animated: true })
-      .resize({ width: maxDim, withoutEnlargement: true })
-      .toFile(tmpPath);
-    fs.renameSync(tmpPath, filepath);
+      const tmpPath = filepath + '.tmp';
+      try {
+        await sharp(filepath, { animated: true })
+          .resize({ width: maxDim, withoutEnlargement: true })
+          .toFile(tmpPath);
+        await uploadStore().commit(filename, tmpPath);
+      } finally {
+        fs.rmSync(tmpPath, { force: true });
+      }
+    });
   } catch (err) {
-    // Non-fatal — the original file is still intact
-    console.error('Profile image resize failed (non-fatal) for %s:', path.basename(filepath), err);
-    // Clean up temp file if it was partially written
-    try { fs.unlinkSync(filepath + '.tmp'); } catch { /* ignore */ }
+    console.error('Profile image resize failed (non-fatal) for %s:', filename, err);
   }
 }
 

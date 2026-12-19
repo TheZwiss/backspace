@@ -1,11 +1,12 @@
 # File & Upload System
 
 Source files:
+- `packages/server/src/storage/` -- Upload store contract, local and S3 implementations, configuration and publication
 - `packages/server/src/routes/uploads.ts` -- File serving (cache, security, Range)
 - `packages/server/src/routes/files.ts` -- tus protocol endpoints (`/api/files/*`), PRE_CREATE / PRE_PATCH / POST_FINISH hooks, janitor helpers
 - `packages/server/src/utils/thumbnail.ts` -- Image thumbnail generation (sharp), video thumbnail extraction (ffmpeg), image dimension probing, profile image resizing, media metadata extraction (incl. video codec)
 - `packages/server/src/utils/mediaPlayable.ts` -- `classifyVideoPlayable(mimetype, codec)` web-playability classifier (drives `attachments.playable`)
-- `packages/server/src/utils/fileCleanup.ts` -- File deletion helpers (disk + thumbnail + attachment record cleanup)
+- `packages/server/src/utils/fileCleanup.ts` -- File, thumbnail and attachment record cleanup
 - `packages/server/src/utils/storageJanitor.ts` -- Storage stats, orphan detection, cleanup routines (orphaned files, unlinked attachments, dangling references, old media), federation GC, soft-deleted DM channel purge
 - `packages/web/src/stores/transferStore.ts` -- Client transfer manager (uploads via tus-js-client, downloads via fetch + FS Access)
 - `packages/web/src/stores/composerStore.ts` -- Per-channel staged transfer IDs, draft text, replyTo
@@ -44,31 +45,58 @@ Paste-from-clipboard yields a `File`, not a handle, on every browser -- never re
 
 The server speaks the [tus resumable upload protocol](https://tus.io/protocols/resumable-upload) on `/api/files/*` (see `routes/files.ts`). Uploads are chunked, resumable across tab reload and network drop, and authenticated on every request.
 
+The web client uses 32 MiB PATCH requests for files of 64 MiB or more and 5 MiB requests for smaller files. This applies to new and resumed transfers. If a proxy rejects a large PATCH with HTTP 413, the client probes the stored offset and retries with 5 MiB chunks. A 413 at upload creation still rejects the file.
+
 ### Endpoint Group: `/api/files/*`
 
 | Method | Path | Purpose | Auth | Hooks |
 |--------|------|---------|------|-------|
 | `POST` | `/api/files/` | Create upload session. Returns `Location` as a path (`/api/files/<id>`, see below) and `Upload-Expires` (24 h). | JWT | PRE_CREATE: rate limit 30/min/user, size validation, snowflake assignment |
 | `HEAD` | `/api/files/:uploadId` | Resume probe. Returns `Upload-Offset`. | JWT + ownership | -- |
-| `PATCH` | `/api/files/:uploadId` | Append bytes at offset. | JWT + ownership | PRE_PATCH: slowloris rate ~1000/min/IP |
+| `PATCH` | `/api/files/:uploadId` | Append bytes at offset. | JWT + ownership | Separate limits of 1000/min/address and 1000/min/user |
 | `DELETE` | `/api/files/:uploadId` | Abort and discard partial bytes. | JWT + ownership | -- |
 | `OPTIONS` | `/api/files/` | tus capability advertisement (extensions, max size). | none | -- |
 
 ### Storage Layout
 
+The upload store owns completed media. The database and federation protocol use the same bare filenames with either backend. The server keeps control of download headers and streams objects through the existing routes, so buckets can stay private. See [Upload storage](deployment.md#upload-storage) for setup, permissions and migration.
+
 | Path | Owner | Contents |
 |------|-------|----------|
-| `${uploadDir}/.tus/` | tus | In-progress uploads + per-upload `<id>.json` metadata sidecar. |
-| `${uploadDir}/` | server | Final files renamed on `POST_FINISH` to `${snowflakeId}${ext}`. |
+| `${uploadDir}/.tus/` | server and tus | Local staging, resumable sessions, their `<id>.json` sidecars and temporary media files. |
+| `${uploadDir}/.s3-queue/<destination>/` | server | Complete, locally readable files awaiting S3 confirmation when the disk queue is enabled. |
+| `${uploadDir}/` or `s3://<bucket>/<prefix>/` | server | Completed files, thumbnails, profile media, federated copies and a separate `stickers/` namespace. |
+
+Use `uploadStore()` for reads, publication, listing and deletion. `withLocalUpload` gives path-based tools such as sharp a temporary copy of a remote object and releases it on completion or failure. The server loads the AWS SDK only in S3 mode.
+
+### S3 multipart staging
+
+`storage/tus.ts` keeps the local file as the source of truth for resume offsets and media processing. By default, known-length uploads start an S3 multipart upload as soon as a non-final PATCH brings the file to 5 MiB. The server sends complete parts from the staged file while the client continues uploading. It waits for a slot before acknowledging a PATCH when all configured S3 part slots are busy. The finish hook sends the remaining bytes and completes the multipart upload. S3 exposes the object only after completion. Single-request uploads, small files and other fully staged media use `@aws-sdk/lib-storage` at publication.
+
+Direct and queued S3 transfers use `S3_PART_SIZE_MIB` (default 32 MiB) for objects of 64 MiB or more and 5 MiB for smaller objects. `S3_UPLOAD_CONCURRENCY` defaults to four simultaneous part requests per file. The part size grows further if necessary to stay within 10,000 parts. Browser requests and S3 parts have independent boundaries, including after a resume.
+
+Cancellation, graceful shutdown and five minutes of inactivity abort the remote multipart upload. A paused or restarted session resumes from the local offset and replays earlier bytes to S3 from disk. On the direct path, a failure during a non-final PATCH rolls back that PATCH to its starting offset and returns 503. Configure a bucket lifecycle rule to reclaim incomplete parts after a crash.
+
+### Optional S3 disk queue
+
+With `S3_UPLOAD_QUEUE_BYTES` above zero, tus first tries to reserve the entire original file against a shared byte budget. The reservation happens before starting multipart transfer, or at finish for small and single-request uploads. Cancellation, staging failure and idle expiry release reservations. Files that do not fit take the normal S3 path. Thumbnails can reserve remaining space independently.
+
+After each non-final PATCH, the reservation makes full S3 parts available to the same two workers that drain completed files. The browser can continue at disk speed even if all part slots are busy. Workers read only closed byte ranges, keep the backlog as a byte offset, and yield their slot when they catch up. Partial objects stay private to their multipart session. A cancelled or expired reservation aborts that session. An early S3 failure keeps the accepted tus offset and falls back to copying the complete file from disk.
+
+At finish, `storage/uploadQueue.ts` syncs each reserved file and renames it into the queue. The attachment is now readable locally. The same multipart session continues across the rename, sending remaining bytes and requesting completion only after the durable handoff. Files with no early session, including files recovered after restart, use the regular whole-file worker. The server can insert the attachment row and answer the client while workers finish publication. Reads, ranges, HEAD and storage scans include these files until S3 confirms publication. Deletion and replacement wait for any active PUT to finish. Unsuccessful copies stay on disk and retry with exponential backoff up to five minutes.
+
+A pending receipt carries `processing` until the original and any preview leave the queue. The original reports bytes acknowledged by S3 for the current attempt. The count resets on a new attempt or restart. Waiting for the final multipart response or the thumbnail can leave all original bytes acknowledged while publication is still pending. Channel and DM creation check this same queue state before linking files, including WebSocket DMs. The unlinked attachment sweep skips queued files.
+
+Only the server starts workers. On startup it recovers complete files for the configured destination even when the budget has since dropped to zero. A crash between S3 completion and local cleanup can repeat a PUT to the same key. See [upload storage](deployment.md#upload-storage) for disk and migration requirements.
 
 ### POST_FINISH Hook
 
 When the final PATCH completes, the hook:
 
 1. Verifies `metadata.userId === req.user.id` (defense in depth -- ownership was already enforced on PATCH).
-2. Renames `${uploadDir}/.tus/<uploadId>` to `${uploadDir}/${snowflakeId}${ext}`, where `ext = path.extname(metadata.originalName).toLowerCase()`.
-3. Runs media processing (sharp for images, ffmpeg/ffprobe for video/audio) -- same code path as the legacy multipart endpoint used to.
-4. Inserts an `attachments` row with `messageId = NULL` (linked to a message later when the user sends).
+2. Processes the staged file locally with sharp or ffmpeg/ffprobe.
+3. Publishes the optional thumbnail and the original under their final names via local rename, queued publication or direct S3 upload. Thumbnail failure is non-fatal. If the original fails, the server removes the thumbnail and completed tus session and returns an error so the client can start a fresh upload.
+4. Inserts the unlinked `attachments` row. If insertion fails, the server attempts to remove both files.
 5. Returns the new `Attachment` JSON in the final-PATCH response body, so the client can stage the attachment ID without an extra round trip.
 
 ### Janitor
@@ -92,7 +120,7 @@ Stats: `getStorageStats()` exposes `staleTusSessions` + `staleTusSize` for the a
 - **`Location` is relative (`relativeLocation: true`).** An absolute Location would have to be assembled from `Host` / `X-Forwarded-Host`, which is whatever the fronting proxy chose to send; nginx's `$host` drops the port, so an instance on a custom public port handed out a Location pointing at a port the client never used (#44). tus-js-client resolves a relative Location against the endpoint it uploaded to, and `transferStore` stores the resolved absolute URL (`utils/tusUrl.ts`: `tusEndpoint(origin)` gives the absolute endpoint, `resolveTusUrl(location, origin)` resolves the Location; home origin when `origin` is empty) so resume and cancel work for federated uploads too.
 - PRE_PATCH ownership check: `metadata.userId === req.user.id`. Required to prevent in-flight upload hijack between session creation and finalize.
 - Size validated against `instance_settings.maxUploadSizeBytes` at PRE_CREATE; tus's own `maxSize` is set as defense-in-depth.
-- Original filename round-trips through tus metadata (base64-encoded per spec); the on-disk filename uses snowflake + sanitized extension only.
+- The original name travels in base64-encoded tus metadata. The stored filename uses the snowflake and extension.
 
 ---
 
@@ -195,7 +223,7 @@ Processing occurs inline during upload, before the response is sent. All process
 
 Profile images (avatars, banners, space icons) use the general upload pipeline but are additionally resized server-side after the user/space update.
 
-### `thumbnail.ts:resizeProfileImage(filepath, type)`
+### `thumbnail.ts:resizeProfileImage(filename, type)`
 
 | Type | Max dimension (px) |
 |------|--------------------|
@@ -206,17 +234,17 @@ Profile images (avatars, banners, space icons) use the general upload pipeline b
 **Behavior:**
 - Uses sharp with `{ animated: true }` to preserve GIF animation
 - No-op if image width is already <= max dimension
-- Writes to temp file (`filepath + '.tmp'`), then atomically renames (`fs.renameSync`) to avoid corruption
+- Writes to a temporary file and commits the replacement through the store only after encoding succeeds
 - Non-fatal: on error, original file is preserved, temp file cleaned up
 
 ### Profile Upload Lifecycle
 
 When a user sets an avatar/banner or a space sets an icon/banner:
 
-1. Client uploads file via `POST /api/uploads` (creates attachment record)
+1. Client uploads the file via tus (creates attachment record)
 2. Client sends `PATCH /users/@me` or `PATCH /spaces/:id` with the filename
 3. Server strips `/api/uploads/` prefix if present
-4. Old file deleted from disk (`deleteUploadFile`)
+4. Old file removed through the store (`deleteUploadFile`)
 5. Old attachment record cleaned up (`deleteAttachmentByFilename`)
 6. New attachment record cleaned up (reference now lives in `users`/`spaces` table)
 7. File resized in-place via `resizeProfileImage`
@@ -275,7 +303,7 @@ Strips the original extension, appends `_thumb.webp`.
 | Property | Value |
 |----------|-------|
 | Auth | None (public) |
-| Path safety | `path.basename(filename)` prevents directory traversal |
+| Path safety | Only bare filenames are accepted. Hidden files, directory separators and NUL are rejected. |
 
 ### MIME Resolution Priority
 
@@ -316,13 +344,9 @@ Filename is URI-encoded: `attachment; filename="${encodeURIComponent(originalNam
 
 ### Range Requests (A/V Seeking)
 
-When `Range` header is present:
-1. Parse `bytes=start-end` (end defaults to `fileSize - 1` if omitted)
-2. Set `Content-Range: bytes start-end/totalSize`
-3. Set `Content-Length` to chunk size
-4. Return `206 Partial Content` with `fs.createReadStream({ start, end })`
+GET streams the entire file with `200 OK` or a single byte range with `206 Partial Content`, `Content-Range` and the selected length. The server resolves bounded, open-ended and suffix ranges against the stored size and passes the range to the backend. Invalid, multiple or unsatisfiable ranges return 416. HEAD returns metadata only. Missing objects return 404 and backend errors return 500.
 
-Without Range header: streams entire file with `200 OK`.
+Some proxies [convert HEAD to GET on a cache miss](https://developers.cloudflare.com/cache/concepts/cache-behavior/), which can invalidate a signed S3 request. When a custom endpoint returns 403 for HEAD, Backspace requests one byte with a separately signed GET and reads the total size from `Content-Range`. For an empty object, Garage can return `InvalidRequest` instead of 416. In that case the server checks the length from a normal GET and closes the stream. If GET is also denied, the error propagates.
 
 ---
 
@@ -330,13 +354,7 @@ Without Range header: streams entire file with `200 OK`.
 
 ### `fileCleanup.ts:deleteUploadFile(filename)`
 
-Deletes a file and its thumbnail from disk.
-
-```
-path.basename(filename)  -- directory traversal prevention
-fs.unlinkSync(filePath)  -- tolerates ENOENT
-fs.unlinkSync(thumbPath) -- always attempted, silently ignored if missing
-```
+Deletes a file and its thumbnail through the store after a database mutation. This is best effort so synchronous WebSocket and relay handlers can continue. S3 runs up to four background deletes at once. Shutdown allows five seconds for pending deletes and the orphan sweep retries leftover files. Remote URL placeholders are skipped.
 
 ### `fileCleanup.ts:deleteAttachmentFiles(rows)`
 
@@ -344,11 +362,11 @@ Batch deletion: calls `deleteUploadFile` for each `{ filename }` in the array.
 
 ### `fileCleanup.ts:deleteAttachmentByFilename(filename)`
 
-Deletes the attachment DB record and its thumbnail from disk. Used when profile images are set/replaced (the reference moves to `users`/`spaces` tables).
+Deletes the attachment DB record and its stored thumbnail when a profile image moves to a user or space record.
 
 ```
 1. Look up attachment record by filename
-2. Delete thumbnail file from disk (if thumbnailFilename is set)
+2. Delete thumbnail if thumbnailFilename is set
 3. Delete attachment DB record
 ```
 
@@ -372,17 +390,18 @@ Idempotent: no-op if no record exists.
 
 ### Referenced File Detection
 
-**`getReferencedFilenames()`** builds a set of all filenames that should exist on disk:
+**`getReferencedFilenames()`** builds a set of all filenames that should exist in the active store:
 - User avatars (`users.avatar` where not null)
 - User banners (`users.banner` where not null)
 - Space icons (`spaces.icon` where not null)
 - Space banners (`spaces.banner` where not null)
+- Local icons of active group DMs
 - Attachment filenames (`attachments.filename`)
 - Attachment thumbnails (`attachments.thumbnailFilename` where not null)
 
 All values are `path.basename()`-normalized.
 
-**`getProfileReferencedFilenames()`** is a subset: only user avatars/banners and space icons/banners. Used to protect profile images during cleanup.
+**`getProfileReferencedFilenames()`** protects user, space and group DM images during cleanup.
 
 ### Unlinked Attachment Detection
 
@@ -407,11 +426,11 @@ Returns `StorageStats` object:
 
 ```typescript
 {
-  totalFiles: number;        // All files on disk
-  totalSize: number;         // Total bytes on disk
+  totalFiles: number;        // Top-level files in the active store
+  totalSize: number;         // Total bytes in those files
   referencedFiles: number;   // Files with DB references
   referencedSize: number;    // Bytes of referenced files
-  orphanedFiles: number;     // Files on disk with no DB reference
+  orphanedFiles: number;     // Stored files with no DB reference
   orphanedSize: number;      // Bytes of orphaned files
   unlinkedAttachments: number; // DB records with no message link (>1h old)
   unlinkedSize: number;
@@ -425,14 +444,12 @@ Returns `StorageStats` object:
 
 #### `cleanupStorage(dryRun: boolean) -> CleanupResult`
 
-Three-phase cleanup:
+The four phases run asynchronously and report deletion errors in the cleanup result.
 
-**Phase 1: Orphaned disk files** -- Files on disk not referenced by any DB record (attachment, profile).
-- Deletes file + thumbnail via `deleteUploadFile`
+**Phase 1: Orphaned files** -- Delete each unreferenced file independently. S3 objects younger than one hour are protected while publication and database writes complete.
 
 **Phase 2: Unlinked attachment records** -- Attachment DB records with no message link, older than 1 hour.
-- If file is used as a profile image: keep file, delete only the thumbnail and DB record
-- If file is not a profile image: delete file, thumbnail, and DB record
+- Skip profile images. Remove unlinked rows synchronously with the scan so a concurrent message cannot link them during S3 deletion. Delete the file and thumbnail, leaving failed object deletions for the next orphan sweep.
 
 **Phase 3: Dangling attachment records** -- Attachment DB records pointing to deleted messages.
 - Deletes file, thumbnail, and DB record
@@ -491,7 +508,7 @@ Periodic cleanup of federation data (called by background worker):
    - Delete federation_outbox entries (by channel ID as contextId)
    - Delete federation_mutation_log entries (by channel ID as contextId)
    - Delete dm_channels record
-3. Delete attachment files from disk (outside transaction)
+3. Delete attachment files through the store (outside transaction)
 ```
 
 ### Admin Endpoints
@@ -529,6 +546,10 @@ Three entry points feed `MessageInput.enqueueFile` (eager `startUpload`, then `c
 The zone is enabled only when the user may send and attach (`SEND_MESSAGES` and `ATTACH_FILES`, always in DMs); otherwise no listener is attached and the browser's default drop behaviour is unchanged. The pill carries no drop handlers of its own: an event on it bubbles to the region, and a second handler would attach every file twice. The drop handler reads `DataTransfer.items` synchronously (Chromium upgrades them to `FileSystemFileHandle` for resume-across-reload; other browsers fall back to `files`), then focuses the textarea. Dropped folders are not filtered out: they take the same path as before this change.
 
 ### Optimistic Bubble Lifecycle
+
+During multipart uploads the attachment tile and tray show browser progress alongside **Processing**, based on bytes S3 has acknowledged as of each PATCH response (`Upload-Storage-Bytes`). The counters update independently. The attachment tile and transfer tray show **Finalizing…** while waiting for the final PATCH response. A queued receipt switches both to **Processing** with a percentage capped at 99% until publication succeeds. The client batches status checks by origin at `GET /api/files/status?ids=…`, using that instance’s token. A reload resumes these checks from the stored receipt without requesting the file again. Pause is unavailable after the browser has sent all bytes. A background failure shows **Retrying…** during backoff.
+
+Send and Enter require every staged transfer to be completed with an attachment ID. Early attempts leave the draft intact and do not schedule an automatic send.
 
 1. User attaches a file -> `transferStore.startUpload` (eager, fires before Send) -> the new transferId joins `composerStore[channelId].stagedTransferIds`.
 2. User clicks Send -> `pendingMessageStore.append({ ... transferIds })` -> `composerStore.clear`. The bubble renders in `MessageList` at its `createdAtLocal` position.
@@ -736,7 +757,7 @@ The client reads `isStickerMessage` and `messageTextForPreview` from `utils/stic
 1. refuses a name `normalizeStickerName` refuses (`sticker_name_invalid` with `details.max`: blank, over 100 characters after trimming, a line break, a control or bidirectional character, or nothing visible; the name is stored trimmed), more than 30 uploads per account per minute (`429 rate_limited`, a fixed window keyed on the row id, so each federated account counts on its own) and a full collection (`409 sticker_collection_full`, 200 entries, `MAX_PERSONAL_STICKERS`);
 2. decodes the bytes with sharp: at most 5 MiB in, at most 16,777,216 decoded pixels across all frames, PNG, JPEG, WebP or GIF only (SVG and anything else is `400 sticker_invalid_image` with `details.max`, the limit in MB);
 3. re-encodes to WebP, keeping animation and frame delays, fitting every frame into 512 x 512 without enlarging, and refuses a result larger than 5 MiB. Metadata and any bytes outside the image are dropped;
-4. names the asset by the SHA-256 of the encoded bytes, writes (or makes fresh again) its `sticker_assets` row, writes the file to a temporary name and renames it into place, then adds the collection entry.
+4. names the asset by the SHA-256 of the encoded bytes, refreshes its `sticker_assets` row, publishes the complete WebP by local rename or S3 PUT, then adds the collection entry.
 
 `POST /api/stickers/:id/collect` takes `{ token, name }` and adds an existing local asset: the token must be exactly this instance's token for that id (`400 sticker_not_local` otherwise) and the asset must exist (`404 sticker_not_found`). The client sends a localized default name. Collecting is idempotent: an entry already in the collection is returned unchanged, even when the collection is full. `PATCH /api/stickers/:id` takes `{ name }` and renames only the caller's entry (`404 sticker_not_found` when the caller has none for that id); another account's entry for the same asset keeps its own name, and messages and reactions are unaffected because they carry the token, not the name. Collect and rename apply the same name rule as upload. `DELETE /api/stickers/:id` removes only the caller's entry; the asset stays for messages and reactions that use it. No WebSocket event follows any of these; the picker reads the collection each time it opens.
 
@@ -752,9 +773,9 @@ Collecting is in the context menu ("Add to my stickers") of a sticker message, a
 
 ### Storage and cleanup
 
-Files live in `UPLOAD_DIR/stickers/<sha256>.webp`. The attachment phases of the janitor read only the top level of `UPLOAD_DIR`, and the storage stats do not count this directory. Back it up with the rest of the upload directory.
+Files live under `stickers/<sha256>.webp` in the active store. The attachment phases of the janitor and the storage stats exclude this namespace. Include it when migrating or backing up media.
 
-Phase 4 of `cleanupStorage` (`cleanupUnusedStickerAssets`) removes an asset when no collection entry, channel message, DM message, channel reaction or DM reaction on this instance names it and its `created_at` is more than 24 hours old. The upload sets `created_at` to the upload time before it writes the file, also for bytes that already have a row, so a file being uploaded is never inside the cleanup's reach; the cleanup runs synchronously from its reference scan to its last delete. Temporary files older than an hour are removed too.
+Phase 4 of `cleanupStorage` (`cleanupUnusedStickerAssets`) removes assets older than 24 hours that no local collection, message or reaction names. Uploads refresh `created_at` before writing. The janitor reserves candidate hashes during its reference scan. Collect treats a reserved hash as missing and a duplicate upload waits for deletion to finish. Failed deletes retain their rows for retry. Local temporary files older than an hour are removed too.
 
 ### Across instances
 
@@ -769,13 +790,13 @@ A sticker message or reaction crosses instances as its token, through the existi
 
 ## Boundary with Federation
 
-This spec covers **local** file storage and serving. The boundary:
+This spec covers the instance's file storage and serving. The boundary:
 
 | This spec (uploads.md) | Federation spec (federation.md) |
 |------------------------|---------------------------------|
-| Multipart upload reception | File download queue (`federation_file_queue`) |
+| Resumable upload reception | File download queue (`federation_file_queue`) |
 | Thumbnail/metadata generation | Size validation against remote peer limits |
-| Disk storage and serving | `file_rejected` relay event |
+| Upload storage and serving | `file_rejected` relay event |
 | Orphan detection and cleanup | File queue worker (background download) |
 | Storage stats and admin cleanup | `remoteMaxUploadSize` on peer records |
 | `attachments` record creation | `sourceUrl`, `federationStatus`, `federationMeta` fields |

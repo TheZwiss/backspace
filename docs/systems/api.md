@@ -24,6 +24,10 @@ creates and 1000 PATCHes per minute per user), which run inside the tus handler
 after auth, and the sticker upload limit in `routes/stickers.ts` (30 per minute
 per account, also counted after auth).
 
+`PATCH /api/files/:uploadId` has its own HTTP limit of 1000 requests per minute
+per client address. The authenticated per-user check still applies. Upload
+chunks leave the general API budget available for other requests.
+
 Fastify derives the client address by walking from the socket peer toward the
 client. Each trusted hop must match `TRUSTED_PROXY_ADDRESSES` and be within
 `TRUSTED_PROXY_HOPS` (default 1). The first untrusted address is the rate-limit
@@ -329,12 +333,16 @@ GET    /directory                        (auth)  ?q=&limit=&offset= → Director
 | PATCH | `/api/files/:uploadId` | JWT (ownership) | Append bytes at offset. |
 | DELETE | `/api/files/:uploadId` | JWT (ownership) | Abort. |
 
-The final PATCH that completes an upload returns the `Attachment` JSON in its response body. See `docs/systems/uploads.md` for the full pipeline (PRE_CREATE / PRE_PATCH / POST_FINISH hooks, storage layout, janitor).
+Intermediate multipart PATCH responses can include `Upload-Storage-Bytes`, the total bytes in parts acknowledged by storage for this attempt. This response header is exposed across origins. The count can reset on retry and cannot be used for resuming. Only `Upload-Offset` determines where to resume the browser upload.
+
+The final PATCH returns an `UploadReceipt`, the usual `Attachment` JSON with an optional `processing` object for queued files. Its `loaded` and `total` count original file bytes, and `retrying` indicates a background retry delay. Wait for confirmation even if the counts match.
+
+`GET /api/files/status?ids=ID,ID` requires a JWT. Pass up to 50 comma-separated attachment IDs. The server returns an uncached array of `{ id, processing }` for the caller's own attachments and omits missing and foreign IDs. A null `processing` confirms publication of the original and any preview. Channel and DM message creation reject pending attachments with `400 attachment_processing`. See [uploads.md](uploads.md).
 
 ### File Serving
-```
-GET  /uploads/:filename  (public, supports Range) → file stream
-```
+
+GET or HEAD `/uploads/:filename` is public. GET streams the file and HEAD returns metadata only. Both support one byte range and return 416 for invalid or unsatisfiable ranges.
+
 Served `Cache-Control: public, max-age=31536000, immutable`: a stored file's name is the snowflake it was given at upload and its bytes are never rewritten, so the name identifies one immutable file for good. The sandboxing headers on the same response (`default-src 'none'` CSP, `nosniff`, `X-Frame-Options: DENY`, `Content-Disposition: attachment` for SVG and non-media) are in [uploads.md](uploads.md) and [web-security.md](web-security.md).
 
 ## Personal stickers (`routes/stickers.ts`)

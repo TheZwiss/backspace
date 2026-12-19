@@ -485,6 +485,7 @@ Users tombstoned **before** this fix already had their 1-on-1 `dm_members` row d
 - Content max length: 4000 chars (`MAX_MESSAGE_LENGTH`; `400 content_too_long` with `details: { max }`)
 - `replyToId`, when present, must name a message in this same DM channel (`isDmReplyTargetInChannel`) -- otherwise `400 reply_target_invalid` and nothing is inserted
 - Attachment ownership verified (must be unlinked, `attachment_invalid`, and uploaded by the caller, `attachment_not_owned`)
+- The final store must have confirmed each original and preview. Both REST and WebSocket return `attachment_processing` while a copy remains queued.
 
 **Reply hydration:** every DM read path resolves `replyTo` through `fetchDmReplyToMessages(dmChannelId, rows)` (`dm.ts`), which scopes the reply lookup to the channel being read -- `getDmMessageWithUser`, `GET /api/dm/:id/messages`, `GET /api/dm/:id/search` and `GET /api/dm/:id/messages/around`. A `replyToId` pointing outside the channel hydrates as `replyTo: null` rather than surfacing the other conversation's message, so rows predating the create-time check stay contained. Relay never introduces a cross-channel target either: an inbound federated DM message never adopts the wire's `replyToId` (the sender's local id). Its reply target comes from `message.replyTo`, a `FederationMessageRef` resolved by `resolveRelayedReplyTarget` (`federation/dmChannels.ts`) and kept only when it names a message in the channel the reply is stored in; otherwise the reply is stored with `replyToId: null`. See "Outbound: Relay Payload Structure" below.
 

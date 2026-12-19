@@ -44,7 +44,7 @@ export function StagedTransferTiles({ stagedTransfers, previewUrls, onRemove }: 
                 )}
               </div>
             ) : (
-              <div className="flex items-center gap-2 text-sm text-txt-secondary py-4 px-2">
+              <div className="flex items-center gap-2 text-sm text-txt-secondary py-4 px-2 min-w-[144px] min-h-[88px]">
                 <svg className="w-8 h-8 opacity-60" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                   <path
                     strokeLinecap="round"
@@ -64,6 +64,8 @@ export function StagedTransferTiles({ stagedTransfers, previewUrls, onRemove }: 
                   loaded={transfer.progress.loaded}
                   total={transfer.progress.total}
                   state={transfer.state}
+                  storageLoaded={transfer.storageLoaded}
+                  processingRetrying={transfer.processingRetrying}
                   filename={transfer.file.name}
                   size="tile"
                   onPause={transfer.state === 'active' ? () => pauseUpload(transfer.id) : undefined}
@@ -74,7 +76,7 @@ export function StagedTransferTiles({ stagedTransfers, previewUrls, onRemove }: 
             )}
 
             {/* Remove chip, shown once the upload has completed. */}
-            {isFinal && (
+            {(isFinal || transfer.state === 'aborted') && (
               <button
                 onClick={() => onRemove(transfer.id)}
                 className="absolute -top-2 -right-2 w-7 h-7 bg-accent-rose hover:bg-accent-rose/80 shadow-elevation-high rounded-lg flex items-center justify-center text-white transition-colors z-10"

@@ -6,11 +6,13 @@ import type { MessageWithUser, User } from '@backspace/shared';
 import { useAuthStore } from '../../stores/authStore';
 import { useChatStore } from '../../stores/chatStore';
 import { useComposerStore } from '../../stores/composerStore';
+import { usePendingMessageStore } from '../../stores/pendingMessageStore';
 import { useSpaceStore } from '../../stores/spaceStore';
 import { useUIStore } from '../../stores/uiStore';
 import { useTransferStore, type Transfer } from '../../stores/transferStore';
 import { Message } from './Message';
 import { MessageInput } from './MessageInput';
+import { TransferIndicator } from '../layout/TransferIndicator';
 
 vi.mock('../../hooks/useWebSocket', () => ({ wsSend: vi.fn() }));
 vi.mock('../../audio/AudioManager', () => ({
@@ -269,6 +271,57 @@ describe('MessageInput staged attachment controls', () => {
     return transfer;
   }
 
+  it('lets the user remove a lost upload after a reload without losing the draft', () => {
+    useComposerStore.getState().setDraft('dm-1', 'Keep this draft');
+    useComposerStore.getState().attach('dm-1', 'missing');
+    render(<MessageInput channelId="dm-1" channelName="@Bob" />);
+    const send = screen.getByRole('button', { name: 'Send message' });
+    expect(send).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Abort' }));
+    expect(send).toBeEnabled();
+    expect(screen.getByRole('textbox')).toHaveValue('Keep this draft');
+  });
+
+  it('clearing completed transfers in the tray preserves files staged in a draft', () => {
+    const transfer = stageTransfer({ attachmentId: '101' });
+    render(<><MessageInput channelId="dm-1" channelName="@Bob" /><TransferIndicator /></>);
+    fireEvent.click(screen.getByRole('button', { name: 'Transfers' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Clear completed' }));
+    expect(useTransferStore.getState().get(transfer.id)?.tray).toBe(false);
+    expect(screen.getByRole('button', { name: 'Remove attachment' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Send message' })).toBeEnabled();
+  });
+
+  it('keeps the draft and blocks both send paths until every backend write completes', () => {
+    const append = vi.spyOn(usePendingMessageStore.getState(), 'append').mockImplementation(() => {});
+    const ready = stageTransfer({ attachmentId: '101' });
+    const pending = { ...ready, id: 'upload-2', attachmentId: '102', state: 'processing' as const,
+      progress: { loaded: 512, total: 1024 } };
+    useTransferStore.setState({ transfers: new Map([[ready.id, ready], [pending.id, pending]]) });
+    useComposerStore.getState().attach('dm-1', pending.id);
+    useComposerStore.getState().setDraft('dm-1', 'Keep this draft');
+    render(<MessageInput channelId="dm-1" channelName="@Bob" />);
+    const input = screen.getByRole('textbox');
+    const send = screen.getByRole('button', { name: 'Send message' });
+    expect(screen.getByRole('status')).toHaveTextContent('Processing 50%');
+    expect(send).toBeDisabled();
+    fireEvent.click(send);
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(append).not.toHaveBeenCalled();
+    expect(input).toHaveValue('Keep this draft');
+    act(() => useTransferStore.getState().updateProgress(pending.id, 1024));
+    expect(screen.getByRole('status')).toHaveTextContent('Processing 99%');
+    expect(send).toBeDisabled();
+    act(() => useTransferStore.getState().setState_(pending.id, 'completed'));
+    expect(send).toBeEnabled();
+    expect(append).not.toHaveBeenCalled();
+    fireEvent.click(send);
+    expect(append).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      content: 'Keep this draft', transferIds: [ready.id, pending.id],
+    }));
+    expect(input).toHaveValue('');
+  });
+
   it.each([
     { name: 'photo.png', size: 1024, mimetype: 'image/png' },
     { name: 'notes.txt', size: 1024, mimetype: 'text/plain' },
@@ -289,13 +342,14 @@ describe('MessageInput staged attachment controls', () => {
     expect(screen.queryByRole('button', { name: 'Remove attachment' })).not.toBeInTheDocument();
   });
 
-  it.each(['queued', 'active', 'paused', 'failed'] as const)(
+  it.each(['queued', 'active', 'processing', 'paused', 'failed'] as const)(
     'clips only the overlay for a %s upload and keeps cancellation working',
     (state) => {
       const transfer = stageTransfer({ state });
       const abort = vi.spyOn(useTransferStore.getState(), 'abortUpload').mockImplementation(() => {});
       render(<MessageInput channelId="dm-1" channelName="@Bob" />);
       const abortButton = screen.getByRole('button', { name: 'Abort' });
+      expect(screen.getByRole('button', { name: 'Send message' })).toBeDisabled();
       const clip = abortButton.closest('.overflow-hidden');
 
       expect(clip).toHaveClass('absolute', 'inset-0', 'rounded-lg');
@@ -312,7 +366,7 @@ describe('MessageInput staged attachment controls', () => {
     { state: 'active', label: 'Pause', action: 'pauseUpload' },
     { state: 'paused', label: 'Resume', action: 'resumeUpload' },
   ] as const)('preserves the $label action inside the overlay', async ({ state, label, action }) => {
-    const transfer = stageTransfer({ state });
+    const transfer = stageTransfer({ state, progress: { loaded: 512, total: 1024 } });
     const control = vi.spyOn(useTransferStore.getState(), action).mockResolvedValue(undefined);
     render(<MessageInput channelId="dm-1" channelName="@Bob" />);
 
@@ -321,9 +375,14 @@ describe('MessageInput staged attachment controls', () => {
   });
 
   it('switches from the clipped progress overlay to an unclipped remove chip on completion', () => {
-    const transfer = stageTransfer({ state: 'active' });
+    const transfer = stageTransfer({ state: 'active', progress: { loaded: 512, total: 1024 } });
     render(<MessageInput channelId="dm-1" channelName="@Bob" />);
     expect(screen.getByRole('button', { name: 'Pause' })).toBeInTheDocument();
+
+    act(() => { useTransferStore.getState().updateProgress(transfer.id, 1024); });
+    expect(screen.getByText('Finalizing…')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Pause' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Remove attachment' })).not.toBeInTheDocument();
 
     act(() => { useTransferStore.getState().setState_(transfer.id, 'completed'); });
 

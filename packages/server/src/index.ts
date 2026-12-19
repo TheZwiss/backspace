@@ -5,8 +5,10 @@ import rateLimit from '@fastify/rate-limit';
 import websocket from '@fastify/websocket';
 import fastifyStatic from '@fastify/static';
 import { config } from './config.js';
+import { startUploadQueue, stopUploadQueue } from './storage/index.js';
 import { getDb, getRawDb, closeDatabase } from './db/index.js';
 import { checkFfmpeg } from './utils/thumbnail.js';
+import { drainUploadDeletions } from './utils/fileCleanup.js';
 import { authRoutes } from './routes/auth.js';
 import { userRoutes } from './routes/users.js';
 import { spaceRoutes } from './routes/spaces.js';
@@ -249,6 +251,7 @@ async function main(): Promise<void> {
   }
 
   try {
+    startUploadQueue();
     await app.listen({ port: config.port, host: config.host });
     console.log(`Backspace server running at http://${config.host}:${config.port}`);
   } catch (err) {
@@ -292,6 +295,11 @@ async function main(): Promise<void> {
     stopDirectoryPinger();
     stopBackupWorker();
     await app.close();
+    // Bound shutdown on an S3 outage. Local queue files survive a restart.
+    await Promise.race([
+      Promise.all([drainUploadDeletions(), stopUploadQueue()]),
+      new Promise<void>(resolve => setTimeout(resolve, 5_000).unref()),
+    ]);
     closeDatabase(); // checkpoints WAL — leaves a complete on-disk file
     process.exit(0);
   };

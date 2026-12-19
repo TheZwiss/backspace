@@ -71,8 +71,10 @@ vi.mock('../config.js', async () => {
 
 async function buildApp(): Promise<FastifyInstance> {
   const { filesRoutes } = await import('./files.js');
+  const { uploadRoutes } = await import('./uploads.js');
   const f = Fastify();
   await f.register(filesRoutes);
+  await f.register(uploadRoutes);
   return f;
 }
 
@@ -381,6 +383,52 @@ describe('POST /api/files — tus upload endpoint', () => {
 
     // The committed file should exist in the upload dir.
     expect(fs.existsSync(path.join(tmpDir, json.filename))).toBe(true);
+  });
+
+  it('resumes a local upload and serves the complete file immediately after the final PATCH', async () => {
+    const token = signJwt({ userId: USER_A_ID, username: 'user_a' });
+    const headers = { authorization: `Bearer ${token}`, 'tus-resumable': '1.0.0' };
+    // Cross the threshold where the S3 backend would start a multipart session.
+    const first = Buffer.alloc(5 * 1024 * 1024, 0x61);
+    const last = Buffer.from('final bytes');
+    const size = first.length + last.length;
+    const created = await app.inject({
+      method: 'POST', url: '/api/files',
+      headers: {
+        ...headers,
+        'upload-length': String(size),
+        'upload-metadata': tusMetadata({ originalName: 'resumed.bin' }),
+        'content-length': '0',
+      },
+    });
+    expect(created.statusCode).toBe(201);
+    const url = new URL(created.headers.location as string, 'http://localhost').pathname;
+    const patch = (offset: number, payload: Buffer) => app.inject({
+      method: 'PATCH', url, payload,
+      headers: {
+        ...headers,
+        'upload-offset': String(offset),
+        'content-type': 'application/offset+octet-stream',
+        'content-length': String(payload.length),
+      },
+    });
+
+    const partial = await patch(0, first);
+    expect(partial.statusCode).toBe(204);
+    expect(partial.headers['upload-storage-bytes']).toBeUndefined();
+    expect(testDb.select().from(schema.attachments).all()).toHaveLength(0);
+    const resume = await app.inject({ method: 'HEAD', url, headers });
+    expect(resume.headers['upload-offset']).toBe(String(first.length));
+
+    const finished = await patch(Number(resume.headers['upload-offset']), last);
+    expect(finished.statusCode).toBe(200);
+    const receipt = finished.json<{ filename: string; size: number; processing?: unknown }>();
+    expect(receipt.size).toBe(size);
+    expect(receipt.processing).toBeUndefined();
+    expect(fs.readdirSync(path.join(tmpDir, '.tus'))).toEqual([]);
+    const download = await app.inject({ method: 'GET', url: `/api/uploads/${receipt.filename}` });
+    expect(download.statusCode).toBe(200);
+    expect(download.rawPayload.equals(Buffer.concat([first, last]))).toBe(true);
   });
 
   it('oversize Upload-Length returns 413', async () => {

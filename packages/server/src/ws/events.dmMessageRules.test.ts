@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
+import * as storage from '../storage/index.js';
 import Fastify, { type FastifyInstance } from 'fastify';
 import Database from 'better-sqlite3';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
@@ -575,6 +576,27 @@ describe('the REST routes answer from the same checks', () => {
     const { dmRoutes } = await import('../routes/dm.js');
     await app.register(dmRoutes);
     await app.ready();
+  });
+
+  it('rejects queued attachments on both transports until publication succeeds', async () => {
+    seedAttachment('att-own', 'alice');
+    const store = vi.spyOn(storage, 'uploadStore').mockReturnValue({
+      ...storage.uploadStore(), processing: () => ({ loaded: 0, total: 1, retrying: true }),
+    });
+    const payload = { attachments: ['att-own'] };
+    try {
+      await send({ type: 'dm_message_create', dmChannelId: LIVE, ...payload });
+      expectOnlyRefusal('attachment_processing');
+      const refused = await app.inject({ method: 'POST', url: `/api/dm/${LIVE}/messages`, payload });
+      expect(refused.statusCode).toBe(400);
+      expect(refused.json().code).toBe('attachment_processing');
+      expect(messagesIn(LIVE)).toHaveLength(0);
+    } finally {
+      store.mockRestore();
+    }
+    const accepted = await app.inject({ method: 'POST', url: `/api/dm/${LIVE}/messages`, payload });
+    expect(accepted.statusCode).toBe(201);
+    expect(messagesIn(LIVE)).toHaveLength(1);
   });
 
   it('refuses create, edit and delete in a 1-on-1 whose partner was deleted', async () => {

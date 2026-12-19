@@ -17,7 +17,6 @@ import { queueOutboxEvent, isFederationRelayEnabled, appendMutationLog } from '.
 import { generateSnowflake } from '../utils/snowflake.js';
 import { federationFetch } from '../utils/federationFetch.js';
 import { resizeProfileImage } from '../utils/thumbnail.js';
-import { config } from '../config.js';
 import { buildFederationHeaders, getOurOrigin, normalizeOriginForCompare, canonicalizeHomeInstance } from '../utils/federationAuth.js';
 import { extractDomain } from './federation.js';
 import path from 'path';
@@ -522,12 +521,10 @@ export async function userRoutes(app: FastifyInstance): Promise<void> {
 
     // Resize profile images to optimal dimensions (safety net for federation, API clients, etc.)
     if (avatar && typeof avatar === 'string' && !avatar.startsWith('http')) {
-      const filePath = path.join(config.uploadDir, path.basename(avatar));
-      await resizeProfileImage(filePath, 'avatar');
+      await resizeProfileImage(path.basename(avatar), 'avatar');
     }
     if (updateData.banner && typeof updateData.banner === 'string' && !updateData.banner.startsWith('http')) {
-      const filePath = path.join(config.uploadDir, path.basename(updateData.banner));
-      await resizeProfileImage(filePath, 'banner');
+      await resizeProfileImage(path.basename(updateData.banner), 'banner');
     }
 
     const updatedUser = db.select().from(schema.users).where(eq(schema.users.id, request.userId)).get();

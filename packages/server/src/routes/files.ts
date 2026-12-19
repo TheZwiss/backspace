@@ -1,10 +1,11 @@
-import type { FastifyInstance } from 'fastify';
-import { Server as TusServer } from '@tus/server';
-import { FileStore } from '@tus/file-store';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { EVENTS, Server as TusServer } from '@tus/server';
+import { TusFileStore } from '../storage/tus.js';
 import { config } from '../config.js';
 import { getDb, schema } from '../db/index.js';
 import { generateSnowflake } from '../utils/snowflake.js';
-import { verifyJwtAndUser, AuthError } from '../utils/auth.js';
+import { authenticate, verifyJwtAndUser, AuthError } from '../utils/auth.js';
+import { sendError } from '../utils/httpErrors.js';
 import {
   parseUploadMetadata,
   extractExtension,
@@ -18,11 +19,12 @@ import {
   probeImageDimensions,
   probeMediaMeta,
   generateVideoThumbnail,
-  thumbFilename,
 } from '../utils/thumbnail.js';
+import { discardUpload, publishUpload } from '../storage/publish.js';
+import { attachmentProcessing } from '../storage/progress.js';
 import { classifyVideoPlayable } from '../utils/mediaPlayable.js';
-import { eq } from 'drizzle-orm';
-import type { Attachment } from '@backspace/shared';
+import { and, eq, inArray } from 'drizzle-orm';
+import type { UploadReceipt, UploadStatus } from '@backspace/shared';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -46,7 +48,7 @@ function checkCreateRateLimit(userId: string): boolean {
 // ─── Per-user rate limit for PATCH (slowloris defense, ~1000 / min / user) ──
 // Production runs behind Caddy, so req.socket.remoteAddress is always
 // 127.0.0.1 — keying on userId is the only meaningful identifier.
-const PATCH_PER_USER_LIMIT = 1000;
+const PATCH_LIMIT = 1000;
 const PATCH_WINDOW_MS = 60_000;
 const patchCounts = new Map<string, { count: number; windowStart: number }>();
 
@@ -57,7 +59,7 @@ function withinPatchLimit(userId: string): boolean {
     patchCounts.set(userId, { count: 1, windowStart: now });
     return true;
   }
-  if (entry.count >= PATCH_PER_USER_LIMIT) return false;
+  if (entry.count >= PATCH_LIMIT) return false;
   entry.count += 1;
   return true;
 }
@@ -101,12 +103,14 @@ export async function filesRoutes(app: FastifyInstance): Promise<void> {
   fs.mkdirSync(config.tusUploadDir, { recursive: true });
   startRateLimitPruner();
 
+  const datastore = new TusFileStore({
+    directory: config.tusUploadDir,
+    expirationPeriodInMilliseconds: config.tusExpirationMs,
+  });
+  app.addHook('onClose', () => datastore.close());
   const tusServer = new TusServer({
     path: '/api/files',
-    datastore: new FileStore({
-      directory: config.tusUploadDir,
-      expirationPeriodInMilliseconds: config.tusExpirationMs,
-    }),
+    datastore,
     // The Location header is a path, never an absolute URL. An absolute one has
     // to be assembled from Host / X-Forwarded-Host, which is whatever the
     // fronting proxy chose to send: nginx's `$host` drops the port, so an
@@ -220,12 +224,7 @@ export async function filesRoutes(app: FastifyInstance): Promise<void> {
       return { res, metadata: mergedMetadata };
     },
 
-    // ── Upload finish: media-process FIRST, then rename as commit point,
-    //    then INSERT. Rename is the atomicity barrier — if anything before
-    //    rename throws, the file stays in .tus/ where the tus expiration
-    //    sweep + cleanupStorage will eventually reap it. If INSERT throws
-    //    after rename, we best-effort delete the renamed file (and the
-    //    unlinked-attachment janitor would catch any survivors).
+    // Process the staged payload, publish it, then create the DB reference.
     async onUploadFinish(req, res, upload) {
       const requestUserId: string = (req as NodeJS.Dict<unknown> & typeof req).userId as string;
       const meta = upload.metadata ?? {};
@@ -242,12 +241,6 @@ export async function filesRoutes(app: FastifyInstance): Promise<void> {
       const ext = extractExtension(originalName);
       const filename = `${snowflakeId}${ext}`;
       const srcPath = path.join(config.tusUploadDir, upload.id);
-      const dstPath = path.join(config.uploadDir, filename);
-
-      // Ensure upload dir exists (may differ from tus staging dir) — needed
-      // before media processing because thumbnails are written there.
-      fs.mkdirSync(config.uploadDir, { recursive: true });
-
       const mimetype = mimetypeFromFilename(originalName);
 
       // ── Media processing (on the still-staging file in .tus/) ────────────
@@ -264,14 +257,14 @@ export async function filesRoutes(app: FastifyInstance): Promise<void> {
       let playable: boolean | null = null;
       try {
         if (isResizableImage(mimetype)) {
-          stagedThumbName = await generateThumbnail(srcPath, mimetype, config.uploadDir);
+          stagedThumbName = await generateThumbnail(srcPath, mimetype, config.tusUploadDir);
           const dims = await probeImageDimensions(srcPath);
           if (dims) {
             width = dims.width;
             height = dims.height;
           }
         } else if (mimetype.startsWith('video/')) {
-          const videoThumb = await generateVideoThumbnail(srcPath, config.uploadDir);
+          const videoThumb = await generateVideoThumbnail(srcPath, config.tusUploadDir);
           if (videoThumb) {
             stagedThumbName = videoThumb.thumbnailFilename;
             width = videoThumb.width;
@@ -294,43 +287,28 @@ export async function filesRoutes(app: FastifyInstance): Promise<void> {
         // attempt to clean it up below.
         if (stagedThumbName) {
           try {
-            fs.unlinkSync(path.join(config.uploadDir, stagedThumbName));
+            fs.unlinkSync(path.join(config.tusUploadDir, stagedThumbName));
           } catch { /* ignore */ }
           stagedThumbName = null;
         }
         width = null; height = null; duration = null; playable = null;
       }
 
-      // ── Commit point: rename .tus/<id> → uploads/<snowflakeId><ext> ──────
-      // After this succeeds we own a permanent file. If anything below
-      // throws we must delete it (or the unlinked-attachment janitor will).
-      fs.renameSync(srcPath, dstPath);
-
-      // The thumb generators name their output `<basename(srcPath)>_thumb.webp`
-      // — i.e. `<uploadId>_thumb.webp`. Rename it to the canonical
-      // `<snowflakeId>_thumb.webp` so storageJanitor's reference set matches.
-      let thumbnailFilename: string | null = null;
-      if (stagedThumbName) {
-        const stagedThumbPath = path.join(config.uploadDir, stagedThumbName);
-        const finalThumbName = thumbFilename(filename);
-        const finalThumbPath = path.join(config.uploadDir, finalThumbName);
-        try {
-          fs.renameSync(stagedThumbPath, finalThumbPath);
-          thumbnailFilename = finalThumbName;
-        } catch (err) {
-          console.error('[files] Thumbnail rename failed (non-fatal):', err);
-          try { fs.unlinkSync(stagedThumbPath); } catch { /* ignore */ }
-          thumbnailFilename = null;
-        }
+      const size = upload.size ?? fs.statSync(srcPath).size;
+      const stagedThumb = stagedThumbName ? path.join(config.tusUploadDir, stagedThumbName) : null;
+      let thumbnailFilename: string | null;
+      try {
+        const original = datastore.finish(upload.id, filename, srcPath, size);
+        thumbnailFilename = await publishUpload(filename, srcPath, stagedThumb, original);
+      } catch (error) {
+        console.error('[files] Failed to store upload', error);
+        // A completed tus session cannot accept another PATCH. Force a new
+        // session on retry instead of advertising an unusable final offset.
+        try { fs.unlinkSync(srcPath); } catch { /* staging sweep retries */ }
+        throw { status_code: 500, body: 'Failed to store upload' };
+      } finally {
+        try { fs.unlinkSync(`${srcPath}.json`); } catch { /* staging sweep retries */ }
       }
-
-      // Best-effort: delete tus .json sidecar
-      const sidecarPath = `${srcPath}.json`;
-      if (fs.existsSync(sidecarPath)) {
-        try { fs.unlinkSync(sidecarPath); } catch { /* ignore */ }
-      }
-
-      const size = upload.size ?? fs.statSync(dstPath).size;
       const now = Date.now();
 
       // ── Insert attachments row ───────────────────────────────────────────
@@ -353,18 +331,12 @@ export async function filesRoutes(app: FastifyInstance): Promise<void> {
           createdAt: now,
         }).run();
       } catch (err) {
-        // INSERT failed after the rename succeeded — best-effort delete the
-        // committed file + thumbnail so we don't leak an orphan. The
-        // storageJanitor unlinked-attachment sweep would also catch it
-        // eventually, but this keeps the failure window small.
-        try { fs.unlinkSync(dstPath); } catch { /* ignore */ }
-        if (thumbnailFilename) {
-          try { fs.unlinkSync(path.join(config.uploadDir, thumbnailFilename)); } catch { /* ignore */ }
-        }
+        await discardUpload(filename);
+        if (thumbnailFilename) await discardUpload(thumbnailFilename);
         throw err;
       }
 
-      const attachment: Attachment = {
+      const attachment: UploadReceipt = {
         id: snowflakeId,
         messageId: '',
         filename,
@@ -377,6 +349,7 @@ export async function filesRoutes(app: FastifyInstance): Promise<void> {
         duration: duration ?? undefined,
         playable,
         createdAt: now,
+        processing: attachmentProcessing({ filename, thumbnailFilename, size }),
       };
 
       return {
@@ -388,6 +361,30 @@ export async function filesRoutes(app: FastifyInstance): Promise<void> {
     },
   });
 
+  // Piggyback storage progress on authenticated PATCH acknowledgements.
+  // tus sets its own CORS headers on the raw response, bypassing Fastify.
+  tusServer.on(EVENTS.POST_RECEIVE, (_req, res, upload) => {
+    const confirmed = datastore.confirmed(upload.id);
+    if (confirmed === undefined || res.headersSent) return;
+    res.setHeader('Upload-Storage-Bytes', confirmed);
+    res.appendHeader('Access-Control-Expose-Headers', 'Upload-Storage-Bytes');
+  });
+
+  // Batch by instance so multiple staged files share a single poll. Omit
+  // unknown and foreign IDs alike, even after the queue has drained.
+  app.get<{ Querystring: { ids?: string } }>('/api/files/status', { preHandler: authenticate }, (request, reply) => {
+    const raw = request.query.ids;
+    const ids = typeof raw === 'string' ? raw.split(',') : [];
+    if (!ids.length || ids.length > 50 || ids.some(id => !/^\d{1,20}$/.test(id))) {
+      return sendError(reply, 400, 'validation_failed');
+    }
+    const { id, filename, thumbnailFilename, size, uploaderId } = schema.attachments;
+    const rows = getDb().select({ id, filename, thumbnailFilename, size }).from(schema.attachments)
+      .where(and(eq(uploaderId, request.userId), inArray(id, ids))).all();
+    const statuses: UploadStatus[] = rows.map(row => ({ id: row.id, processing: attachmentProcessing(row) ?? null }));
+    return reply.header('Cache-Control', 'private, no-store').send(statuses);
+  });
+
   // Register the content-type parser that tus requires
   app.addContentTypeParser(
     'application/offset+octet-stream',
@@ -397,12 +394,14 @@ export async function filesRoutes(app: FastifyInstance): Promise<void> {
   // Delegate all /api/files and /api/files/* requests to tus.
   // reply.hijack() tells Fastify the response is being managed externally —
   // prevents lifecycle races (double-send, reply timing) under load.
-  app.all('/api/files', (request, reply) => {
+  function handleTus(request: FastifyRequest, reply: FastifyReply) {
     reply.hijack();
     tusServer.handle(request.raw, reply.raw);
-  });
-  app.all('/api/files/*', (request, reply) => {
-    reply.hijack();
-    tusServer.handle(request.raw, reply.raw);
-  });
+  }
+  app.all('/api/files', handleTus);
+  // Fast uploads can consume the entire general API allowance in seconds.
+  // Give chunks a separate IP budget in addition to the per-user check above.
+  const url = '/api/files/*';
+  app.route({ url, method: app.supportedMethods.filter(method => method !== 'PATCH'), handler: handleTus });
+  app.patch(url, { config: { rateLimit: { max: PATCH_LIMIT, timeWindow: PATCH_WINDOW_MS } } }, handleTus);
 }

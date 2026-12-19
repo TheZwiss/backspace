@@ -1,9 +1,8 @@
 import type { FastifyInstance } from 'fastify';
 import { and, count, desc, eq } from 'drizzle-orm';
 import sharp from 'sharp';
-import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, readFile, writeFile, rename } from 'node:fs/promises';
-import path from 'node:path';
+import { createHash } from 'node:crypto';
+import { uploadStore } from '../storage/index.js';
 import {
   MAX_PERSONAL_STICKERS, MAX_STICKER_BYTES, MAX_STICKER_NAME_LENGTH, STICKER_ID_PATTERN, STICKER_PREFIX,
   STICKER_UPLOADS_PER_MINUTE, normalizeStickerName, type PersonalSticker,
@@ -11,7 +10,7 @@ import {
 import { getDb, schema } from '../db/index.js';
 import { authenticate } from '../utils/auth.js';
 import { getOurOrigin } from '../utils/federationAuth.js';
-import { stickerAssetPath as assetPath } from '../utils/stickerAssets.js';
+import { stickerDeletion, stickerKey } from '../utils/stickerAssets.js';
 import { sendError } from '../utils/httpErrors.js';
 import { createFixedWindowLimit } from '../utils/fixedWindowLimit.js';
 
@@ -131,17 +130,19 @@ export async function stickerRoutes(app: FastifyInstance): Promise<void> {
       throw error;
     }
     const id = createHash('sha256').update(encoded).digest('hex');
-    // The row is written, or made fresh again, before the file: the janitor
-    // never removes an asset inside its grace period, so it cannot delete this
-    // file between the write below and the collection entry after it.
+    const deleting = stickerDeletion(id);
+    if (deleting) await deleting;
+    // Refresh the grace period before writing so cleanup cannot claim this
+    // asset while a duplicate upload is in progress.
     const now = Date.now();
     getDb().insert(schema.stickerAssets).values({ id, createdAt: now })
       .onConflictDoUpdate({ target: schema.stickerAssets.id, set: { createdAt: now } }).run();
-    await mkdir(path.dirname(assetPath(id)), { recursive: true });
-    // Publish atomically: concurrent duplicate uploads must never expose a truncated image.
-    const temporaryPath = `${assetPath(id)}.${randomUUID()}.tmp`;
-    await writeFile(temporaryPath, encoded);
-    await rename(temporaryPath, assetPath(id));
+    try {
+      await uploadStore().putBytes(stickerKey(id), encoded);
+    } catch (error) {
+      request.log.error({ err: error }, 'Failed to store sticker');
+      return sendError(reply, 500, 'internal_error');
+    }
     const sticker = collectSticker({ userId: request.userId, id, name });
     if (!sticker) return sendError(reply, 409, 'sticker_collection_full', { max: MAX_PERSONAL_STICKERS });
     return sticker;
@@ -158,7 +159,7 @@ export async function stickerRoutes(app: FastifyInstance): Promise<void> {
   }, async (request, reply) => {
     if (request.body.token !== tokenFor(request.params.id)) return sendError(reply, 400, 'sticker_not_local');
     const asset = getDb().select().from(schema.stickerAssets).where(eq(schema.stickerAssets.id, request.params.id)).get();
-    if (!asset) return sendError(reply, 404, 'sticker_not_found');
+    if (!asset || stickerDeletion(asset.id)) return sendError(reply, 404, 'sticker_not_found');
     const name = normalizeStickerName(request.body.name);
     if (name === undefined) return sendError(reply, 400, 'sticker_name_invalid', { max: MAX_STICKER_NAME_LENGTH });
     const sticker = collectSticker({ userId: request.userId, id: asset.id, name });
@@ -199,13 +200,13 @@ export async function stickerRoutes(app: FastifyInstance): Promise<void> {
     const asset = getDb().select().from(schema.stickerAssets).where(eq(schema.stickerAssets.id, id)).get();
     // Resolve from the canonical stored key, never from the request path parameter.
     if (!asset || !STICKER_ID_PATTERN.test(asset.id)) return sendError(reply, 404, 'sticker_not_found');
-    let bytes: Buffer;
+    let body;
     try {
-      bytes = await readFile(assetPath(asset.id));
+      body = await uploadStore().read(stickerKey(asset.id));
+      if (!body) return sendError(reply, 404, 'sticker_not_found');
     } catch (error) {
-      // A row whose file is gone (removed by hand, or lost with a restore) is a missing sticker, not a server fault.
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return sendError(reply, 404, 'sticker_not_found');
-      throw error;
+      request.log.error({ err: error }, 'Failed to read sticker');
+      return sendError(reply, 500, 'internal_error');
     }
     // The same sandbox as a served upload (routes/uploads.ts): the bytes are
     // always a re-encoded WebP, but the response never runs as a document.
@@ -214,6 +215,7 @@ export async function stickerRoutes(app: FastifyInstance): Promise<void> {
       .header('X-Content-Type-Options', 'nosniff')
       .header('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'")
       .header('X-Frame-Options', 'DENY')
-      .send(bytes);
+      .header('Content-Length', body.length)
+      .send(body.stream);
   });
 }

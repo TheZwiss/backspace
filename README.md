@@ -578,6 +578,10 @@ The most important:
 | `HOST`               | no       | `0.0.0.0`   | Bind address |
 | `REGISTRATION_OPEN`  | no       | `true`      | Set `false` to close signups after setup |
 | `MAX_UPLOAD_SIZE`    | no       | `104857600` | Max upload size in bytes (100 MB; 90 MB in `tunnel` mode) |
+| `STORAGE_BACKEND`    | no       | `local` | Store finalized media on disk or in a private S3 or S3-compatible bucket. See [S3 setup and migration](docs/systems/deployment.md#upload-storage). |
+| `S3_UPLOAD_QUEUE_BYTES` | no | `0` | Shared local disk budget for background S3 uploads. Set to `2147483648` for 2 GiB. Queued attachments rely on the server disk until S3 confirms receipt. Sending a message waits for confirmation. |
+| `S3_PART_SIZE_MIB` | no | `32` | S3 part size in MiB for files of at least 64 MiB. Accepts 5–128. |
+| `S3_UPLOAD_CONCURRENCY` | no | `4` | Parallel S3 part requests per file, from 1 to 8. |
 | `BACKSPACE_IMAGE` / `BACKSPACE_IMAGE_TAG` | no | `ghcr.io/thezwiss/backspace` / `latest` | Prebuilt image to pull; pin a tag or point at your fork's registry |
 | `LIVEKIT_URL` / `LIVEKIT_API_KEY` / `LIVEKIT_API_SECRET` | no | none | Enable voice/video |
 | `COMPOSE_PROFILES`   | no       | none        | Set to `voice` to start the bundled LiveKit service |

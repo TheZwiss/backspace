@@ -19,6 +19,7 @@ import { userWrittenMessages } from '../db/userWrittenMessages.js';
 import { addsMassMention, hasMassMention, massMentionFields } from '@backspace/shared/src/mentions.js';
 import { deleteAttachmentFiles } from '../utils/fileCleanup.js';
 import { sendError } from '../utils/httpErrors.js';
+import { attachmentProcessing } from '../storage/progress.js';
 import { parseHistoryPage, selectHistoryPage, markHistoryPageHonoured } from '../utils/messagePaging.js';
 import { fetchEmbedsForMessages, resolveEmbeds, reResolveEmbeds, embedRowToEmbed } from '../utils/embedResolver.js';
 
@@ -380,6 +381,7 @@ export async function messageRoutes(app: FastifyInstance): Promise<void> {
         if (att.uploaderId && att.uploaderId !== request.userId) {
           return sendError(reply, 400, 'attachment_not_owned');
         }
+        if (attachmentProcessing(att)) return sendError(reply, 400, 'attachment_processing');
       }
     }
 
