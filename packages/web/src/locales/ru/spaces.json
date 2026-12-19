@@ -521,7 +521,8 @@
       "created": "Папка создана",
       "moved": "Перемещено в папку",
       "removed": "Убрано из папки",
-      "ungrouped": "Папка разгруппирована"
+      "ungrouped": "Папка разгруппирована",
+      "voiceActive": "В этой папке есть люди в голосовом канале"
     },
     "space": {
       "inviteCopied": "Ссылка-приглашение скопирована",
@@ -543,7 +544,17 @@
       "unreadMessages_few": "{{count}} непрочитанных сообщения",
       "unreadMessages_many": "{{count}} непрочитанных сообщений",
       "unreadMessages_other": "{{count}} непрочитанного сообщения",
-      "unreadMessagesOver99": "Более 99 непрочитанных сообщений"
+      "unreadMessagesOver99": "Более 99 непрочитанных сообщений",
+      "voiceActive": "Есть люди в голосовом канале",
+      "voiceHeading_one": "В голосовом канале — {{count}}",
+      "voiceHeading_few": "В голосовом канале — {{count}}",
+      "voiceHeading_many": "В голосовом канале — {{count}}",
+      "voiceHeading_other": "В голосовом канале — {{count}}",
+      "voiceMore_one": "Ещё {{count}} человек в голосовом канале",
+      "voiceMore_few": "Ещё {{count}} человека в голосовом канале",
+      "voiceMore_many": "Ещё {{count}} человек в голосовом канале",
+      "voiceMore_other": "Ещё {{count}} человека в голосовом канале",
+      "voiceLoading": "Загрузка…"
     },
     "dmList": {
       "explore": "Обзор",

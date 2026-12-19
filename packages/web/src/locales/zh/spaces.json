@@ -500,7 +500,8 @@
       "created": "文件夹已创建",
       "moved": "已移动到文件夹",
       "removed": "已从文件夹中移出",
-      "ungrouped": "已解散文件夹"
+      "ungrouped": "已解散文件夹",
+      "voiceActive": "此文件夹中有人在语音频道"
     },
     "space": {
       "inviteCopied": "邀请链接已复制到剪贴板",
@@ -519,7 +520,11 @@
       "left": "已退出空间",
       "leaveFailed": "退出空间失败",
       "unreadMessages_other": "{{count}} 条未读消息",
-      "unreadMessagesOver99": "超过 99 条未读消息"
+      "unreadMessagesOver99": "超过 99 条未读消息",
+      "voiceActive": "有人在语音频道",
+      "voiceHeading_other": "语音频道中 — {{count}}",
+      "voiceMore_other": "语音频道中还有 {{count}} 人",
+      "voiceLoading": "加载中…"
     },
     "dmList": {
       "explore": "探索",

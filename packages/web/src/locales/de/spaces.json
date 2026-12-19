@@ -507,7 +507,8 @@
       "created": "Ordner erstellt",
       "moved": "In Ordner verschoben",
       "removed": "Aus Ordner entfernt",
-      "ungrouped": "Ordner aufgelöst"
+      "ungrouped": "Ordner aufgelöst",
+      "voiceActive": "In diesem Ordner sind Personen im Sprachkanal"
     },
     "space": {
       "inviteCopied": "Einladungslink kopiert",
@@ -527,7 +528,13 @@
       "leaveFailed": "Space konnte nicht verlassen werden",
       "unreadMessages_one": "{{count}} ungelesene Nachricht",
       "unreadMessages_other": "{{count}} ungelesene Nachrichten",
-      "unreadMessagesOver99": "Mehr als 99 ungelesene Nachrichten"
+      "unreadMessagesOver99": "Mehr als 99 ungelesene Nachrichten",
+      "voiceActive": "Personen im Sprachkanal",
+      "voiceHeading_one": "Im Sprachkanal — {{count}}",
+      "voiceHeading_other": "Im Sprachkanal — {{count}}",
+      "voiceMore_one": "{{count}} weitere Person im Sprachkanal",
+      "voiceMore_other": "{{count}} weitere Personen im Sprachkanal",
+      "voiceLoading": "Wird geladen…"
     },
     "dmList": {
       "explore": "Entdecken",

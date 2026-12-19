@@ -1,5 +1,7 @@
 import { DmUnreadBadge } from './DmUnreadBadge';
 import { SpaceUnreadBadge } from './SpaceUnreadBadge';
+import { SpaceVoiceIndicator, FolderVoiceIndicator } from './SpaceVoiceIndicator';
+import { SpaceHoverCard } from './SpaceHoverCard';
 import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import ReactDOM from 'react-dom';
 import { useTranslation } from 'react-i18next';
@@ -39,10 +41,25 @@ const FOLDER_COLORS = [
   { name: 'coral', value: '#fb7185', labelKey: 'common:colors.coral' },
 ] as const;
 
+/**
+ * How a space is named on hover: its name, followed by its instance's host
+ * for a space on another instance.
+ */
+function spaceHoverTitle(space: TaggedSpace): string {
+  if (!space._instanceOrigin) return space.name;
+  try {
+    return `${space.name} \u00b7 ${new URL(space._instanceOrigin).host}`;
+  } catch {
+    return space.name;
+  }
+}
+
 // ─── SidebarItem ─────────────────────────────────────────────────────────
 
 interface SidebarItemProps {
   id: string;
+  /** Spaces only: the instance that issued `id` ('' is home). */
+  origin?: string;
   name: string;
   icon?: string | null;
   avatarColor?: string | null;
@@ -65,7 +82,7 @@ interface SidebarItemProps {
   dropIndicator?: 'before' | 'after' | 'merge' | null;
 }
 
-function SidebarItem({ id, name, icon, avatarColor, active, onClick, onContextMenu, type = 'space', actionType, hasUnread, dimmed, federationBadge, federationDisconnected, tooltipText, draggable, onDragStart, onDragOver, onDragEnd, onDrop, isDragging, dropIndicator }: SidebarItemProps) {
+function SidebarItem({ id, origin = '', name, icon, avatarColor, active, onClick, onContextMenu, type = 'space', actionType, hasUnread, dimmed, federationBadge, federationDisconnected, tooltipText, draggable, onDragStart, onDragOver, onDragEnd, onDrop, isDragging, dropIndicator }: SidebarItemProps) {
   const { t } = useTranslation(['spaces', 'common']);
   const [isHovered, setIsHovered] = useState(false);
   const firstLetter = name.charAt(0).toUpperCase();
@@ -148,6 +165,7 @@ function SidebarItem({ id, name, icon, avatarColor, active, onClick, onContextMe
     <div className={`relative ${dropIndicator === 'merge' ? 'scale-110 ring-2 ring-accent-mint/60 rounded-full' : ''} transition-transform duration-150`}>
       {buttonContent}
       {type === 'space' && <SpaceUnreadBadge spaceId={id} />}
+      {type === 'space' && <SpaceVoiceIndicator spaceId={id} origin={origin} />}
       {type === 'dm' && <DmUnreadBadge />}
       {federationBadge && (
         <div className="absolute -bottom-0.5 -right-0.5 w-[14px] h-[14px] rounded-full bg-surface-base flex items-center justify-center">
@@ -192,7 +210,11 @@ function SidebarItem({ id, name, icon, avatarColor, active, onClick, onContextMe
         </div>
       )}
 
-      {tooltipText ? (
+      {type === 'space' && tooltipText ? (
+        <SpaceHoverCard spaceId={id} origin={origin} title={tooltipText}>
+          {innerContent}
+        </SpaceHoverCard>
+      ) : tooltipText ? (
         <Tooltip content={tooltipText} position="right" delay={300}>
           {innerContent}
         </Tooltip>
@@ -443,55 +465,58 @@ function FolderFlyout({
               <div className="h-0.5 bg-accent-mint rounded-full mx-2.5 my-0.5" />
             )}
 
-            <button
-              className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 mx-1 rounded-md transition-colors ${
-                isDimmed ? 'opacity-40 saturate-50' : ''
-              } ${isActive ? 'bg-white/[0.10]' : 'hover:bg-white/[0.06]'}`}
-              style={{ width: 'calc(100% - 8px)' }}
-              draggable
-              onDragStart={(e) => onDragStart(e, space.id)}
-              onDragOver={(e) => handleFlyoutDragOver(e, space.id)}
-              onDrop={handleFlyoutDrop}
-              onDragEnd={handleFlyoutDragEnd}
-              onClick={() => {
-                onSpaceClick(space.id);
-                onClose();
-              }}
-              onContextMenu={(e) => {
-                onSpaceContextMenu(space.id, e);
-              }}
-            >
-              {/* Space icon */}
-              <div className="relative">
-                <SpaceUnreadBadge spaceId={space.id} />
-                <div className="w-8 h-8 rounded-[10px] flex-shrink-0 overflow-hidden flex items-center justify-center" style={grad ? { background: grad.gradient } : undefined}>
-                  {icon ? (
-                    <img
-                      src={icon.startsWith('http') || icon.startsWith('/') ? icon : `/api/uploads/${icon}`}
-                      alt=""
-                      className="w-full h-full object-cover"
-                    />
-                  ) : (
-                    <span className="text-[13px] font-bold text-white">{space.name.charAt(0).toUpperCase()}</span>
-                  )}
+            <SpaceHoverCard spaceId={space.id} origin={origin} title={spaceHoverTitle(space)} voiceOnly anchorClassName="block">
+              <button
+                className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 mx-1 rounded-md transition-colors ${
+                  isDimmed ? 'opacity-40 saturate-50' : ''
+                } ${isActive ? 'bg-white/[0.10]' : 'hover:bg-white/[0.06]'}`}
+                style={{ width: 'calc(100% - 8px)' }}
+                draggable
+                onDragStart={(e) => onDragStart(e, space.id)}
+                onDragOver={(e) => handleFlyoutDragOver(e, space.id)}
+                onDrop={handleFlyoutDrop}
+                onDragEnd={handleFlyoutDragEnd}
+                onClick={() => {
+                  onSpaceClick(space.id);
+                  onClose();
+                }}
+                onContextMenu={(e) => {
+                  onSpaceContextMenu(space.id, e);
+                }}
+              >
+                {/* Space icon */}
+                <div className="relative">
+                  <SpaceUnreadBadge spaceId={space.id} />
+                  <SpaceVoiceIndicator spaceId={space.id} origin={origin} />
+                  <div className="w-8 h-8 rounded-[10px] flex-shrink-0 overflow-hidden flex items-center justify-center" style={grad ? { background: grad.gradient } : undefined}>
+                    {icon ? (
+                      <img
+                        src={icon.startsWith('http') || icon.startsWith('/') ? icon : `/api/uploads/${icon}`}
+                        alt=""
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <span className="text-[13px] font-bold text-white">{space.name.charAt(0).toUpperCase()}</span>
+                    )}
+                  </div>
                 </div>
-              </div>
 
-              {/* Name */}
-              <span className="text-sm text-txt-primary truncate flex-1 text-left">{space.name}</span>
+                {/* Name */}
+                <span className="text-sm text-txt-primary truncate flex-1 text-left">{space.name}</span>
 
-              {/* Federation badge */}
-              {isFederated && !isDimmed && (
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" className="text-txt-tertiary/80 flex-shrink-0">
-                  <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 17.93c-3.95-.49-7-3.85-7-7.93 0-.62.08-1.21.21-1.79L9 15v1c0 1.1.9 2 2 2v1.93zm6.9-2.54c-.26-.81-1-1.39-1.9-1.39h-1v-3c0-.55-.45-1-1-1H8v-2h2c.55 0 1-.45 1-1V7h2c1.1 0 2-.9 2-2v-.41c2.93 1.19 5 4.06 5 7.41 0 2.08-.8 3.97-2.1 5.39z" />
-                </svg>
-              )}
+                {/* Federation badge */}
+                {isFederated && !isDimmed && (
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" className="text-txt-tertiary/80 flex-shrink-0">
+                    <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 17.93c-3.95-.49-7-3.85-7-7.93 0-.62.08-1.21.21-1.79L9 15v1c0 1.1.9 2 2 2v1.93zm6.9-2.54c-.26-.81-1-1.39-1.9-1.39h-1v-3c0-.55-.45-1-1-1H8v-2h2c.55 0 1-.45 1-1V7h2c1.1 0 2-.9 2-2v-.41c2.93 1.19 5 4.06 5 7.41 0 2.08-.8 3.97-2.1 5.39z" />
+                  </svg>
+                )}
 
-              {/* Unread dot */}
-              {hasUnread && (
-                <div className="w-2 h-2 rounded-full bg-white flex-shrink-0" />
-              )}
-            </button>
+                {/* Unread dot */}
+                {hasUnread && (
+                  <div className="w-2 h-2 rounded-full bg-white flex-shrink-0" />
+                )}
+              </button>
+            </SpaceHoverCard>
 
             {/* Drop indicator: after item */}
             {flyoutDrop?.targetSpaceId === space.id && flyoutDrop.position === 'after' && (
@@ -549,9 +574,12 @@ function FolderSlot({
   };
 
   const iconContent = (
-    <button onClick={onToggleFlyout}>
-      <FolderIcon spaces={folderSpaces} color={folder.color} isActive={isActive || isFlyoutOpen} isHovered={isHovered} />
-    </button>
+    <div className="relative flex">
+      <button onClick={onToggleFlyout}>
+        <FolderIcon spaces={folderSpaces} color={folder.color} isActive={isActive || isFlyoutOpen} isHovered={isHovered} />
+      </button>
+      <FolderVoiceIndicator spaces={folderSpaces} />
+    </div>
   );
 
   return (
@@ -1053,14 +1081,7 @@ export function SpaceSidebar() {
     const origin = space._instanceOrigin;
     const isFederated = !!origin;
     const isDimmed = isFederated && disconnectedOrigins.has(origin);
-    let tooltipText = space.name;
-    if (isFederated) {
-      try {
-        const hostLabel = new URL(origin).host;
-        tooltipText = `${space.name} \u00b7 ${hostLabel}`;
-      } catch { /* ignore */ }
-    }
-    return { isFederated, isDimmed, tooltipText };
+    return { isFederated, isDimmed, tooltipText: spaceHoverTitle(space) };
   }, [disconnectedOrigins]);
 
   // Check if a folder has any unread spaces
@@ -1103,6 +1124,7 @@ export function SpaceSidebar() {
             <SidebarItem
               key={item.space.id}
               id={item.space.id}
+              origin={item.space._instanceOrigin}
               name={item.space.name}
               icon={item.space.icon}
               avatarColor={item.space.avatarColor}
