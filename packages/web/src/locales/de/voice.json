@@ -163,7 +163,13 @@
     "watch": "Stream ansehen",
     "watchShort": "Ansehen",
     "mute": "Stream stummschalten",
-    "isStreaming": "{{name}} streamt"
+    "isStreaming": "{{name}} streamt",
+    "watchersLabel_one": "{{count}} Person sieht deinen Stream",
+    "watchersLabel_other": "{{count}} Personen sehen deinen Stream",
+    "watchersTitle": "Wer zuschaut",
+    "watchersHeading_one": "Zuschauer — {{count}}",
+    "watchersHeading_other": "Zuschauer — {{count}}",
+    "watchersEmpty": "Noch schaut niemand zu"
   },
   "streamDiagnostics": {
     "publisherNetwork": "Das Netzwerk des Streamers ist instabil",

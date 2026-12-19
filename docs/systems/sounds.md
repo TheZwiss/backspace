@@ -415,6 +415,22 @@ stale watcher entries from the previous run.
 **Why not `LocalTrackSubscribed`?** Insufficient: fires only for the first
 subscriber and has no unsubscribe counterpart in LiveKit JS 2.17.
 
+**Showing the viewers.** The same watcher set is shown to the sharer on its
+own stream tile: `StreamWatchersBadge` (`components/voice/`), next to the
+LIVE badge, shows an eye and the count. Clicking it opens a `.glass` popover
+with the viewers' avatars in a grid (six per row, two rows, then it scrolls).
+On desktop a viewer's name shows in a tooltip on hover, with no delay. On a
+touch layout (`uiStore.isMobile`, where `Tooltip` renders nothing) tapping an
+avatar shows the name under the grid. `streamWatchersOf`
+(`utils/streamWatchers.ts`) maps the identities to `participants[]`, in the
+room's participant order, skipping an identity no participant is listed under
+yet. It is rendered for the local share only. The pings are room-wide, so other
+clients fill entries for other sharers too, but a client that joined mid-share
+never heard the earlier pings, and its count would be wrong. So only the sharer's
+own entry is complete. A viewer whose ping cannot be placed (an older client
+naming the sharer by an id this client does not list) is missing from the
+count as it is from the cues.
+
 ### Federation
 
 LiveKit data channels are room-scoped: a federated DM call or a remote

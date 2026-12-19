@@ -163,7 +163,13 @@
     "watch": "Watch Stream",
     "watchShort": "Watch",
     "mute": "Mute Stream",
-    "isStreaming": "{{name}} is streaming"
+    "isStreaming": "{{name}} is streaming",
+    "watchersLabel_one": "{{count}} person watching your stream",
+    "watchersLabel_other": "{{count}} people watching your stream",
+    "watchersTitle": "Who's watching",
+    "watchersHeading_one": "Watching — {{count}}",
+    "watchersHeading_other": "Watching — {{count}}",
+    "watchersEmpty": "No one is watching yet"
   },
   "streamDiagnostics": {
     "publisherNetwork": "The streamer's network is unstable",

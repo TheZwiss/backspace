@@ -163,7 +163,11 @@
     "watch": "观看直播",
     "watchShort": "观看",
     "mute": "静音直播",
-    "isStreaming": "{{name}} 正在直播"
+    "isStreaming": "{{name}} 正在直播",
+    "watchersLabel_other": "{{count}} 人正在观看你的直播",
+    "watchersTitle": "谁在观看",
+    "watchersHeading_other": "观看中 — {{count}}",
+    "watchersEmpty": "还没有人观看"
   },
   "streamDiagnostics": {
     "publisherNetwork": "推流端网络不稳定",
