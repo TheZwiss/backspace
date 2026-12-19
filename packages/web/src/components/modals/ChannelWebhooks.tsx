@@ -1,4 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { usePortalContainer } from '../../hooks/usePortalContainer';
 import { useTranslation } from 'react-i18next';
 import type { ChannelWebhook, IssuedWebhook } from '@backspace/shared';
 import { isVisibleSingleLine, MAX_CHANNEL_WEBHOOKS, WEBHOOK_NAME_MAX_LENGTH } from '@backspace/shared/src/constants';
@@ -72,6 +74,8 @@ export function ChannelWebhooks({ channelId, origin, canIssue }: Props) {
   const [error, setError] = useState('');
   const [copied, setCopied] = useState('');
   const [reload, setReload] = useState(0);
+  const portal = usePortalContainer();
+  const [avatarValue, setAvatarValue] = useState('');
   const [avatarMode, setAvatarMode] = useState<AvatarMode>('file');
   const [avatarFile, setAvatarFile] = useState<{ blob: Blob; preview: string } | null>(null);
   const [cropSrc, setCropSrc] = useState<string | null>(null);
@@ -143,19 +147,40 @@ export function ChannelWebhooks({ channelId, origin, canIssue }: Props) {
       return;
     }
     const reader = new FileReader();
+    reader.onerror = () => setError(t('spaces:webhooks.avatarInvalidFile'));
     reader.onload = () => { setError(''); setCropSrc(String(reader.result)); };
     reader.readAsDataURL(file);
   }
 
-  async function handleCropComplete(blob: Blob) {
-    if (avatarFile) URL.revokeObjectURL(avatarFile.preview);
+  function beginEdit(hook: ChannelWebhook | 'new') {
+    setAvatarFile(null);
+    setAvatarValue(hook === 'new' ? '' : hook.avatarUrl ?? '');
+    setAvatarMode(hook !== 'new' && hook.avatarUrl?.startsWith('https://') ? 'url' : 'file');
+    setCropSrc(null);
+    setError('');
+    setEditing(hook);
+  }
+
+  function handleCropComplete(blob: Blob) {
     setAvatarFile({ blob, preview: URL.createObjectURL(blob) });
+    setCropSrc(null);
   }
 
   function handleRemoveAvatar() {
-    if (avatarFile) URL.revokeObjectURL(avatarFile.preview);
     setAvatarFile(null);
+    setAvatarValue('');
   }
+
+  useEffect(() => {
+    if (!cropSrc) return;
+    const closeCrop = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.stopImmediatePropagation();
+      setCropSrc(null);
+    };
+    window.addEventListener('keydown', closeCrop, true);
+    return () => window.removeEventListener('keydown', closeCrop, true);
+  }, [cropSrc]);
 
   async function save(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -167,18 +192,17 @@ export function ChannelWebhooks({ channelId, origin, canIssue }: Props) {
     }
     void change(async () => {
       let avatarUrl: string | null;
-      if (avatarFile) {
+      if (avatarMode === 'file' && avatarFile) {
         // Claim a fresh upload; the server deletes the attachment row once the
         // webhook owns the file.
-        const file = new File([avatarFile.blob], 'webhook-avatar.webp', {
+        const file = new File([avatarFile.blob], avatarFile.blob.type === 'image/png' ? 'webhook-avatar.png' : 'webhook-avatar.webp', {
           type: avatarFile.blob.type || 'image/webp',
         });
         const tid = await useTransferStore.getState().startUpload(file, { tray: false, origin });
         const { filename } = await waitForTransferAttachment(tid);
         avatarUrl = `/api/uploads/${filename}`;
       } else {
-        const value = String(form.get('avatarUrl')).trim();
-        avatarUrl = value.startsWith('https://') ? value : null;
+        avatarUrl = avatarValue.trim() || null;
       }
       const api = getApiForOrigin(origin).webhooks;
       if (editing === 'new') {
@@ -222,7 +246,7 @@ export function ChannelWebhooks({ channelId, origin, canIssue }: Props) {
           ? <button className={button} onClick={() => { setError(''); setReload(reload + 1); }}>{t('common:actions.retry')}</button>
           : <p className="text-sm">{t('common:states.loading')}</p>
       ) : editing ? (
-        <form onSubmit={save} className="space-y-3">
+        <form onSubmit={save}><fieldset disabled={busy} className="space-y-3">
           <label className="block text-sm font-medium">
             {t('spaces:webhooks.name')}
             <input name="name" required maxLength={WEBHOOK_NAME_MAX_LENGTH} defaultValue={draft?.name}
@@ -244,7 +268,7 @@ export function ChannelWebhooks({ channelId, origin, canIssue }: Props) {
             {avatarMode === 'file' ? (
               <div className="flex items-center gap-3 mt-2">
                 <Avatar name={draft?.name ?? '?'}
-                  src={avatarFile?.preview ?? resolveAssetUrl(draft?.avatarUrl, origin) ?? null}
+                  src={avatarFile?.preview ?? resolveAssetUrl(avatarValue, origin) ?? null}
                   size={40} />
                 <div className="flex flex-wrap gap-1">
                   <input ref={fileInputRef} type="file" accept={AVATAR_MIMETYPES.join(',')}
@@ -254,7 +278,7 @@ export function ChannelWebhooks({ channelId, origin, canIssue }: Props) {
                     onClick={() => fileInputRef.current?.click()}>
                     {t('spaces:webhooks.avatarChoose')}
                   </button>
-                  {(avatarFile || (draft?.avatarUrl && !draft.avatarUrl.startsWith('http'))) && (
+                  {(avatarFile || avatarValue) && (
                     <button type="button" className={button + ' text-accent-rose'} onClick={handleRemoveAvatar}>
                       {t('spaces:webhooks.avatarRemove')}
                     </button>
@@ -263,9 +287,10 @@ export function ChannelWebhooks({ channelId, origin, canIssue }: Props) {
               </div>
             ) : (
               <div className="mt-2 space-y-1.5">
-                <input name="avatarUrl" type="url" pattern="https://.+" maxLength={2048}
+                <input name="avatarUrl" type="text" pattern="https://.+|/api/uploads/[0-9]+[.](webp|png|jpe?g)" maxLength={2048}
                   aria-label={t('spaces:webhooks.avatarHint')}
-                  defaultValue={draft?.avatarUrl?.startsWith('http') ? draft.avatarUrl : ''}
+                  value={avatarValue}
+                  onChange={event => setAvatarValue(event.target.value)}
                   className="input-standard w-full p-2 rounded-lg" />
                 <p className="text-xs text-txt-tertiary">{t('spaces:webhooks.avatarHint')}</p>
               </div>
@@ -276,11 +301,11 @@ export function ChannelWebhooks({ channelId, origin, canIssue }: Props) {
             <button type="button" className={button} disabled={busy}
               onClick={() => { setEditing(undefined); setError(''); }}>{t('common:actions.cancel')}</button>
           </div>
-        </form>
+        </fieldset></form>
       ) : (
         <>
           {canIssue && hooks.length < MAX_CHANNEL_WEBHOOKS && (
-            <button className={primary} onClick={() => setEditing('new')}>{t('spaces:webhooks.create')}</button>
+            <button className={primary} onClick={() => beginEdit('new')}>{t('spaces:webhooks.create')}</button>
           )}
           {hooks.map(hook => (
             <div key={hook.id} className="rounded-xl bg-surface-channel p-3 space-y-2">
@@ -301,7 +326,7 @@ export function ChannelWebhooks({ channelId, origin, canIssue }: Props) {
                 </div>
               )}
               <div className="flex flex-wrap">
-                <button className={button} onClick={() => setEditing(hook)}>{t('common:actions.edit')}</button>
+                <button className={button} onClick={() => beginEdit(hook)}>{t('common:actions.edit')}</button>
                 {canIssue && <button className={button} onClick={() => setConfirm({ hook, action: 'rotate' })}>{t('spaces:webhooks.rotate')}</button>}
                 <button className={button + ' text-accent-rose'} onClick={() => setConfirm({ hook, action: 'delete' })}>{t('common:actions.delete')}</button>
               </div>
@@ -313,7 +338,7 @@ export function ChannelWebhooks({ channelId, origin, canIssue }: Props) {
         loading={busy} title={rotating ? t('spaces:webhooks.rotate') : t('spaces:webhooks.remove')}
         description={t('spaces:webhooks.revoke', { name: confirm?.hook.name })}
         confirmLabel={rotating ? t('spaces:webhooks.rotate') : t('common:actions.delete')} />
-      <ImageCropModal
+      {createPortal(<ImageCropModal
         isOpen={cropSrc !== null}
         onClose={() => setCropSrc(null)}
         imageSrc={cropSrc ?? ''}
@@ -321,7 +346,7 @@ export function ChannelWebhooks({ channelId, origin, canIssue }: Props) {
         cropShape="round"
         aspectRatio={1}
         maxOutputDimension={256}
-      />
+      />, portal)}
     </div>
   );
 }

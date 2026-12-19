@@ -14,6 +14,7 @@ import { rehomeDetachedAccountsOnBoot } from '../utils/detachedIdentity.js';
 import { getOurOrigin } from '../utils/federationAuth.js';
 import { createSnapshot } from '../utils/backup.js';
 import { hasPendingMigrations } from './pendingMigrations.js';
+import { reconcileWebhookMigrationHistory } from './webhookMigrationHistory.js';
 import { mkdirSync, existsSync } from 'fs';
 import { dirname, resolve } from 'path';
 import { fileURLToPath } from 'url';
@@ -55,6 +56,7 @@ export function initDatabase() {
   }
 
   const db = drizzle(sqlite, { schema });
+  reconcileWebhookMigrationHistory(sqlite, migrationsFolder);
   migrate(db, { migrationsFolder });
 
   // Ensure data invariants (settings row, worker ID, first admin)

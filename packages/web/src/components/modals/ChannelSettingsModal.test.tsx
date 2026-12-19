@@ -396,4 +396,73 @@ describe('webhook avatar', () => {
       avatarUrl: 'https://cdn.example/bot.png',
     });
   });
+
+  async function openEditForm(user: ReturnType<typeof userEvent.setup>, avatarUrl: string) {
+    seed('0', permissions);
+    const hook = { id: '123', name: 'Builds', avatarUrl, channelId: channel.id, createdAt: 1 };
+    mockWebhooks.list.mockResolvedValue([hook]);
+    mockWebhooks.update.mockImplementation(async (_channel, _id, settings) => ({ ...hook, ...settings }));
+    render(<ChannelSettingsModal />);
+    await user.click(screen.getByRole('button', { name: 'Webhooks' }));
+    await user.click(await screen.findByRole('button', { name: 'Edit' }));
+  }
+
+  it.each(['/api/uploads/123.png', 'https://cdn.example/avatar.png'])('preserves %s when only the name changes', async (avatarUrl) => {
+    const user = userEvent.setup();
+    await openEditForm(user, avatarUrl);
+    await user.clear(screen.getByLabelText('Webhook name'));
+    await user.type(screen.getByLabelText('Webhook name'), 'Renamed');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(mockWebhooks.update).toHaveBeenCalledWith(channel.id, '123', { name: 'Renamed', avatarUrl }));
+    expect(mockStartUpload).not.toHaveBeenCalled();
+  });
+
+  it('removes the saved avatar from both preview and settings', async () => {
+    const user = userEvent.setup();
+    await openEditForm(user, '/api/uploads/123.png');
+    await user.click(screen.getByRole('button', { name: 'Remove' }));
+    expect(document.querySelector('img[src="/api/uploads/123.png"]')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(mockWebhooks.update).toHaveBeenCalledWith(channel.id, '123', { name: 'Builds', avatarUrl: null }));
+  });
+
+  it('discards a cancelled image draft before opening another editor', async () => {
+    const user = userEvent.setup();
+    await openEditForm(user, '/api/uploads/123.png');
+    await user.upload(screen.getByLabelText('Choose image'), new File(['bytes'], 'avatar.png', { type: 'image/png' }));
+    await user.click(await screen.findByRole('button', { name: 'Confirm Crop' }));
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    await user.click(screen.getByRole('button', { name: 'Create webhook' }));
+    await user.type(screen.getByLabelText('Webhook name'), 'Other');
+    await user.click(screen.getByRole('button', { name: 'Create webhook' }));
+    await waitFor(() => expect(mockWebhooks.create).toHaveBeenCalledWith(channel.id, { name: 'Other', avatarUrl: null }));
+    expect(mockStartUpload).not.toHaveBeenCalled();
+  });
+
+  it('saves the URL instead of the staged image and preserves it across mode changes', async () => {
+    const user = userEvent.setup();
+    await openCreateForm(user);
+    await user.upload(screen.getByLabelText('Choose image'), new File(['bytes'], 'avatar.png', { type: 'image/png' }));
+    await user.click(await screen.findByRole('button', { name: 'Confirm Crop' }));
+    await user.click(screen.getByRole('button', { name: 'URL' }));
+    await user.type(screen.getByRole('textbox', { name: /HTTPS image URL/i }), 'https://cdn.example/bot.png');
+    await user.click(screen.getByRole('button', { name: 'Upload' }));
+    await user.click(screen.getByRole('button', { name: 'URL' }));
+    expect(screen.getByRole('textbox', { name: /HTTPS image URL/i })).toHaveValue('https://cdn.example/bot.png');
+    await user.click(screen.getByRole('button', { name: 'Create webhook' }));
+    await waitFor(() => expect(mockWebhooks.create).toHaveBeenCalledWith(channel.id, { name: 'Builds', avatarUrl: 'https://cdn.example/bot.png' }));
+    expect(mockStartUpload).not.toHaveBeenCalled();
+  });
+
+  it('portals the cropper outside settings and Escape closes only the cropper', async () => {
+    const user = userEvent.setup();
+    await openCreateForm(user);
+    await user.upload(screen.getByLabelText('Choose image'), new File(['bytes'], 'avatar.png', { type: 'image/png' }));
+    const cropper = await screen.findByRole('dialog', { name: 'cropper-mock' });
+    expect(cropper.parentElement).toBe(document.body);
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog', { name: 'cropper-mock' })).toBeNull();
+    expect(screen.getByLabelText('Webhook name')).toHaveValue('Builds');
+  });
+
 });

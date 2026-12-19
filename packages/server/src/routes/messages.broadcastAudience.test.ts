@@ -394,6 +394,38 @@ describe('channel message events reach only the channel audience', () => {
       for (const value of [original, copied]) expect((await post(value)).statusCode).toBe(404);
     });
 
+    it('claims an avatar upload and preserves historical avatars after removal', async () => {
+      const { item, url } = await create();
+      testDb.insert(schema.attachments).values({
+        id: 'avatar', uploaderId: 'owner', filename: '123.png', originalName: 'avatar.png',
+        mimetype: 'image/png', size: 100, createdAt: NOW,
+      }).run();
+      const avatarUrl = '/api/uploads/123.png';
+      const saved = await app.inject({ method: 'PATCH', url: item, payload: { avatarUrl } });
+      expect(saved.statusCode).toBe(200);
+      expect(testDb.select().from(schema.attachments).all()).toHaveLength(0);
+      expect((await app.inject({ method: 'PATCH', url: item, payload: { name: 'Renamed' } })).json().avatarUrl).toBe(avatarUrl);
+      expect((await app.inject({ method: 'POST', url, payload: { content: 'with avatar' } })).statusCode).toBe(204);
+      expect(eventsOfType(sockets.viewer, 'message_created')[0]).toMatchObject({ message: { user: { avatar: avatarUrl } } });
+      expect((await app.inject({ method: 'PATCH', url: item, payload: { avatarUrl: null } })).statusCode).toBe(200);
+      const history = await app.inject({ method: 'GET', url: `/api/channels/${RESTRICTED}/messages` });
+      expect(history.json()).toContainEqual(expect.objectContaining({ content: 'with avatar', user: expect.objectContaining({ avatar: avatarUrl }) }));
+    });
+
+    it.each([
+      { uploaderId: 'author', mimetype: 'image/png', size: 100, status: 403 },
+      { uploaderId: 'owner', mimetype: 'text/plain', size: 100, status: 400 },
+      { uploaderId: 'owner', mimetype: 'image/png', size: 1024 * 1024 + 1, status: 400 },
+    ])('rejects invalid avatar uploads ($uploaderId, $mimetype, $size)', async ({ status, ...attachment }) => {
+      const { item } = await create();
+      testDb.insert(schema.attachments).values({
+        id: 'avatar', filename: '123.png', originalName: 'avatar.png', createdAt: NOW, ...attachment,
+      }).run();
+      expect((await app.inject({ method: 'PATCH', url: item, payload: { avatarUrl: '/api/uploads/123.png' } })).statusCode).toBe(status);
+      expect(testDb.select().from(schema.attachments).all()).toHaveLength(1);
+      expect((await app.inject({ method: 'GET', url: collection })).json()[0].avatarUrl).toBeNull();
+    });
+
     it('posts Discord JSON only to the channel audience and preserves the snapshot after deletion', async () => {
       const { url, item, id } = await create();
       currentUserId = 'denied';
