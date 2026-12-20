@@ -72,7 +72,11 @@
     "sendMessage": "Nachricht senden",
     "editRoles": "Rollen bearbeiten",
     "viewFull": "Ganzes Profil ansehen",
-    "addFriend": "Freund hinzufügen"
+    "addFriend": "Freund hinzufügen",
+    "status": {
+      "change": "Status ändern",
+      "changeFailed": "Dein Status konnte nicht geändert werden: {{reason}}"
+    }
   },
   "activity": {
     "title": "Jetzt aktiv",
