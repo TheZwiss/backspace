@@ -223,7 +223,10 @@ integer color, author name, footer text, fields, image and thumbnail. Use HTTPS
 URLs for links on cards, images and avatars. Slack attachment fields use
 `title`, `value` and `short`. Slack colors can be hex or `good`, `warning` and
 `danger`. File uploads, interactive components, polls and thread routing are
-unsupported. Mass mentions are refused. Use `"allowed_mentions":{"parse":[]}`
+unsupported. URLs in content receive asynchronous link previews alongside any
+supplied cards. Mass mentions (`@everyone`, `@here`, and role mentions) are
+refused even if the issuer has `MENTION_EVERYONE`; `allowed_mentions.parse`
+cannot override this restriction. Use `"allowed_mentions":{"parse":[]}`
 to make Discord mentions inert, including individual mentions.
 
 ### Management

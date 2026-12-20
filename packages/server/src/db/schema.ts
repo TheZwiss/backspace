@@ -1,4 +1,4 @@
-import { sqliteTable, text, integer, primaryKey, foreignKey, real, unique, index, uniqueIndex } from 'drizzle-orm/sqlite-core';
+import { sqliteTable, text, integer, primaryKey, foreignKey, real, unique, index, uniqueIndex, check } from 'drizzle-orm/sqlite-core';
 import type { WebhookSnapshot } from '@backspace/shared';
 import { sql } from 'drizzle-orm';
 
@@ -119,7 +119,7 @@ export const webhooks = sqliteTable('webhooks', {
   issuerId: text('issuer_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
   name: text('name').notNull(),
   avatarUrl: text('avatar_url'),
-  tokenHash: text('token_hash').notNull(),
+  tokenSeed: text('token_seed').notNull(),
   createdAt: integer('created_at').notNull(),
 }, (table) => ({
   channelIdx: index('idx_webhooks_channel_id').on(table.channelId),
@@ -128,7 +128,7 @@ export const webhooks = sqliteTable('webhooks', {
 export const messages = sqliteTable('messages', {
   id: text('id').primaryKey(),
   channelId: text('channel_id').notNull().references(() => channels.id, { onDelete: 'cascade' }),
-  userId: text('user_id').notNull().references(() => users.id),
+  userId: text('user_id').references(() => users.id),
   webhook: text('webhook', { mode: 'json' }).$type<WebhookSnapshot>(),
   replyToId: text('reply_to_id'),
   content: text('content'),
@@ -136,6 +136,7 @@ export const messages = sqliteTable('messages', {
   editedAt: integer('edited_at'),
   createdAt: integer('created_at').notNull(),
 }, (table) => ({
+  authorCheck: check('messages_author_check', sql`(${table.userId} IS NOT NULL AND ${table.webhook} IS NULL) OR (${table.userId} IS NULL AND ${table.webhook} IS NOT NULL AND ${table.type} = 'user')`),
   replyToFk: foreignKey({
     columns: [table.replyToId],
     foreignColumns: [table.id],

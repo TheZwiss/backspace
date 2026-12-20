@@ -57,7 +57,7 @@ export function ensureDefaults(db: Database.Database): void {
   const anyAdmin = db.prepare('SELECT id FROM users WHERE is_admin = 1 LIMIT 1').get();
   if (!anyAdmin) {
     const firstUser = db.prepare(
-      'SELECT id FROM users ORDER BY created_at ASC LIMIT 1'
+      'SELECT id FROM users WHERE is_deleted = 0 AND home_instance IS NULL ORDER BY created_at ASC LIMIT 1'
     ).get() as { id: string } | undefined;
     if (firstUser) {
       db.prepare('UPDATE users SET is_admin = 1 WHERE id = ?').run(firstUser.id);

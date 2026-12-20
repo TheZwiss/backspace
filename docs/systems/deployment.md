@@ -323,6 +323,13 @@ Behavior (`packages/server/src/scripts/remediate-seed-admin.ts`):
 
 > **Note — sessions are not invalidated.** Rotation changes the stored password hash only; it does **not** revoke existing JWTs. An already-logged-in admin session survives until the token expires (`JWT_EXPIRES_IN`, default 30 days). Rotation closes off *future* logins with the old password; it does not eject a currently active session. If you must terminate live sessions immediately, rotate `JWT_SECRET` (which invalidates **all** tokens instance-wide) and restart.
 
+`JWT_SECRET` also derives copyable incoming webhook URLs. After rotating it and
+restarting, copy the new Discord or Slack URL in Channel Settings and update
+each integration. Original random-token URLs from early development builds
+remain valid until **Reset URLs** or webhook deletion; reset those URLs too when
+revoking all existing webhook access.
+
+
 Remediation applies only to pre-change instances; newly installed instances never have a seed admin and need none of this.
 
 ---

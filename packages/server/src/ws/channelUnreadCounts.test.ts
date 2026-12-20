@@ -61,8 +61,8 @@ function newId(n: number): bigint {
 
 beforeEach(() => {
   sqlite = new Database(':memory:');
-  sqlite.pragma('foreign_keys = OFF');
   applyMigrations();
+  sqlite.pragma('foreign_keys = OFF');
   db = drizzle(sqlite, { schema });
   computePermissions.mockReset();
   computePermissions.mockImplementation((_u, _s, channelId) => (channelId === 'hidden' ? PermissionBits.VIEW_CHANNEL : READ));

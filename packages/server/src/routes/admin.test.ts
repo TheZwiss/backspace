@@ -101,6 +101,20 @@ function adminToken(): string {
   return signJwt({ userId: ADMIN_ID, username: ADMIN_USERNAME });
 }
 
+it('does not create a webhook user during migrations', async () => {
+  const headers = { Authorization: `Bearer ${adminToken()}` };
+  const list = await app.inject({ method: 'GET', url: '/api/admin/users?showDeleted=true', headers });
+  expect(list.statusCode).toBe(200);
+  expect(list.json().total).toBe(2);
+  expect(testDb.select().from(schema.users).where(eq(schema.users.id, 'webhook')).get()).toBeUndefined();
+  expect(list.json().users.map((user: { id: string }) => user.id)).not.toContain('webhook');
+  for (const [method, suffix, payload] of [
+    ['DELETE', '', undefined], ['POST', '/reset-password', undefined], ['PATCH', '/role', { isAdmin: true }],
+  ] as const) {
+    expect((await app.inject({ method, url: '/api/admin/users/webhook' + suffix, headers, payload })).statusCode).toBe(404);
+  }
+});
+
 function userToken(): string {
   return signJwt({ userId: USER_ID, username: USER_USERNAME });
 }

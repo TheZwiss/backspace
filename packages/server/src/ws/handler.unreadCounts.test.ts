@@ -61,8 +61,8 @@ beforeEach(() => {
   // Removing the last socket starts the offline grace timer.
   vi.useFakeTimers();
   sqlite = new Database(':memory:');
-  sqlite.pragma('foreign_keys = OFF');
   applyMigrations();
+  sqlite.pragma('foreign_keys = OFF');
   testDb = drizzle(sqlite, { schema });
   const everyone = permissionsToString(PermissionBits.VIEW_CHANNEL | PermissionBits.READ_MESSAGE_HISTORY | PermissionBits.SEND_MESSAGES);
   const noHistory = permissionsToString(PermissionBits.READ_MESSAGE_HISTORY);

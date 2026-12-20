@@ -183,44 +183,18 @@ export async function bootTransportPeered(
  * The HMAC secret `receiver` holds for the peer that signs as `signerOrigin`.
  * Read from the receiver's live DB, so it is whatever the REAL handshake
  * negotiated — nothing is seeded.
- *
- * The handshake's `/peer/accept` commits the receiver's row as `active` and the
- * initiator only reports `verified` after a signed round-trip — but the
- * receiver is a separate process, and under the load of the parallel federation
- * suites its WAL write can still be settling when this runs. Rather than fail
- * the whole suite on that window, re-read for a short bounded settle; if the row
- * genuinely never becomes active the same clear error is thrown.
  */
-const peerSecretSettleMs = 1000;
-const peerSecretPollMs = 100;
-
-/** A bounded synchronous settle, so the synchronous helper can wait without a
- * new dependency. The receiver commits in another process, so this only buys
- * wall-clock time for its already-issued write to become readable. */
-function settle(ms: number): void {
-  const deadline = new Int32Array(new SharedArrayBuffer(4));
-  Atomics.wait(deadline, 0, 0, ms);
-}
-
 export function peerSecretOn(receiver: SpawnedInstance, signerOrigin: string): string {
   const insp = openInspector(receiver);
   try {
-    const deadline = Date.now() + peerSecretSettleMs;
-    for (;;) {
-      const peer = insp.federationPeer(signerOrigin);
-      if (!peer) {
-        if (Date.now() >= deadline) {
-          throw new Error(`${receiver.domain} holds no peer row for ${signerOrigin} — handshake did not complete`);
-        }
-      } else if (peer.status !== 'active') {
-        if (Date.now() >= deadline) {
-          throw new Error(`${receiver.domain}'s peer row for ${signerOrigin} is ${peer.status}, not active`);
-        }
-      } else {
-        return peer.hmacSecret;
-      }
-      settle(peerSecretPollMs);
+    const peer = insp.federationPeer(signerOrigin);
+    if (!peer) {
+      throw new Error(`${receiver.domain} holds no peer row for ${signerOrigin} — handshake did not complete`);
     }
+    if (peer.status !== 'active') {
+      throw new Error(`${receiver.domain}'s peer row for ${signerOrigin} is ${peer.status}, not active`);
+    }
+    return peer.hmacSecret;
   } finally {
     insp.close();
   }

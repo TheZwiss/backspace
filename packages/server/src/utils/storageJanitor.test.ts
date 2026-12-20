@@ -126,11 +126,11 @@ it('keeps webhook avatar files while settings or historical messages reference t
   testDb.insert(schema.users).values({ id: 'owner', username: 'owner', passwordHash: '', createdAt: 1 }).run();
   testDb.insert(schema.spaces).values({ id: 'space', name: 'Space', ownerId: 'owner', createdAt: 1 }).run();
   testDb.insert(schema.channels).values({ id: 'channel', spaceId: 'space', name: 'general', type: 'text', createdAt: 1 }).run();
-  testDb.insert(schema.webhooks).values({ id: 'hook', channelId: 'channel', issuerId: 'owner', name: 'Builds', avatarUrl, tokenHash: '', createdAt: 1 }).run();
+  testDb.insert(schema.webhooks).values({ id: 'hook', channelId: 'channel', issuerId: 'owner', name: 'Builds', avatarUrl, tokenSeed: '', createdAt: 1 }).run();
   await cleanupStorage(false);
   expect(fs.existsSync(file)).toBe(true);
   testDb.insert(schema.messages).values({
-    id: 'message', channelId: 'channel', userId: 'owner', content: 'Build', createdAt: 1,
+    id: 'message', channelId: 'channel', userId: null, content: 'Build', createdAt: 1,
     webhook: { id: 'hook', name: 'Builds', avatarUrl, embeds: [] },
   }).run();
   testRawDb.exec("DELETE FROM webhooks WHERE id = 'hook'");

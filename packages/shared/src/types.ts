@@ -493,6 +493,7 @@ export interface WebhookSnapshot extends WebhookSettings {
 export interface Message {
   id: string;
   channelId: string;
+  /** Account id, or a virtual webhook:<id> display identity with no user row. */
   userId: string;
   replyToId: string | null;
   content: string | null;
@@ -515,7 +516,7 @@ export interface MessageWithUser extends Message {
   webhookId?: string;
   /**
    * The webhook's configured name at the time of the message (from the
-   * `webhooks` table). The per-message `username` override — which may
+   * delivery snapshot). The per-message `username` override — which may
    * differ — lives on `user.displayName`.
    */
   webhookName?: string;

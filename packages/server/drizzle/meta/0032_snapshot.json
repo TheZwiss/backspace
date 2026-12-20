@@ -2980,7 +2980,7 @@
           "name": "user_id",
           "type": "text",
           "primaryKey": false,
-          "notNull": true,
+          "notNull": false,
           "autoincrement": false
         },
         "webhook": {
@@ -3096,7 +3096,12 @@
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
-      "checkConstraints": {}
+      "checkConstraints": {
+        "messages_author_check": {
+          "name": "messages_author_check",
+          "value": "(\"messages\".\"user_id\" IS NOT NULL AND \"messages\".\"webhook\" IS NULL) OR (\"messages\".\"user_id\" IS NULL AND \"messages\".\"webhook\" IS NOT NULL AND \"messages\".\"type\" = 'user')"
+        }
+      }
     },
     "notification_settings": {
       "name": "notification_settings",

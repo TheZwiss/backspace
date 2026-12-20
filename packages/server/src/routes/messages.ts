@@ -12,6 +12,7 @@ import {
   type PaginatedQuery,
   type MessageWithUser,
   type Reaction,
+  type User,
 } from '@backspace/shared';
 import { sanitizeUser } from '../utils/sanitize.js';
 import { userWrittenMessages } from '../db/userWrittenMessages.js';
@@ -59,40 +60,28 @@ export function fetchReactionsForMessages(messageIds: string[]): Map<string, Rea
   return map;
 }
 
-/** Batch-resolve webhook ids to their created names (webhooks table). */
-function fetchWebhookNames(webhookIds: (string | undefined)[]): Map<string, string> {
-  const ids = [...new Set(webhookIds.filter((id): id is string => !!id))];
-  if (ids.length === 0) return new Map();
-  const rows = getDb().select({ id: schema.webhooks.id, name: schema.webhooks.name })
-    .from(schema.webhooks).where(inArray(schema.webhooks.id, ids)).all();
-  return new Map(rows.map(r => [r.id, r.name]));
-}
-
-/**
- * Webhooks have a per-message identity, independent of any member profile.
- * `user.displayName` is the per-message `username` override (the value the
- * poster supplied with the request); `webhookName` is the webhook's created
- * name, resolved from the `webhooks` table via `webhookNameMap`. When the
- * webhook was renamed or deleted after the message was posted, fall back to
- * the snapshot saved on the message so history stays stable.
- */
+/** Webhook names and avatars come from the delivery snapshot, including replies. */
 function messageAuthor(
   message: typeof schema.messages.$inferSelect,
-  row: typeof schema.users.$inferSelect,
-  webhookNameMap?: Map<string, string>,
+  row: typeof schema.users.$inferSelect | undefined,
 ) {
-  const user = sanitizeUser(row);
   const hook = message.webhook;
-  if (!hook) return { userId: row.id, user };
+  if (!hook) {
+    if (!row) throw new Error('Message author is missing');
+    return { userId: row.id, user: sanitizeUser(row) };
+  }
   const id = `webhook:${hook.id}`;
   return {
     webhookId: hook.id,
-    webhookName: webhookNameMap?.get(hook.id) ?? hook.webhookName ?? hook.name,
+    webhookName: hook.webhookName ?? hook.name,
     userId: id,
     user: {
-      ...user, id, username: 'webhook', displayName: hook.name, avatar: hook.avatarUrl,
+      id, username: 'webhook', displayName: hook.name, avatar: hook.avatarUrl,
+      banner: null, accentColor: null, avatarColor: null, bio: null,
+      status: 'offline', customStatus: null, isAdmin: false,
+      homeInstance: null, homeUserId: null, replicatedInstances: [], profileUpdatedAt: 0,
       isDeleted: false, discoverable: false, createdAt: message.createdAt,
-    },
+    } satisfies User,
   };
 }
 
@@ -134,7 +123,7 @@ export function fetchReplyToMessages(
     .all();
 
   // Fetch users for reply messages
-  const replyUserIds = [...new Set(replyMessages.map(m => m.userId))];
+  const replyUserIds = [...new Set(replyMessages.map(m => m.userId).filter((id): id is string => id !== null))];
   const replyUsers = replyUserIds.length > 0
     ? db.select().from(schema.users).where(inArray(schema.users.id, replyUserIds)).all()
     : [];
@@ -152,17 +141,15 @@ export function fetchReplyToMessages(
     replyAttMap.get(mid)!.push(att);
   }
 
-  const webhookNameMap = fetchWebhookNames(replyMessages.map(m => m.webhook?.id));
-
   const map = new Map<string, MessageWithUser>();
   for (const rm of replyMessages) {
-    const user = replyUserMap.get(rm.userId);
-    if (!user) continue;
+    const user = rm.userId ? replyUserMap.get(rm.userId) : undefined;
+    if (!user && !rm.webhook) continue;
     const atts = replyAttMap.get(rm.id) ?? [];
     map.set(rm.id, {
       id: rm.id,
       channelId: rm.channelId,
-      ...messageAuthor(rm, user, webhookNameMap),
+      ...messageAuthor(rm, user),
       replyToId: rm.replyToId,
       content: rm.content,
       type: rm.type,
@@ -227,17 +214,16 @@ export function storedMassMentionFields(message: { type: 'user' | 'system'; cont
 
 export function buildMessageWithUser(
   message: typeof schema.messages.$inferSelect,
-  user: typeof schema.users.$inferSelect,
+  user: typeof schema.users.$inferSelect | undefined,
   attachmentRows: (typeof schema.attachments.$inferSelect)[],
   reactions: Reaction[] = [],
   replyTo: MessageWithUser | null = null,
   embedRows: (typeof schema.embeds.$inferSelect)[] = [],
-  webhookNameMap?: Map<string, string>,
 ): MessageWithUser {
   return {
     id: message.id,
     channelId: message.channelId,
-    ...messageAuthor(message, user, webhookNameMap),
+    ...messageAuthor(message, user),
     replyToId: message.replyToId,
     content: message.content,
     type: message.type,
@@ -260,7 +246,7 @@ export function buildMessageWithUser(
       federationMeta: a.federationMeta ?? null,
       createdAt: a.createdAt,
     })),
-    embeds: message.webhook?.embeds ?? embedRows.map(e => embedRowToEmbed(e)),
+    embeds: [...(message.webhook?.embeds ?? []), ...embedRows.map(e => embedRowToEmbed(e))],
     reactions,
     replyTo,
   };
@@ -271,7 +257,7 @@ export function buildMessageWithUser(
  *
  * One batch each for authors, attachments, reactions, embeds and reply
  * targets (confined to `channelId`, see fetchReplyToMessages). A row whose
- * author row is missing is dropped. Every read path that returns channel
+ * human author row is missing is dropped; webhook authors come from their snapshots. Every read path that returns channel
  * messages goes through here: history, messages-around and search.
  */
 export function hydrateChannelMessages(
@@ -281,8 +267,8 @@ export function hydrateChannelMessages(
   if (messageRows.length === 0) return [];
   const db = getDb();
 
-  const userIds = [...new Set(messageRows.map(m => m.userId))];
-  const users = db.select().from(schema.users).where(inArray(schema.users.id, userIds)).all();
+  const userIds = [...new Set(messageRows.map(m => m.userId).filter((id): id is string => id !== null))];
+  const users = userIds.length ? db.select().from(schema.users).where(inArray(schema.users.id, userIds)).all() : [];
   const userMap = new Map(users.map(u => [u.id, u]));
 
   const messageIds = messageRows.map(m => m.id);
@@ -300,15 +286,14 @@ export function hydrateChannelMessages(
   const reactionsMap = fetchReactionsForMessages(messageIds);
   const embedMap = fetchEmbedsForMessages(messageIds);
   const replyToMap = fetchReplyToMessages(channelId, messageRows);
-  const webhookNameMap = fetchWebhookNames(messageRows.map(m => m.webhook?.id).filter((id): id is string => !!id));
 
   return messageRows
     .map(m => {
-      const user = userMap.get(m.userId);
-      if (!user) return null;
+      const user = m.userId ? userMap.get(m.userId) : undefined;
+      if (!user && !m.webhook) return null;
       const reactions = reactionsMap.get(m.id) ?? [];
       const replyTo = m.replyToId ? (replyToMap.get(m.replyToId) ?? null) : null;
-      return buildMessageWithUser(m, user, attachmentMap.get(m.id) ?? [], reactions, replyTo, embedMap.get(m.id) ?? [], webhookNameMap);
+      return buildMessageWithUser(m, user, attachmentMap.get(m.id) ?? [], reactions, replyTo, embedMap.get(m.id) ?? []);
     })
     .filter((m): m is MessageWithUser => m !== null);
 }
@@ -465,7 +450,7 @@ export async function messageRoutes(app: FastifyInstance): Promise<void> {
       replyTo = replyToMap.get(message.replyToId) ?? null;
     }
 
-    const messageWithUser = buildMessageWithUser(message, user, attachmentRows, [], replyTo, [], fetchWebhookNames([message.webhook?.id ?? '']));
+    const messageWithUser = buildMessageWithUser(message, user, attachmentRows, [], replyTo, []);
 
     // Broadcast via WebSocket
     connectionManager.sendToChannel(spaceId, id, {
@@ -551,7 +536,7 @@ export async function messageRoutes(app: FastifyInstance): Promise<void> {
       replyTo = replyToMap.get(updatedMessage.replyToId) ?? null;
     }
 
-    const messageWithUser = buildMessageWithUser(updatedMessage, user, attachmentRows, reactions, replyTo, [], fetchWebhookNames([updatedMessage.webhook?.id]));
+    const messageWithUser = buildMessageWithUser(updatedMessage, user, attachmentRows, reactions, replyTo, []);
 
     // Broadcast edit (with empty embeds — new ones arrive via embeds_resolved).
     // The audience is the channel, not the space: the payload carries the full

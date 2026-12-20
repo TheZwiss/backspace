@@ -99,22 +99,26 @@ PK: (spaceId, userId)
 
 Migration `0032_channel_webhooks` adds the channel-indexed `webhooks` table.
 Each row holds a Snowflake id, `channelId` and `issuerId` (cascading references to
-channels and users), `name`, nullable `avatarUrl`, `createdAt` and `tokenHash`.
-New rows store a versioned random seed in `tokenHash`. The server derives the
+channels and users), `name`, nullable `avatarUrl`, `createdAt` and `tokenSeed` (`token_seed`).
+New rows store a versioned random seed in `tokenSeed`. The server derives the
 copyable token with HMAC-SHA-256 over a webhook-specific label, id and seed
 using the instance JWT secret. Changing that secret invalidates derived URLs.
 Earlier rows retain their SHA-256 digest and accept both the original URL and
 the copyable URL derived from that digest. Resetting URLs replaces the stored
-value and the issuer, revoking both forms. The first delivery creates a shared,
-undiscoverable deleted user row with id `webhook` for the required message
-author FK. No account receives author rights over webhook posts.
+value and the issuer, revoking both forms. The same migration also makes
+`messages.user_id` nullable and adds the `messages.webhook` snapshot column.
+Every message has exactly one author source:
+a user FK with no webhook snapshot, or a webhook snapshot with a null user FK.
+System messages require a user FK. Webhook display identities are built from
+the snapshot and have no corresponding account; deleting a webhook or its
+issuer does not erase the identity of its historical messages.
 
 ### messages
 | Column | Type | Notes |
 |--------|------|-------|
 | id | text PK | |
 | channelId | text NOT NULL | FK → channels.id CASCADE |
-| userId | text NOT NULL | FK → users.id |
+| userId | text | FK → users.id for member/system messages; null for webhook messages |
 | webhook | text (JSON) | Optional snapshot of webhook id, name, avatar URL and embeds. Independent of the webhook lifecycle. |
 | replyToId | text | FK → messages.id SET NULL |
 | content | text | For a system row, JSON (`channelSystemEvents.ts`) |

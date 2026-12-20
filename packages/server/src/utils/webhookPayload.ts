@@ -81,6 +81,8 @@ function applyAllowedMentions(content: string, allowed: unknown): string | undef
   const users = allowed.users ?? [];
   const roles = allowed.roles ?? [];
   if (!Array.isArray(parse) || !Array.isArray(users) || !Array.isArray(roles)) return undefined;
+  if (parse.some(value => !['users', 'roles', 'everyone'].includes(value))) return undefined;
+  if ([users, roles].some(ids => ids.length > 100 || ids.some(id => typeof id !== 'string' || !id.trim()))) return undefined;
   return splitMentions(content).map(part => {
     if (part.kind === 'text') return part.text;
     if (part.kind === 'user' && (parse.includes('users') || users.includes(part.userId))) return part.token;

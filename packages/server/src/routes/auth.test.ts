@@ -237,6 +237,13 @@ describe('POST /api/auth/register — federation gate split', () => {
     expect(res2.statusCode).toBe(201);
   });
 
+  it('grants admin to the first account after migrations', async () => {
+    testDb.delete(schema.users).where(eq(schema.users.id, ADMIN_ID)).run();
+    const res = await app.inject({ method: 'POST', url: '/api/auth/register', payload: { username: 'first', password: 'password123' } });
+    expect(res.statusCode).toBe(201);
+    expect(res.json().user.isAdmin).toBe(true);
+  });
+
   it('closed registration without token: 403 "An invite is required"', async () => {
     testDb.update(schema.instanceSettings)
       .set({ registrationOpen: 0 })

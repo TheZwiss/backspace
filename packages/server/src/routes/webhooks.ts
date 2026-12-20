@@ -13,6 +13,7 @@ import { deleteAttachmentByFilename } from '../utils/fileCleanup.js';
 import { uploadedAvatarFilename, slackPayload, webhookPayload, webhookSettings } from '../utils/webhookPayload.js';
 import { connectionManager } from '../ws/handler.js';
 import { hydrateChannelMessages } from './messages.js';
+import { resolveEmbeds } from '../utils/embedResolver.js';
 
 const { webhooks, channels, users } = schema;
 const manage = PermissionBits.VIEW_CHANNEL | PermissionBits.MANAGE_WEBHOOKS;
@@ -31,19 +32,19 @@ function digest(token: string) {
   return createHash('sha256').update(token).digest();
 }
 
-// Existing rows hold a digest of a previously issued token. Binding a
-// repeatable URL to that value lets managers copy it without invalidating
-// integrations that still use the original URL.
+// Earlier development builds issued random tokens and stored their digest.
+// Preserve those deployed URLs until reset; new rows store a versioned seed.
 function copyToken(row: typeof webhooks.$inferSelect) {
   return createHmac('sha256', config.jwtSecret)
-    .update(`backspace:webhook-url:v1:${row.id}:${row.tokenHash}`)
+    .update(`backspace:webhook-url:v1:${row.id}:${row.tokenSeed}`)
     .digest('base64url');
 }
 
 function acceptsToken(row: typeof webhooks.$inferSelect, token: string) {
+  if (!/^(?:v1:)?[a-f0-9]{64}$/.test(row.tokenSeed)) return false;
   const supplied = digest(token);
   if (timingSafeEqual(supplied, digest(copyToken(row)))) return true;
-  return !row.tokenHash.startsWith('v1:') && timingSafeEqual(supplied, Buffer.from(row.tokenHash, 'hex'));
+  return !row.tokenSeed.startsWith('v1:') && timingSafeEqual(supplied, Buffer.from(row.tokenSeed, 'hex'));
 }
 
 function authorize(bits: bigint) {
@@ -94,7 +95,7 @@ export async function webhookRoutes(app: FastifyInstance): Promise<void> {
     if (problem) return sendError(reply, problem === 'attachment_not_owned' ? 403 : 400, problem, { max: 1 });
     const row = db.insert(webhooks).values({
       ...settings, id: generateSnowflake(), channelId, issuerId: request.userId,
-      tokenHash: 'v1:' + randomBytes(32).toString('hex'), createdAt: Date.now(),
+      tokenSeed: 'v1:' + randomBytes(32).toString('hex'), createdAt: Date.now(),
     }).returning().get();
     if (filename) deleteAttachmentByFilename(filename);
     return reply.header('Cache-Control', 'no-store').code(201).send({ ...metadata(row), token: copyToken(row) });
@@ -123,7 +124,7 @@ export async function webhookRoutes(app: FastifyInstance): Promise<void> {
 
   app.post<{ Params: ItemParams }>(item + '/rotate', issuers, async (request, reply) => {
     const row = getDb().update(webhooks).set({
-      tokenHash: 'v1:' + randomBytes(32).toString('hex'), issuerId: request.userId,
+      tokenSeed: 'v1:' + randomBytes(32).toString('hex'), issuerId: request.userId,
     }).where(inChannel(request.params)).returning().get();
     if (!row) return sendError(reply, 404, 'not_found');
     return reply.header('Cache-Control', 'no-store').send({ ...metadata(row), token: copyToken(row) });
@@ -173,20 +174,14 @@ export async function webhookRoutes(app: FastifyInstance): Promise<void> {
           payload.error === 'content_too_long' ? { max: MAX_MESSAGE_LENGTH } : undefined);
       }
 
-      const row = db.transaction(tx => {
-        // messages.user_id has a mandatory users FK. Share one non-login
-        // tombstone across all hooks, never granting a human author rights.
-        tx.insert(users).values({
-          id: 'webhook', username: '[webhook]', passwordHash: '', isDeleted: 1, discoverable: 0, createdAt,
-        }).onConflictDoNothing({ target: users.id }).run();
-        return tx.insert(schema.messages).values({
-          id: messageId, channelId, userId: 'webhook', content: payload.content, createdAt,
-          webhook: { id, ...payload.settings, embeds: payload.embeds, webhookName: hook.name },
-        }).returning().get();
-      });
+      const row = db.insert(schema.messages).values({
+        id: messageId, channelId, userId: null, content: payload.content, createdAt,
+        webhook: { id, ...payload.settings, embeds: payload.embeds, webhookName: hook.name },
+      }).returning().get();
       const [message] = hydrateChannelMessages(channelId, [row]);
       if (!message) return sendError(reply, 500, 'message_lookup_failed');
       connectionManager.sendToChannel(channel.spaceId, channelId, { type: 'message_created', message });
+      void resolveEmbeds(messageId, payload.content, channelId, false, channel.spaceId, payload.embeds).catch(() => {});
       if (request.query.wait === 'false') return reply.code(204).send();
       if (slack) return reply.type('text/plain').send('ok');
       if (request.query.wait !== 'true') return reply.code(204).send();

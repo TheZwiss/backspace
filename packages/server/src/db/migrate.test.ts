@@ -10,6 +10,16 @@ function freshDb(): Database.Database {
 }
 
 describe('ensureDefaults instance epoch', () => {
+  it('skips deleted accounts when promoting the first real account', () => {
+    const db = freshDb();
+    db.exec("INSERT INTO users (id, is_deleted, created_at) VALUES ('deleted', 1, 0)");
+    ensureDefaults(db);
+    expect(db.prepare("SELECT is_admin FROM users WHERE id = 'deleted'").get()).toEqual({ is_admin: 0 });
+    db.exec("INSERT INTO users (id, created_at) VALUES ('first', 1)");
+    ensureDefaults(db);
+    expect(db.prepare("SELECT is_admin FROM users WHERE id = 'first'").get()).toEqual({ is_admin: 1 });
+    db.close();
+  });
   it('mints an instance_id when null and is idempotent', () => {
     const db = freshDb();
     ensureDefaults(db);
