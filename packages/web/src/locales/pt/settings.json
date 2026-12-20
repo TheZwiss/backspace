@@ -25,6 +25,11 @@
       "volume": {
         "label": "Volume de entrada"
       },
+      "gate": {
+        "label": "Ativação por voz",
+        "description": "Só envia sua voz quando ela está mais alta que o limiar. Arraste o marcador no medidor para ajustá-lo.",
+        "thresholdLabel": "Limiar de ativação por voz"
+      },
       "meter": {
         "hint": "O medidor de nível é ativado quando você entra em um canal de voz."
       }

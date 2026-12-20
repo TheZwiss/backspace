@@ -4,7 +4,7 @@ Source files:
 - Server: `routes/livekit.ts`, `ws/handler.ts`, `ws/events.ts`
 - Client: `hooks/useLiveKit.ts`, `stores/voiceStore.ts`, `utils/voice.ts`, `utils/voiceActions.ts`, `utils/screenShare.ts`
 - Shared: `packages/shared/src/constants.ts` (bitrate matrix, resolutions)
-- Audio: `audio/AudioManager.ts`, `audio/SpeakingDetector.ts`
+- Audio: `audio/AudioManager.ts`, `audio/SpeakingDetector.ts`, `audio/voiceGate.ts` + `audio/voiceGate.worklet.ts`
 
 ---
 
@@ -651,7 +651,40 @@ that behavior visibly. The functional change is the preset upgrade from
 `AudioPresets.music` (48 kbps) to `AudioPresets.musicHighQualityStereo`
 (128 kbps), approximately 80 kbps more for a screen share carrying audio.
 
-**Persistence:** `voiceStore` with Zustand localStorage. Keys: `echoCancellation`, `autoGainControl`, `rnnoiseEnabled`, `screenShareConfig`.
+**Persistence:** `voiceStore` with Zustand localStorage. Keys: `echoCancellation`, `autoGainControl`, `rnnoiseEnabled`, `voiceGateEnabled`, `voiceGateThresholdDb`, `screenShareConfig`.
+
+### Voice gate (voice activation threshold)
+
+Mic graph: `inputSource → [RNNoise → ChannelMerger] → inputGain → voiceGate → inputDestination` (published as a clone of the destination track). `inputGain` also feeds `analyser` and the silent keep-alive path; those taps are before the gate.
+
+The gate is an AudioWorkletNode (`voiceGate.worklet.ts`, processor `backspace-voice-gate`) wrapping the pure `VoiceGate` class in `voiceGate.ts`. `AudioManager.initContext()` loads it with `addModule` (Vite `?worker&url`, bundled to one self-contained script, same-origin so `script-src 'self'` covers it) and splices it in; until it loads, or if loading fails, `inputGain` feeds the destination directly. The published track never changes, so splicing needs no republish.
+
+| | Value | Notes |
+|---|---|---|
+| Level | mean square of every sample of every channel, one-pole envelope (τ 10 ms), dBFS | after input volume and RNNoise |
+| Open | envelope > threshold, effective within one render quantum (2.7 ms) | |
+| Hold | 300 ms after the last crossing | bridges word gaps |
+| Fade | 5 ms in, 50 ms out (linear per-sample gain) | no clicks |
+| Report | `{ type: 'level', levelDb, active }` every 32 ms on the node's port | max envelope over the interval |
+
+Configuration comes from `resolveVoiceGateConfig({ enabled, thresholdDb, pushToTalk })`, pushed by a `useLiveKit` effect through `AudioManager.setVoiceGate()` (kept and passed as `processorOptions` if the node is not loaded yet):
+
+- **Disabled (default):** `gating: false`, the signal passes untouched; the detector still runs at `SPEAKING_THRESHOLD_DB` (-50 dBFS) for the local speaking ring.
+- **Enabled:** `gating: true` at the user threshold (-100…0 dBFS, default -50). Below it the published track carries digital silence.
+- **Push-to-talk set up (`pttActive`):** gating off, user threshold kept for the ring. Holding the key is an explicit decision to transmit; PTT itself mutes on release.
+
+Running on the audio thread, the gate keeps its timing when the page is hidden and main-thread timers are throttled. `AudioManager.getVoiceLevel()` returns the last report (null while the worklet is not running) and `onVoiceLevel(cb)` subscribes; a context that leaves `running` resets the level to silence so no stale "active" survives.
+
+**Settings UI:** Settings → Voice → Input Device: a "Voice activation" toggle and `VoiceLevelMeter`, a dBFS meter fed by the gate's reports with the threshold as a draggable range input over it (amber below, green while the detector is open). The meter and the ring read the same measurement that opens the gate.
+
+### Speaking indicator (`SpeakingDetector`)
+
+LiveKit's server-side VAD is not used. `SpeakingDetector` polls every 50 ms and writes `speakingParticipantIds` / `speakingUserIds` (identity prefix before `:`):
+
+- **Local:** the gate's `active` flag (its own 300 ms hold). The ring lights exactly when the gate transmits. Fallback while the worklet is unavailable: the `analyser`, measured like a remote.
+- **Remote:** one unconnected `AnalyserNode` per audio track (`fftSize` 2048, ≈43 ms, covering most of each poll), read with `getFloatTimeDomainData`, RMS in dBFS against `SPEAKING_THRESHOLD_DB`, 5-poll (250 ms) hold.
+
+The detector used to read 256 bytes (5 ms of every 50 ms) with `getByteTimeDomainData` against a linear RMS of 0.008. That threshold sat at the 8-bit quantization step (1/128 ≈ -42 dBFS), so any voice quieter than about -42 dBFS never lit the ring, although it was clearly audible to others.
 
 **Diagnostics polling:** `VoiceGrid` owns one `useTrackStats` poller for all
 visible/observed stream tiles. The poll interval is 2 s (raised from 1 s when

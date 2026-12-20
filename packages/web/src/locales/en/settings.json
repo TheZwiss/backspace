@@ -25,6 +25,11 @@
       "volume": {
         "label": "Input Volume"
       },
+      "gate": {
+        "label": "Voice activation",
+        "description": "Only send your voice when it is louder than the threshold. Drag the marker on the meter to set it.",
+        "thresholdLabel": "Voice activation threshold"
+      },
       "meter": {
         "hint": "The level meter activates once you join a voice channel."
       }

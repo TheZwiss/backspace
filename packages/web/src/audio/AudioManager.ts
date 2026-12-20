@@ -2,6 +2,24 @@ import { RnnoiseWorkletNode, loadRnnoise } from '@sapphi-red/web-noise-suppresso
 import rnnoiseWorkletPath from '@sapphi-red/web-noise-suppressor/rnnoiseWorklet.js?url';
 import rnnoiseWasmPath from '@sapphi-red/web-noise-suppressor/rnnoise.wasm?url';
 import rnnoiseWasmSimdPath from '@sapphi-red/web-noise-suppressor/rnnoise_simd.wasm?url';
+import voiceGateWorkletPath from './voiceGate.worklet.ts?worker&url';
+import {
+  resolveVoiceGateConfig,
+  VOICE_GATE_DEFAULT_THRESHOLD_DB,
+  VOICE_GATE_PROCESSOR_NAME,
+  VOICE_LEVEL_FLOOR_DB,
+  type VoiceGateConfig,
+  type VoiceGateConfigMessage,
+  type VoiceGateReport,
+} from './voiceGate';
+
+/** Live level of the local microphone, as measured by the voice gate. */
+export interface VoiceLevel {
+  /** Loudest level over the last report interval, in dBFS. */
+  levelDb: number;
+  /** Whether voice is detected (the gate is open, or would be). */
+  active: boolean;
+}
 
 export class AudioManager {
   private static instance: AudioManager | null = null;
@@ -33,6 +51,19 @@ export class AudioManager {
   private rnnoiseEnabled = false;
   private rnnoiseReady = false;
   private keepAliveOscillator: OscillatorNode | null = null;
+
+  // Voice gate (voiceGate.worklet.ts): sits between inputGain and
+  // inputDestination once loaded. Until then, and if loading fails, inputGain
+  // feeds inputDestination directly and `getVoiceLevel()` returns null.
+  private voiceGateNode: AudioWorkletNode | null = null;
+  private voiceGateLoading: Promise<void> | null = null;
+  private voiceGateConfig: VoiceGateConfig = resolveVoiceGateConfig({
+    enabled: false,
+    thresholdDb: VOICE_GATE_DEFAULT_THRESHOLD_DB,
+    pushToTalk: false,
+  });
+  private voiceLevel: VoiceLevel = { levelDb: VOICE_LEVEL_FLOOR_DB, active: false };
+  private voiceLevelListeners: Set<(level: VoiceLevel) => void> = new Set();
 
   // Cached `getUserMedia` denial. After a NotAllowedError, subsequent
   // `setInputDevice` calls (e.g. `useLiveKit.syncMic` racing the user's
@@ -107,10 +138,16 @@ export class AudioManager {
     keepAliveGain.connect(this.ctx.destination);
     this.keepAliveOscillator.start();
 
+    this.loadVoiceGate();
+
     this.ctx.onstatechange = () => {
       console.log(`[AudioManager] Context state: ${this.ctx?.state}`);
       if (this.ctx?.state === 'running') {
         this.notifyResumed();
+      } else {
+        // A suspended context stops the gate's reports; drop the last one so
+        // nothing keeps reading "speaking" from it.
+        this.publishVoiceLevel({ levelDb: VOICE_LEVEL_FLOOR_DB, active: false });
       }
     };
 
@@ -545,6 +582,80 @@ export class AudioManager {
   getAnalyserNode(): AnalyserNode {
     if (!this.isInitialized) this.initContext();
     return this.analyser!;
+  }
+
+  /**
+   * Loads the voice-gate worklet and splices it between `inputGain` and
+   * `inputDestination`. Called once from `initContext`; failures leave the
+   * direct wiring in place (no gate, `getVoiceLevel()` stays null).
+   *
+   * The published mic track is a clone of `inputDestination`'s track, so
+   * rewiring upstream of the destination needs no republish.
+   */
+  private loadVoiceGate(): void {
+    if (this.voiceGateLoading || !this.ctx) return;
+    const ctx = this.ctx;
+    this.voiceGateLoading = (async () => {
+      try {
+        await ctx.audioWorklet.addModule(voiceGateWorkletPath);
+        if (this.ctx !== ctx || !this.inputGain || !this.inputDestination) return;
+        const node = new AudioWorkletNode(ctx, VOICE_GATE_PROCESSOR_NAME, {
+          numberOfInputs: 1,
+          numberOfOutputs: 1,
+          processorOptions: { config: this.voiceGateConfig },
+        });
+        node.port.onmessage = (event: MessageEvent<VoiceGateReport>) => {
+          if (event.data?.type !== 'level') return;
+          this.publishVoiceLevel({ levelDb: event.data.levelDb, active: event.data.active });
+        };
+        // Disconnect then connect in the same task: the audio thread picks up
+        // both changes together, so no quantum carries the signal twice.
+        this.inputGain.disconnect(this.inputDestination);
+        this.inputGain.connect(node);
+        node.connect(this.inputDestination);
+        this.voiceGateNode = node;
+        console.log('[AudioManager] Voice gate loaded');
+      } catch (err) {
+        console.error('[AudioManager] Failed to load voice gate worklet:', err);
+      }
+    })();
+  }
+
+  private publishVoiceLevel(level: VoiceLevel): void {
+    this.voiceLevel = level;
+    const snapshot = Array.from(this.voiceLevelListeners);
+    for (const cb of snapshot) {
+      try { cb(level); } catch (err) {
+        console.error('[AudioManager] voice level listener threw:', err);
+      }
+    }
+  }
+
+  /**
+   * Updates the voice gate's threshold and gating. Kept when the worklet is
+   * not loaded yet and handed over as its initial configuration.
+   */
+  setVoiceGate(config: VoiceGateConfig): void {
+    this.voiceGateConfig = { ...config };
+    if (this.voiceGateNode) {
+      const message: VoiceGateConfigMessage = { type: 'config', config: this.voiceGateConfig };
+      this.voiceGateNode.port.postMessage(message);
+    }
+  }
+
+  /**
+   * Latest level and voice activity of the local mic (after input volume and
+   * noise suppression, before the gate), or null while the gate worklet is not
+   * running.
+   */
+  getVoiceLevel(): VoiceLevel | null {
+    return this.voiceGateNode ? this.voiceLevel : null;
+  }
+
+  /** Subscribes to level reports (about 30 per second). Returns an unsubscribe. */
+  onVoiceLevel(cb: (level: VoiceLevel) => void): () => void {
+    this.voiceLevelListeners.add(cb);
+    return () => { this.voiceLevelListeners.delete(cb); };
   }
 
   /**

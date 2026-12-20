@@ -1,15 +1,23 @@
 import { useVoiceStore } from '../stores/voiceStore';
 import { useSpaceStore, getChannelOrigin, getMyUserIdForOrigin } from '../stores/spaceStore';
 import { AudioManager } from './AudioManager';
+import { bufferLevelDb, SPEAKING_THRESHOLD_DB } from './voiceGate';
 import type { ParticipantInfo } from '../hooks/useLiveKit';
 
 /**
  * Client-side speaking detection using Web Audio AnalyserNodes.
  *
  * Replaces LiveKit's server-side VAD (which has a conservative, non-configurable
- * threshold that misses conversational speech) with local RMS analysis per
- * participant. Each remote participant gets an AnalyserNode attached to their
- * MediaStreamTrack; the local participant reuses AudioManager's existing analyser.
+ * threshold that misses conversational speech) with local level analysis.
+ *
+ * - Local participant: the voice gate's detector (voiceGate.worklet.ts), which
+ *   measures every sample on the audio thread and uses the user's threshold
+ *   when the gate is enabled. The ring therefore lights exactly when the gate
+ *   lets the voice through. Falls back to AudioManager's analyser, measured
+ *   like a remote participant, while the worklet is unavailable.
+ * - Remote participants: an AnalyserNode per MediaStreamTrack, read as float
+ *   samples over a window (`FFT_SIZE`) about as long as the poll interval, and
+ *   compared in dBFS to `SPEAKING_THRESHOLD_DB`.
  *
  * Hysteresis (hold counters) prevents flickering during natural speech pauses.
  */
@@ -29,11 +37,11 @@ export class SpeakingDetector {
   private intervalId: number | null = null;
 
   /** Reusable buffer for time-domain data (avoids allocations in poll loop) */
-  private analyserBuffer: Uint8Array<ArrayBuffer> | null = null;
+  private analyserBuffer: Float32Array<ArrayBuffer> | null = null;
 
   // --- Tuning constants ---
   private readonly POLL_MS = 50;       // 20 checks/sec
-  private readonly THRESHOLD = 0.008;  // RMS threshold — conversational speech ~0.01–0.05
+  private readonly FFT_SIZE = 2048;    // 42.7ms at 48kHz: covers most of each poll interval
   private readonly HOLD_FRAMES = 5;    // Hold speaking state for 5 polls (250ms) after drop
 
   /** Per-participant hold counters for hysteresis */
@@ -116,7 +124,7 @@ export class SpeakingDetector {
         const stream = new MediaStream([p.audioTrack]);
         const source = ctx.createMediaStreamSource(stream);
         const analyser = ctx.createAnalyser();
-        analyser.fftSize = 256;
+        analyser.fftSize = this.FFT_SIZE;
         // Connect source → analyser (analyser is NOT connected to destination,
         // so no audio output, purely for level reading)
         source.connect(analyser);
@@ -189,9 +197,12 @@ export class SpeakingDetector {
         // Muted or deafened → never speaking, reset hold counter
         this.holdCounters.delete(this.localIdentity);
       } else {
-        const analyser = AudioManager.getInstance().getAnalyserNode();
-        const rms = this.computeRMS(analyser);
-        if (this.applyHysteresis(this.localIdentity, rms)) {
+        const am = AudioManager.getInstance();
+        const gateLevel = am.getVoiceLevel();
+        if (gateLevel) {
+          // The gate's detector already holds through pauses.
+          if (gateLevel.active) speakingIds.add(this.localIdentity);
+        } else if (this.applyHysteresis(this.localIdentity, this.computeLevelDb(am.getAnalyserNode()))) {
           speakingIds.add(this.localIdentity);
         }
       }
@@ -199,8 +210,7 @@ export class SpeakingDetector {
 
     // --- Remote participants ---
     for (const [identity, entry] of this.tracks) {
-      const rms = this.computeRMS(entry.analyser);
-      if (this.applyHysteresis(identity, rms)) {
+      if (this.applyHysteresis(identity, this.computeLevelDb(entry.analyser))) {
         speakingIds.add(identity);
       }
     }
@@ -213,11 +223,11 @@ export class SpeakingDetector {
   }
 
   /**
-   * Apply hysteresis to a single participant's RMS reading.
+   * Apply hysteresis to a single participant's level reading (dBFS).
    * Returns true if the participant should be considered "speaking".
    */
-  private applyHysteresis(identity: string, rms: number): boolean {
-    if (rms > this.THRESHOLD) {
+  private applyHysteresis(identity: string, levelDb: number): boolean {
+    if (levelDb > SPEAKING_THRESHOLD_DB) {
       // Above threshold — mark speaking, reset hold counter
       this.holdCounters.set(identity, this.HOLD_FRAMES);
       return true;
@@ -234,29 +244,18 @@ export class SpeakingDetector {
   }
 
   /**
-   * Compute RMS (root mean square) of an AnalyserNode's time-domain data.
-   * Returns a value 0.0–1.0 representing the audio level.
+   * RMS level of an AnalyserNode's current time-domain window, in dBFS.
    *
-   * getByteTimeDomainData returns unsigned bytes 0–255, where 128 = silence.
-   * RMS = sqrt(mean((sample - 128)^2)) / 128
+   * Float samples: the byte variant quantizes to 1/128 (about -42 dBFS), which
+   * hid every voice quieter than that.
    */
-  private computeRMS(analyser: AnalyserNode): number {
+  private computeLevelDb(analyser: AnalyserNode): number {
     const bufferLength = analyser.fftSize;
-
-    // Reuse or allocate buffer
     if (!this.analyserBuffer || this.analyserBuffer.length !== bufferLength) {
-      this.analyserBuffer = new Uint8Array(bufferLength);
+      this.analyserBuffer = new Float32Array(bufferLength);
     }
-
-    analyser.getByteTimeDomainData(this.analyserBuffer);
-
-    let sumSquares = 0;
-    for (let i = 0; i < bufferLength; i++) {
-      const normalized = (this.analyserBuffer[i]! - 128) / 128;
-      sumSquares += normalized * normalized;
-    }
-
-    return Math.sqrt(sumSquares / bufferLength);
+    analyser.getFloatTimeDomainData(this.analyserBuffer);
+    return bufferLevelDb(this.analyserBuffer);
   }
 
   /** Compare two sets for equality */
