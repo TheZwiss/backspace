@@ -21,6 +21,7 @@ import {
   thumbFilename,
 } from '../utils/thumbnail.js';
 import { classifyVideoPlayable } from '../utils/mediaPlayable.js';
+import { stripJpegFileMetadata } from '../utils/jpegMetadata.js';
 import { eq } from 'drizzle-orm';
 import type { Attachment } from '@backspace/shared';
 import fs from 'node:fs';
@@ -262,6 +263,12 @@ export async function filesRoutes(app: FastifyInstance): Promise<void> {
       // the client render a download fallback for codecs the browser can't
       // decode (e.g. HEVC .mov) instead of a dead <video> stuck at 0:00.
       let playable: boolean | null = null;
+      // Privacy: drop a JPEG's EXIF (GPS, capture time, device) before
+      // anything reads or serves it. Lossless and non-fatal; the Orientation
+      // tag is kept so the photo still displays upright. See jpegMetadata.ts.
+      if (mimetype === 'image/jpeg') {
+        await stripJpegFileMetadata(srcPath);
+      }
       try {
         if (isResizableImage(mimetype)) {
           stagedThumbName = await generateThumbnail(srcPath, mimetype, config.uploadDir);
@@ -330,7 +337,9 @@ export async function filesRoutes(app: FastifyInstance): Promise<void> {
         try { fs.unlinkSync(sidecarPath); } catch { /* ignore */ }
       }
 
-      const size = upload.size ?? fs.statSync(dstPath).size;
+      // The committed file's own size, not the declared Upload-Length: the
+      // metadata strip above can make a JPEG smaller than what was uploaded.
+      const size = fs.statSync(dstPath).size;
       const now = Date.now();
 
       // ── Insert attachments row ───────────────────────────────────────────

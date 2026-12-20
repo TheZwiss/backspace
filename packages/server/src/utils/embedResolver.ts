@@ -18,6 +18,10 @@ const PROBE_TIMEOUT_MS = 3_000;
  * Fetch just enough bytes from a remote image URL to determine its dimensions.
  * Uses Range request to avoid downloading the entire file.
  * Returns null on any failure (timeout, network, unrecognized format, SSRF block).
+ *
+ * The dimensions are the displayed ones, after the EXIF `Orientation` tag is
+ * applied: the browser renders a phone photo upright, so the box reserved for
+ * it must be portrait too (see `probeImageDimensions` in thumbnail.ts).
  */
 export async function probeRemoteImageDimensions(
   url: string,
@@ -54,10 +58,10 @@ export async function probeRemoteImageDimensions(
     reader.cancel().catch(() => {}); // Aggressively close the connection
 
     const buffer = Buffer.concat(chunks);
-    const metadata = await sharp(buffer).metadata();
+    const { width, height } = (await sharp(buffer).metadata()).autoOrient;
 
-    if (metadata.width && metadata.height && metadata.width > 0 && metadata.height > 0) {
-      return { width: metadata.width, height: metadata.height };
+    if (width > 0 && height > 0) {
+      return { width, height };
     }
     return null;
   } catch {

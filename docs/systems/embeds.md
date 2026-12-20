@@ -323,7 +323,7 @@ Used for direct image URLs where dimensions are unknown (not provided by OG tags
 2. **Range request** — fetches first 32KB (`PROBE_BYTES = 32_768`) with header `Range: bytes=0-32767`
 3. **Timeout** — 3-second abort (`PROBE_TIMEOUT_MS = 3_000`)
 4. **Graceful body read** — reads up to `PROBE_BYTES` via `ReadableStream`, then aggressively cancels the connection via `reader.cancel()`
-5. **Dimension extraction** — passes buffer to `sharp(buffer).metadata()`, returns `{width, height}` if both are positive integers
+5. **Dimension extraction** — passes buffer to `sharp(buffer).metadata()`, returns the oriented `autoOrient` `{width, height}` (EXIF `Orientation` applied, as the browser renders it) if both are positive integers. A JPEG whose EXIF block runs past 32KB has no frame header in the buffer, so the probe returns `null` and the image renders unsized
 
 ### Headers
 

@@ -4,6 +4,7 @@ Source files:
 - `packages/server/src/routes/uploads.ts` -- File serving (cache, security, Range)
 - `packages/server/src/routes/files.ts` -- tus protocol endpoints (`/api/files/*`), PRE_CREATE / PRE_PATCH / POST_FINISH hooks, janitor helpers
 - `packages/server/src/utils/thumbnail.ts` -- Image thumbnail generation (sharp), video thumbnail extraction (ffmpeg), image dimension probing, profile image resizing, media metadata extraction (incl. video codec)
+- `packages/server/src/utils/jpegMetadata.ts` -- Lossless JPEG metadata strip on upload (EXIF/XMP/IPTC/trailers out; Orientation, ICC, JFIF, Adobe kept)
 - `packages/server/src/utils/mediaPlayable.ts` -- `classifyVideoPlayable(mimetype, codec)` web-playability classifier (drives `attachments.playable`)
 - `packages/server/src/utils/fileCleanup.ts` -- File deletion helpers (disk + thumbnail + attachment record cleanup)
 - `packages/server/src/utils/storageJanitor.ts` -- Storage stats, orphan detection, cleanup routines (orphaned files, unlinked attachments, dangling references, old media), federation GC, soft-deleted DM channel purge
@@ -127,21 +128,43 @@ image/jpeg, image/png, image/webp, image/gif, image/avif, image/tiff
 
 Processing occurs inline during upload, before the response is sent. All processing is non-fatal -- failures are logged but the upload still succeeds.
 
+### JPEG Metadata Strip
+
+**Condition:** `mimetype === 'image/jpeg'`. Runs first, on the staging file, before thumbnails and probes read it.
+
+`jpegMetadata.ts:stripJpegFileMetadata` removes what a phone photo carries that its sender rarely means to publish (GPS position, capture time, device model and serial). It is **lossless**: it rewrites the segment list and copies the compressed scan data byte for byte, so the pixels are exactly the uploaded ones (sharp would re-encode).
+
+| Kept | Dropped |
+|---|---|
+| Decoder segments (DQT, DHT, SOFn, SOS, DRI, ...) | APP1: EXIF, XMP |
+| APP0 JFIF | Other APPn: IPTC (APP13), MPF, maker data |
+| APP2 `ICC_PROFILE` chunks (colour) | COM comments |
+| APP14 `Adobe` (CMYK/YCCK colour transform) | Everything after EOI: HDR gain maps, motion-photo videos |
+| EXIF `Orientation`, rewritten as a minimal APP1 | |
+
+The pixels are not rotated, so the `Orientation` tag is kept for the browser to display the photo upright. A photo with a gain map or motion clip keeps its base picture and loses the HDR boost or the clip. A file that is not a complete, well-formed JPEG, or has nothing to remove, is left as uploaded; any error is logged and non-fatal.
+
+The attachment's `size` is the committed file's own size (`fs.statSync`), not the declared `Upload-Length`, since the strip shrinks the file.
+
+Not covered: other image formats (PNG, WebP, AVIF carry EXIF rarely and are kept as uploaded), profile images (`resizeProfileImage` re-encodes, dropping metadata, only when it resizes), files replicated from a peer (stored as the peer sent them; a peer running this code has already stripped them), and attachments that existed before the strip.
+
 ### Image Processing
 
 **Condition:** `isResizableImage(mimetype)` returns true
 
 1. **Thumbnail generation** (`thumbnail.ts:generateThumbnail`)
-   - Skip if width <= 800px (`THUMBNAIL_MAX_WIDTH`)
+   - Skip if the displayed width <= 800px (`THUMBNAIL_MAX_WIDTH`)
    - Skip if animated (GIF with `metadata.pages > 1` -- Sharp would flatten to single frame)
-   - Resize to max 800px width, `withoutEnlargement: true`
+   - Apply the EXIF `Orientation` tag (`autoOrient()`), then resize to max 800px width, `withoutEnlargement: true`
    - Output: WebP at quality 80 (`THUMBNAIL_QUALITY`)
    - Filename: `${snowflakeId}_thumb.webp` (via `thumbFilename()`)
    - Returns `null` if skipped or on error
 
 2. **Dimension probing** (`thumbnail.ts:probeImageDimensions`)
-   - Uses `sharp(filepath).metadata()` to extract `width` and `height`
+   - Uses `sharp(filepath).metadata().autoOrient` to extract the displayed `width` and `height`
    - Works for all formats including animated GIFs
+
+**EXIF orientation.** Phone cameras store a portrait photo as landscape pixels plus an EXIF `Orientation` tag. Browsers honour the tag on the original, but sharp drops all metadata from its output. So every size and pixel the pipeline produces is taken *as displayed*: the thumbnail is rotated upright, and the stored `width`/`height` are the oriented ones, which is the box the client reserves. Without this, a portrait photo showed on its side in the channel and upright in the preview.
 
 ### Video Processing
 
