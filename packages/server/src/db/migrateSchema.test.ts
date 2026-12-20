@@ -21,10 +21,10 @@ beforeEach(() => {
   sqlite = new Database(':memory:');
   sqlite.pragma('foreign_keys = ON');
   sqlite.exec('CREATE TABLE __drizzle_migrations (id INTEGER PRIMARY KEY, hash TEXT NOT NULL, created_at NUMERIC)');
-  // Build the v1.13.0 baseline (migrations 0..0032): no webhooks table,
-  // messages.user_id NOT NULL, no webhook column. 0033 is the pending
+  // Build the v1.12.0 baseline (migrations 0..0031): no webhooks table,
+  // messages.user_id NOT NULL, no webhook column. 0032 is the pending
   // migration under test.
-  applyUpTo(32);
+  applyUpTo(31);
   sqlite.exec(`
     INSERT INTO users (id, username, password_hash, created_at) VALUES ('owner', 'owner', '', 1);
     INSERT INTO spaces (id, name, owner_id, created_at) VALUES ('space', 'Space', 'owner', 1);
@@ -41,7 +41,7 @@ beforeEach(() => {
 
 afterEach(() => sqlite.close());
 
-describe('0033 channel webhooks migration', () => {
+describe('0032 channel webhooks migration', () => {
   it('creates webhooks, rebuilds messages, preserves user data, and can restart', () => {
     for (let boot = 0; boot < 2; boot++) {
       migrateSchema(sqlite, migrationsFolder);
@@ -102,13 +102,13 @@ describe('0033 channel webhooks migration', () => {
 
   it('throws when a rebuild orphans referenced rows', () => {
     // Copy the whole migrations folder so the journal stays valid, then make
-    // 0033 also delete the owning user, orphaning user-authored messages while
+    // 0032 also delete the owning user, orphaning user-authored messages while
     // FKs are off during the rebuild. The post-migration foreign_key_check
     // must catch that and throw.
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'migrate-'));
     try {
       fs.cpSync(migrationsFolder, tmp, { recursive: true });
-      const file = path.join(tmp, '0033_channel_webhooks.sql');
+      const file = path.join(tmp, '0032_channel_webhooks.sql');
       const anchor = 'ALTER TABLE `__new_messages` RENAME TO `messages`;\n--> statement-breakpoint';
       const sql = fs.readFileSync(file, 'utf8');
       if (!sql.includes(anchor)) throw new Error('rename anchor missing');

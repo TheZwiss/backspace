@@ -4760,8 +4760,8 @@
           "notNull": false,
           "autoincrement": false
         },
-        "token_hash": {
-          "name": "token_hash",
+        "token_seed": {
+          "name": "token_seed",
           "type": "text",
           "primaryKey": false,
           "notNull": true,
