@@ -17,6 +17,31 @@ Source files:
 5. Client calls `POST /api/livekit/token { channelId }` → gets JWT + LiveKit URL
 6. Client connects to LiveKit room with token
 
+### Join confirmation (desktop sidebar)
+
+On the desktop layout a click on a voice channel row goes through
+`hooks/useVoiceChannelClick` before `joinVoiceChannel`. Two persisted
+`voiceStore` preferences drive it, both set in **User Settings → Voice →
+Voice Channels** (desktop only; mobile has its own `MobileVoiceJoinSheet` on
+tap):
+
+| Field | Default | Meaning |
+|-------|---------|---------|
+| `voiceJoinConfirmEnabled` | `true` | A single click opens `VoiceJoinConfirmDialog`; a double click joins at once. Off: every click joins at once. |
+| `voiceJoinClickDelayMs` | `250` | How long a first click waits for a second one on the same channel before the dialog opens. Clamped to 100–1000 ms by `clampVoiceJoinClickDelay`, on write and on rehydrate. |
+
+The browser does not expose the OS double-click interval, hence the setting.
+The join itself always runs inside a click (the second click of a double
+click, or the dialog's Join button), never from the timer, so the microphone
+pre-arm below keeps its user gesture. Keyboard activation (`event.detail ===
+0`) opens the dialog without waiting. Clicking the channel the user is live in
+only navigates to it and never asks; a dropped session in that channel asks
+like any other join. The dialog says what the join leaves: the current DM call,
+or "your current voice channel", worded the same whether that channel is in
+the selected space or another one (only the selected space's channels are
+loaded, so a name could be shown for one case only). It closes itself when its
+channel disappears.
+
 ### Voice presence bootstrap on mid-session space join
 
 A client learns who is sitting in a space's voice channels from the WS `ready`

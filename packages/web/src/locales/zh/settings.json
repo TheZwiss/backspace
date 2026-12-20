@@ -102,6 +102,17 @@
         "description": "当您在语音频道或通话中查看其他内容时，通话会显示在一个小窗口中，始终可见。"
       }
     },
+    "joinConfirm": {
+      "sectionTitle": "语音频道",
+      "enabled": {
+        "label": "加入前确认",
+        "description": "单击语音频道会在连接前请求确认。双击则立即加入。"
+      },
+      "clickDelay": {
+        "label": "双击间隔",
+        "description": "第一次单击在请求确认前等待第二次单击的时长。如果双击时弹出了确认框，请调大此值。"
+      }
+    },
     "processing": {
       "sectionTitle": "语音处理",
       "noiseSuppression": {

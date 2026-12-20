@@ -11,7 +11,8 @@ interface ConfirmDialogProps {
   description: string | React.ReactNode;
   confirmLabel?: string;
   cancelLabel?: string;
-  variant?: 'danger' | 'warning';
+  /** danger (default) and warning for destructive or risky actions; primary for a plain confirmation. */
+  variant?: 'danger' | 'warning' | 'primary';
   loading?: boolean;
 }
 
@@ -45,10 +46,11 @@ export function ConfirmDialog({
 
   if (!isOpen) return null;
 
-  const isDanger = variant === 'danger';
-  const confirmBg = isDanger
-    ? 'bg-accent-rose hover:bg-accent-rose/80'
-    : 'bg-accent-amber hover:bg-accent-amber/80';
+  const confirmBg = {
+    danger: 'bg-accent-rose hover:bg-accent-rose/80',
+    warning: 'bg-accent-amber hover:bg-accent-amber/80',
+    primary: 'bg-accent-primary hover:bg-accent-primary-hover',
+  }[variant];
 
   return ReactDOM.createPortal(
     <div className="fixed inset-0 z-[10000] flex items-center justify-center animate-fade-in">

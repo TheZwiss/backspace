@@ -57,3 +57,48 @@ describe('VoicePanel floating window setting', () => {
     expect(useVoiceStore.getState().pipEnabled).toBe(true);
   });
 });
+
+describe('VoicePanel voice join confirmation settings', () => {
+  const CONFIRM_LABEL = 'Confirm before joining';
+  const DELAY_LABEL = 'Double-click window';
+
+  beforeEach(() => {
+    useVoiceStore.setState({ voiceJoinConfirmEnabled: true, voiceJoinClickDelayMs: 250 });
+  });
+
+  it('shows the switch and the click window on the desktop layout', () => {
+    render(<VoicePanel />);
+
+    expect(screen.getByText('Voice Channels')).toBeInTheDocument();
+    expect(screen.getByRole('switch', { name: CONFIRM_LABEL })).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByRole('slider', { name: DELAY_LABEL })).toHaveValue('250');
+    expect(screen.getByText('250 ms')).toBeInTheDocument();
+  });
+
+  // Mobile opens its own join sheet on tap, so neither setting applies there.
+  it('leaves the section out on the mobile layout', () => {
+    useUIStore.setState({ isMobile: true });
+    render(<VoicePanel />);
+
+    expect(screen.queryByText('Voice Channels')).not.toBeInTheDocument();
+    expect(screen.queryByRole('switch', { name: CONFIRM_LABEL })).not.toBeInTheDocument();
+  });
+
+  it('stores the switch and the click window', () => {
+    render(<VoicePanel />);
+
+    fireEvent.change(screen.getByRole('slider', { name: DELAY_LABEL }), { target: { value: '450' } });
+    expect(useVoiceStore.getState().voiceJoinClickDelayMs).toBe(450);
+    expect(screen.getByText('450 ms')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('switch', { name: CONFIRM_LABEL }));
+    expect(useVoiceStore.getState().voiceJoinConfirmEnabled).toBe(false);
+  });
+
+  it('disables the click window while the confirmation is off', () => {
+    useVoiceStore.setState({ voiceJoinConfirmEnabled: false });
+    render(<VoicePanel />);
+
+    expect(screen.getByRole('slider', { name: DELAY_LABEL })).toBeDisabled();
+  });
+});

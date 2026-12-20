@@ -41,7 +41,7 @@ function VoiceChannelTimer({ observation }: { observation: VoiceChannelElapsed }
 interface VoiceChannelProps {
   channelId: string;
   channelName: string;
-  onClick: () => void;
+  onClick: (event: React.MouseEvent<HTMLButtonElement>) => void;
   locked?: boolean;
   canManage?: boolean;
   onSettingsClick?: () => void;

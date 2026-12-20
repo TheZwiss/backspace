@@ -89,6 +89,13 @@ describe('createFormatters', () => {
     expect(createFormatters(() => 'de').formatBytes(1536)).toBe('1,5 kB');
   });
 
+  it('formats milliseconds with a localized short unit', () => {
+    expect(createFormatters(() => 'en').formatMilliseconds(250)).toBe('250 ms');
+    expect(createFormatters(() => 'en').formatMilliseconds(1000)).toBe('1,000 ms');
+    expect(createFormatters(() => 'ru').formatMilliseconds(250)).toBe('250 мс');
+    expect(createFormatters(() => 'zh').formatMilliseconds(250)).toBe('250毫秒');
+  });
+
   it('formats a percentage from a whole-number percent value', () => {
     expect(createFormatters(() => 'en').formatPercent(150)).toBe('150%');
     expect(createFormatters(() => 'de').formatPercent(150)).toBe('150\u00a0%');

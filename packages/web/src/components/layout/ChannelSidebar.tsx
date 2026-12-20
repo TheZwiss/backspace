@@ -20,6 +20,8 @@ import { viewerCanActOn } from '../../utils/roleHierarchy';
 import { joinVoiceChannel, broadcastVoiceStatus, broadcastDeafenViaLiveKit } from '../../utils/voice';
 import { useContextMenuStore, type ContextMenuItem } from '../../stores/contextMenuStore';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
+import { VoiceJoinConfirmDialog } from '../voice/VoiceJoinConfirmDialog';
+import { useVoiceChannelClick } from '../../hooks/useVoiceChannelClick';
 import { DmSearchBar } from './DmSearchBar';
 import { DmListItem } from './DmListItem';
 import { useDragManager, type DropTarget, type LayoutItem } from '../../hooks/useDragManager';
@@ -418,7 +420,7 @@ export function ChannelSidebar() {
     navigate('/channels/@me');
   };
 
-  const handleVoiceJoin = (channelId: string) => {
+  const handleVoiceJoin = useCallback((channelId: string) => {
     // Don't re-join the same channel — prevents duplicate LiveKit connections.
     // A dropped session is the exception: the channel ID is kept so the user
     // can resume, so this click has to reach joinVoiceChannel to reconnect.
@@ -430,7 +432,10 @@ export function ChannelSidebar() {
     const connectFn = useVoiceStore.getState().connectFn;
     joinVoiceChannel(channelId, connectFn ?? undefined);
     navigate(`/channels/${currentSpaceId}/${channelId}`);
-  };
+  }, [currentVoiceChannelId, currentSpaceId, navigate]);
+
+  // Single click asks before joining, double click joins (user setting).
+  const voiceChannelClick = useVoiceChannelClick(handleVoiceJoin);
 
   // Floating bottom panel — shared between DM view and server view
   const floatingPanel = user ? (
@@ -661,17 +666,13 @@ export function ChannelSidebar() {
                   isUnread={unreadChannels.has(channel.id) && currentChannelId !== channel.id}
                   isDragging={activeDrag?.type === 'channel' && activeDrag.dragId === channel.id}
                   dropIndicator={dropTarget?.targetId === channel.id ? dropTarget.position : null}
-                  onChannelClick={channel.type === 'voice' ? (() => {
-                    const chPerms = channelPermissions.get(channel.id);
-                    const canConnect = hasPermissionBit(chPerms, PermissionBits.CONNECT);
-                    if (canConnect) handleVoiceJoin(channel.id);
-                  }) : (() => handleChannelClick(channel.id))}
+                  onChannelClick={() => handleChannelClick(channel.id)}
                   onSettingsClick={() => openModal('channelSettings', { channelId: channel.id })}
                   channelDragHandlers={channelHandlers(channel.id)}
                   voiceUserHandlers={voiceUserHandlers}
                   voiceChannelDropZone={voiceChannelDropZone(channel.id)}
                   channelPermissions={channelPermissions}
-                  handleVoiceJoin={handleVoiceJoin}
+                  onVoiceChannelClick={voiceChannelClick.handleClick}
                 />
               ))}
             </div>
@@ -775,17 +776,13 @@ export function ChannelSidebar() {
                       isUnread={unreadChannels.has(channel.id) && currentChannelId !== channel.id}
                       isDragging={activeDrag?.type === 'channel' && activeDrag.dragId === channel.id}
                       dropIndicator={dropTarget?.targetId === channel.id ? dropTarget.position : null}
-                      onChannelClick={channel.type === 'voice' ? (() => {
-                        const chPerms = channelPermissions.get(channel.id);
-                        const canConnect = hasPermissionBit(chPerms, PermissionBits.CONNECT);
-                        if (canConnect) handleVoiceJoin(channel.id);
-                      }) : (() => handleChannelClick(channel.id))}
+                      onChannelClick={() => handleChannelClick(channel.id)}
                       onSettingsClick={() => openModal('channelSettings', { channelId: channel.id })}
                       channelDragHandlers={channelHandlers(channel.id)}
                       voiceUserHandlers={voiceUserHandlers}
                       voiceChannelDropZone={voiceChannelDropZone(channel.id)}
                       channelPermissions={channelPermissions}
-                      handleVoiceJoin={handleVoiceJoin}
+                      onVoiceChannelClick={voiceChannelClick.handleClick}
                     />
                   ))}
                   {catChannels.length === 0 && (
@@ -828,6 +825,11 @@ export function ChannelSidebar() {
 
     </div>
     {floatingPanel}
+    <VoiceJoinConfirmDialog
+      channelId={voiceChannelClick.confirmChannelId}
+      onConfirm={voiceChannelClick.confirm}
+      onCancel={voiceChannelClick.cancel}
+    />
     <ConfirmDialog
       isOpen={deleteCategoryId !== null}
       onClose={() => setDeleteCategoryId(null)}
@@ -1269,7 +1271,7 @@ function ChannelItem({
   voiceUserHandlers,
   voiceChannelDropZone,
   channelPermissions,
-  handleVoiceJoin,
+  onVoiceChannelClick,
 }: {
   channel: Channel;
   isActive: boolean;
@@ -1299,7 +1301,7 @@ function ChannelItem({
     isValidTarget: boolean;
   };
   channelPermissions: ReadonlyMap<string, string>;
-  handleVoiceJoin: (channelId: string) => void;
+  onVoiceChannelClick: (channelId: string, event: React.MouseEvent) => void;
 }) {
   const chPerms = channelPermissions.get(channel.id);
   // Editing and deleting a channel check MANAGE_CHANNELS with its overrides,
@@ -1316,7 +1318,7 @@ function ChannelItem({
         <VoiceChannel
           channelId={channel.id}
           channelName={channel.name}
-          onClick={() => canConnect && handleVoiceJoin(channel.id)}
+          onClick={(e) => { if (canConnect) onVoiceChannelClick(channel.id, e); }}
           locked={!canConnect}
           canManage={canManage}
           onSettingsClick={onSettingsClick}

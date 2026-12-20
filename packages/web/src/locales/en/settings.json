@@ -102,6 +102,17 @@
         "description": "While you are in a voice channel or call and look at something else, a small window keeps the call in view."
       }
     },
+    "joinConfirm": {
+      "sectionTitle": "Voice Channels",
+      "enabled": {
+        "label": "Confirm before joining",
+        "description": "A single click on a voice channel asks before connecting. A double click joins right away."
+      },
+      "clickDelay": {
+        "label": "Double-click window",
+        "description": "How long a first click waits for a second one before asking. Raise it if your double clicks open the confirmation."
+      }
+    },
     "processing": {
       "sectionTitle": "Voice Processing",
       "noiseSuppression": {

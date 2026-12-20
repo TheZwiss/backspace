@@ -35,6 +35,8 @@ export interface Formatters {
   formatPercent: (percent: number) => string;
   /** `1.5 kB`, `3 MB`; binary steps of 1024 with the conventional SI labels. */
   formatBytes: (bytes: number) => string;
+  /** `250 ms` / `250 мс`: a whole number of milliseconds with the locale's short unit. */
+  formatMilliseconds: (ms: number) => string;
   /** `05:08` / `2:05:08`: elapsed whole seconds with locale-native digits. */
   formatDuration: (elapsedSeconds: number) => string;
   /** `You, Mira, and 3 others` / `Du, Mira und 3 weitere`: an "and" list with the language's separators. */
@@ -159,6 +161,13 @@ export function createFormatters(getLocale: () => string): Formatters {
         maximumFractionDigits: index === 0 ? 0 : 1,
       }).format(value);
     },
+
+    formatMilliseconds: (ms) => numberFormat({
+      style: 'unit',
+      unit: 'millisecond',
+      unitDisplay: 'short',
+      maximumFractionDigits: 0,
+    }).format(ms),
 
     formatDuration: (elapsedSeconds) => {
       const total = Math.max(0, Math.floor(elapsedSeconds));
