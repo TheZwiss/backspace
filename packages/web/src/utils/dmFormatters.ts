@@ -156,6 +156,7 @@ export function dmSystemIcon(event: DmSystemEvent | null): string | null {
     case 'owner_changed': return '\u265B'; // ♛
     case 'name_changed': return '\u270E'; // ✎
     case 'icon_changed': return '\u{1F5BC}'; // 🖼
+    case 'message_pinned': return '\u{1F4CC}'; // 📌
     default: return null;
   }
 }
@@ -181,6 +182,8 @@ export function dmSystemText(event: DmSystemEvent | null, actorName: string, for
         : i18n.t('dm:system.renamed', { actor: actorName });
     case 'icon_changed':
       return i18n.t('dm:system.iconChanged', { actor: actorName });
+    case 'message_pinned':
+      return i18n.t('dm:system.messagePinned', { actor: actorName });
     default:
       return i18n.t('dm:system.generic');
   }

@@ -201,7 +201,7 @@ DELETE /messages/:id                                      → { success }  [auth
 
 Content with `@everyone`, `@here` or a role token (`<@&roleId>`) outside code needs MENTION_EVERYONE on the channel: without it POST answers `403 missing_permission` (`details.permission` = `MENTION_EVERYONE`) and nothing is stored. PATCH refuses the same way only when the edit adds a mass mention the stored message did not have. Every channel message the server returns or broadcasts carries `mentionEveryone: boolean` and `mentionRoleIds: string[]`, read from its content; a system message carries `false` and `[]` whatever its content holds. See permissions.md, "Mass mentions".
 
-Every channel message also carries `type`: `user`, or `system` for a row the instance wrote (a poke; websocket.md, "Channel pokes"). History and messages-around return system rows in place; a 1.10.0 or older server sends no `type` and has no channel system rows. A system row is never created over REST. PATCH on one answers `403 system_message_immutable`, its author included, before the author check. A POST whose `replyToId` names a system row is `400 reply_target_invalid`. Channel search (below) leaves system rows out of its results and its count.
+Every channel message also carries `type`: `user`, or `system` for a row the instance wrote (a poke, websocket.md "Channel pokes", or a pin, "Pinned messages" below). History and messages-around return system rows in place; a 1.10.0 or older server sends no `type` and has no channel system rows. A system row is never created over REST. PATCH on one answers `403 system_message_immutable`, its author included, before the author check. A POST whose `replyToId` names a system row is `400 reply_target_invalid`. Channel search (below) leaves system rows out of its results and its count.
 
 ### Message history paging
 
@@ -219,6 +219,26 @@ Every channel message also carries `type`: `user`, or `system` for a row the ins
 - **Next forward cursor:** the greatest id in the page, not the last element. A relayed DM message keeps its sender's `createdAt` but gets a local id on arrival, so it can sort earlier in the page than its id says. Cutting at the greatest id never skips or repeats a row.
 - **End of history:** a forward page shorter than `limit` reached the newest message at the time of the request; an empty forward page means nothing is newer than the cursor.
 - **Signal:** a response that honoured `after` carries `X-Backspace-Paging: after` (`MESSAGE_PAGING_HEADER` / `MESSAGE_PAGING_AFTER` in `@backspace/shared`), the empty page included. Backward, newest and error responses never carry it. A server that predates forward paging ignores `after` and answers with the newest page and no header, so a client that sent `after` and finds no header must treat the body as the newest page, not as the page after its cursor. The header is in the CORS `exposedHeaders`, so a browser on another instance can read it (web-security.md, section 6).
+
+## Pinned messages (`routes/pins.ts`) — auth required
+```
+GET    /channels/:id/pins                   → MessageWithUser[]                      [VIEW_CHANNEL+READ_MESSAGE_HISTORY]
+PUT    /channels/:id/pins/:messageId         → { messageId, pinnedAt, lastPinAt }     [VIEW_CHANNEL, PIN_MESSAGES]
+DELETE /channels/:id/pins/:messageId         → { messageId, pinnedAt: null, lastPinAt } [VIEW_CHANNEL, PIN_MESSAGES]
+POST   /channels/:id/pins/ack                → { seenAt }                             [VIEW_CHANNEL]
+GET    /dm/:id/pins                          → DmMessageWithUser[]                    [member]
+PUT    /dm/:id/pins/:messageId               → { messageId, pinnedAt, lastPinAt }     [member; not a 1-on-1 whose partner was deleted]
+DELETE /dm/:id/pins/:messageId               → { messageId, pinnedAt: null, lastPinAt } [member; not a 1-on-1 whose partner was deleted]
+POST   /dm/:id/pins/ack                      → { seenAt }                             [member]
+```
+A message is pinned in the channel or DM it belongs to, like on Discord. Every message the server returns or broadcasts carries `pinnedAt` (epoch ms, null when not pinned; absent from servers before pins).
+
+- **Lists** answer the pinned messages, newest pin first (`pinnedAt`, then id), hydrated like history, at most `MAX_PINS_PER_CHANNEL`.
+- **Pin and unpin** answer the message's pin after the request and `lastPinAt`, the channel's newest pin after it (null when none is left). Pinning a pinned message, or unpinning one that is not pinned, changes nothing and answers the same way, so a retry is harmless. A space channel the caller cannot see answers `404 channel_not_found`; without PIN_MESSAGES `403 missing_permission` (`details.permission` = `PIN_MESSAGES`); a message that is not in that channel or DM `404 message_not_found`; a system message `400 message_not_pinnable`; a pin past `MAX_PINS_PER_CHANNEL` (250) `400 pin_limit_reached` (`details.max`). In a DM: `403 not_dm_member`, `403 recipient_deleted`. Each of the four write routes allows 10 requests per 10 seconds per client address.
+- **A pin writes a system message** in the channel or DM (`{ event: 'message_pinned', messageId }`, `channelSystemEvents.ts` / `dmSystemEvents.ts`), whose author is the pinner. An unpin writes none, and the system message stays when the message is unpinned or deleted. Deleting a message removes its pin with it.
+- **Who pins has seen the pin:** the route records the pinner's pin read state at the pin time (`pins_ack` to their sessions).
+- **Ack** records that the caller opened the pinned messages, at the later of now and `lastPinAt`, and answers the stored time; it only moves forward. See websocket.md, "Pinned messages", for the dot and the events.
+- **Federation.** A space channel's pins live on the instance hosting the space and are never relayed. A DM pin or unpin is relayed to every other instance hosting a member as `pin_add` / `pin_remove` (federation.md, "Pin Relay"); the pin limit is checked only where the member acts.
 
 ## DMs (`routes/dm.ts`) — auth required
 ```

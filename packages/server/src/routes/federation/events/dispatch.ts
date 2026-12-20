@@ -5,6 +5,7 @@ import { and } from 'drizzle-orm';
 import type { FederationRelayEvent } from '@backspace/shared';
 import { processDmCallAcceptEvent, processDmCallEndEvent, processDmCallRejectEvent, processDmCallStartEvent, processDmTypingStartEvent, processDmTypingStopEvent } from './calls.js';
 import { processCreateEvent, processDeleteEvent, processReactionAddEvent, processReactionRemoveEvent, processUpdateEvent } from './dmMessages.js';
+import { processPinAddEvent, processPinRemoveEvent } from './dmPins.js';
 import { processDmCloseEvent, processDmReopenEvent, processFileRejectedEvent, processPresenceUpdateEvent, processReadStateUpdateEvent } from './dmState.js';
 import { processFriendAddEvent, processFriendRemoveEvent, processFriendRequestCancelEvent, processFriendRequestCreateEvent, processFriendRequestUpdateEvent } from './friends.js';
 import { processGroupMetadataUpdateEvent, processMemberAddEvent, processMemberRemoveEvent, processOwnershipTransferEvent } from './membership.js';
@@ -160,6 +161,12 @@ export async function processRelayEvents(
           break;
         case 'dm_reopen':
           processDmReopenEvent(event, sourceInstance, db, accepted, rejected);
+          break;
+        case 'pin_add':
+          processPinAddEvent(event, sourceInstance, db, accepted, rejected);
+          break;
+        case 'pin_remove':
+          processPinRemoveEvent(event, sourceInstance, db, accepted, rejected);
           break;
         default:
           rejected.push({ messageId: event.messageId, reason: 'unknown_event_type' });

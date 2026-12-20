@@ -113,7 +113,9 @@
     "editMessage": "Editar mensagem",
     "deleteMessage": "Excluir mensagem",
     "linkCopied": "Link copiado",
-    "linkCopyFailed": "Falha ao copiar o link"
+    "linkCopyFailed": "Falha ao copiar o link",
+    "pinMessage": "Fixar mensagem",
+    "unpinMessage": "Desafixar mensagem"
   },
   "attachment": {
     "progress": {
@@ -231,5 +233,32 @@
     "action": "Cutucar",
     "received": "{{actor}} cutucou {{target}}",
     "disconnected": "Não foi possível cutucar: sem conexão com o servidor"
+  },
+  "pins": {
+    "button": "Mensagens fixadas",
+    "buttonUnseen": "Mensagens fixadas (novas)",
+    "title": "Mensagens fixadas",
+    "empty": "Este canal ainda não tem mensagens fixadas.",
+    "emptyDm": "Esta conversa ainda não tem mensagens fixadas.",
+    "loadFailed": "Não foi possível carregar as mensagens fixadas.",
+    "jump": "Ir",
+    "unpin": "Desafixar",
+    "attachments_one": "{{count}} anexo",
+    "attachments_many": "{{count}} anexos",
+    "attachments_other": "{{count}} anexos",
+    "shiftHint": "Dica: segure Shift ao clicar para pular esta confirmação.",
+    "confirmPin": {
+      "title": "Fixar esta mensagem?",
+      "description": "Ela será adicionada às mensagens fixadas deste canal, onde todos aqui podem encontrá-la.",
+      "descriptionDm": "Ela será adicionada às mensagens fixadas desta conversa, onde todos os membros podem encontrá-la.",
+      "action": "Fixar"
+    },
+    "confirmUnpin": {
+      "title": "Desafixar esta mensagem?",
+      "description": "Ela será removida das mensagens fixadas. A mensagem em si continua.",
+      "action": "Desafixar"
+    },
+    "system": "<actor>{{actor}}</actor> fixou <message>uma mensagem</message> neste canal. <all>Ver todas as mensagens fixadas</all>.",
+    "systemDm": "<actor>{{actor}}</actor> fixou <message>uma mensagem</message> nesta conversa. <all>Ver todas as mensagens fixadas</all>."
   }
 }

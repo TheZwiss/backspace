@@ -446,6 +446,7 @@
       "banMembers": "Ban Members",
       "sendMessages": "Send Messages",
       "manageMessages": "Manage Messages",
+      "pinMessages": "Pin Messages",
       "attachFiles": "Attach Files",
       "readMessageHistory": "Read Message History",
       "addReactions": "Add Reactions",

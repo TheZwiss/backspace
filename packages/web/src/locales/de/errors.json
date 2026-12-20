@@ -210,6 +210,8 @@
   "message_edit_not_author": "Du kannst nur deine eigenen Nachrichten bearbeiten.",
   "message_delete_forbidden": "Du kannst diese Nachricht nicht löschen.",
   "poke_target_no_access": "Dieses Mitglied kann diesen Kanal nicht sehen und kann hier nicht angestupst werden.",
+  "message_not_pinnable": "Systemnachrichten können nicht angeheftet werden.",
+  "pin_limit_reached": "In diesem Kanal sind bereits {{max}} Nachrichten angeheftet. Löse eine, um eine andere anzuheften.",
   "paging_cursor_conflict": "Nachrichten können vor oder nach einer Nachricht geladen werden, nicht beides gleichzeitig.",
   "internal_error": "Auf dem Server ist etwas schiefgelaufen. Versuche es erneut.",
   "voice_disabled": "Sprach- und Videochat sind auf dieser Instanz nicht eingerichtet.",

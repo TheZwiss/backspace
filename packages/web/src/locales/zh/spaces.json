@@ -443,6 +443,7 @@
       "banMembers": "封禁成员",
       "sendMessages": "发送消息",
       "manageMessages": "管理消息",
+      "pinMessages": "置顶消息",
       "attachFiles": "附加文件",
       "readMessageHistory": "阅读消息历史",
       "addReactions": "添加反应",

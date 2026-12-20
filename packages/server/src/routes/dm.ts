@@ -183,6 +183,7 @@ export function buildDmMessageWithUser(
     createdAt: message.createdAt,
     sourceMessageId: message.sourceMessageId ?? null,
     sourceInstance: message.sourceInstance ?? null,
+    pinnedAt: message.pinnedAt ?? null,
     user: sanitizeUser(user),
     attachments: attachmentRows.map(a => ({
       id: a.id,

@@ -20,7 +20,11 @@ export const PermissionBits = {
   // rejects such a message (see shared/src/mentions.ts). Deliberately not in
   // DEFAULT_EVERYONE_PERMISSIONS: mass pings are granted per role.
   MENTION_EVERYONE:     1n << 15n,
-  CONNECT:              1n << 20n,
+  // Pin and unpin messages in a channel (permissions.md, "Pinned messages").
+  // Migration 0032 gave it to every role and override that held
+  // MANAGE_MESSAGES, which granted pinning before the bit existed.
+  PIN_MESSAGES:         1n << 17n,
+  CONNECT:             1n << 20n,
   SPEAK:                1n << 21n,
   MUTE_MEMBERS:         1n << 22n,
   DEAFEN_MEMBERS:       1n << 23n,

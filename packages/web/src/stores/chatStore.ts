@@ -289,6 +289,8 @@ interface ChatState {
   addMessage: (channelId: string, message: MessageWithUser) => void;
   addRealtimeMessage: (channelId: string, message: MessageWithUser) => void;
   updateMessage: (message: MessageWithUser) => void;
+  /** Set when a message of `channelId` was pinned, or null when it was unpinned (`message_pin_updated`). */
+  setMessagePinnedAt: (channelId: string, messageId: string, pinnedAt: number | null) => void;
   removeMessage: (messageId: string, channelId: string) => void;
   /**
    * Whether the store holds the signed-in user's reaction with `emoji` on
@@ -968,6 +970,23 @@ export const useChatStore = create<ChatState>((set, get) => ({
         channelKey,
         current.map(m => m.id === normalizedMessage.id ? normalizedMessage : m),
       );
+      return { messages: newMessages, detachedChannels };
+    });
+  },
+
+  setMessagePinnedAt: (channelId: string, messageId: string, pinnedAt: number | null) => {
+    set((state) => {
+      const withPin = (m: MessageWithUser): MessageWithUser => (m.pinnedAt === pinnedAt ? m : { ...m, pinnedAt });
+      const detachedChannels = mapHeldMessage(state.detachedChannels, messageId, withPin);
+      const current = state.messages.get(channelId);
+      const index = current ? current.findIndex(m => m.id === messageId) : -1;
+      if (!current || index === -1 || current[index]!.pinnedAt === pinnedAt) {
+        return detachedChannels === state.detachedChannels ? state : { detachedChannels };
+      }
+      const updated = [...current];
+      updated[index] = withPin(current[index]!);
+      const newMessages = new Map(state.messages);
+      newMessages.set(channelId, updated);
       return { messages: newMessages, detachedChannels };
     });
   },

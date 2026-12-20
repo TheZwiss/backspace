@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useVoiceStore } from '../../stores/voiceStore';
 import { useActiveDmCall } from '../../hooks/useActiveDmCall';
@@ -11,6 +11,7 @@ import { TransferIndicator } from './TransferIndicator';
 import { isMine, userDisplayName } from '../../utils/identity';
 import { formatDmHeaderName, formatDmInputLabel, isDeletedPartnerDm } from '../../utils/dmFormatters';
 import { DmDeletedNotice } from '../chat/DmDeletedNotice';
+import { PinnedMessagesPopover, PinsButton } from '../chat/PinnedMessagesPopover';
 import { useCanonicalUserView } from '../../utils/userViewLookup';
 import { canStartDmCall, startDmCall, cancelOutgoingDmCall, isDmCallRunning, joinDmCall } from '../../utils/voiceActions';
 import { useDmViewer } from '../../hooks/useDmViewer';
@@ -35,6 +36,11 @@ export function MobileChatScreen({ params }: MobileChatScreenProps) {
   const channelId = params?.channelId;
   const spaceId = params?.spaceId;
   const isDm = spaceId === '@me';
+
+  // The pins panel's anchor, and the message it asked the list to jump to.
+  const pinsButtonRef = useRef<HTMLButtonElement>(null);
+  const [jumpToMessageId, setJumpToMessageId] = useState<string | null>(null);
+  const clearJumpRequest = useCallback(() => setJumpToMessageId(null), []);
 
   const loadMessages = useChatStore((s) => s.loadMessages);
   const setCurrentChannel = useChatStore((s) => s.setCurrentChannel);
@@ -129,6 +135,14 @@ export function MobileChatScreen({ params }: MobileChatScreenProps) {
           </h1>
         </div>
         <TransferIndicator />
+        {channelId && (
+          <PinsButton
+            ref={pinsButtonRef}
+            channelId={channelId}
+            isDm={isDm}
+            className="relative w-8 h-8 flex items-center justify-center text-txt-secondary hover:text-txt-primary"
+          />
+        )}
         {/* DM call button. The 44px button is the tap target; what is drawn is
             the inner 32px chip, so the header keeps one icon rhythm (-mx-1.5
             gives the extra tap area back to the gaps). Idle, join and busy are
@@ -187,11 +201,20 @@ export function MobileChatScreen({ params }: MobileChatScreenProps) {
           TypingIndicator is rendered inside MessageInput itself (anchored
           `absolute bottom-full` to the bubble), so we don't render it here. */}
       <div className="relative flex-1 min-h-0 flex flex-col overflow-hidden">
-        {channelId && <MessageList channelId={channelId} />}
+        {channelId && <MessageList channelId={channelId} jumpToMessageId={jumpToMessageId} onJumpHandled={clearJumpRequest} />}
         {channelId && (dmPartnerDeleted
           ? <DmDeletedNotice />
           : <MessageInput channelId={channelId} channelName={channelName} placeholder={inputPlaceholder} />)}
       </div>
+      {channelId && (
+        <PinnedMessagesPopover
+          anchorRef={pinsButtonRef}
+          channelId={channelId}
+          isDm={isDm}
+          readOnlyDm={dmPartnerDeleted}
+          onJumpToMessage={setJumpToMessageId}
+        />
+      )}
     </div>
   );
 }

@@ -21,6 +21,7 @@ const TEXT_CHANNEL_PERMISSIONS: PermissionDef[] = [
   { key: 'VIEW_CHANNEL', bit: PermissionBits.VIEW_CHANNEL },
   { key: 'SEND_MESSAGES', bit: PermissionBits.SEND_MESSAGES },
   { key: 'MANAGE_MESSAGES', bit: PermissionBits.MANAGE_MESSAGES },
+  { key: 'PIN_MESSAGES', bit: PermissionBits.PIN_MESSAGES },
   { key: 'ATTACH_FILES', bit: PermissionBits.ATTACH_FILES },
   { key: 'MENTION_EVERYONE', bit: PermissionBits.MENTION_EVERYONE },
   { key: 'READ_MESSAGE_HISTORY', bit: PermissionBits.READ_MESSAGE_HISTORY },

@@ -110,7 +110,9 @@
     "editMessage": "Nachricht bearbeiten",
     "deleteMessage": "Nachricht löschen",
     "linkCopied": "Link kopiert",
-    "linkCopyFailed": "Link konnte nicht kopiert werden"
+    "linkCopyFailed": "Link konnte nicht kopiert werden",
+    "pinMessage": "Nachricht anheften",
+    "unpinMessage": "Nachricht lösen"
   },
   "attachment": {
     "progress": {
@@ -223,5 +225,31 @@
     "action": "Anstupsen",
     "received": "{{actor}} hat {{target}} angestupst",
     "disconnected": "Verbindung getrennt. Anstupsen wurde nicht gesendet."
+  },
+  "pins": {
+    "button": "Angeheftete Nachrichten",
+    "buttonUnseen": "Angeheftete Nachrichten (neue)",
+    "title": "Angeheftete Nachrichten",
+    "empty": "In diesem Kanal sind noch keine Nachrichten angeheftet.",
+    "emptyDm": "In dieser Unterhaltung sind noch keine Nachrichten angeheftet.",
+    "loadFailed": "Die angehefteten Nachrichten konnten nicht geladen werden.",
+    "jump": "Springen",
+    "unpin": "Lösen",
+    "attachments_one": "{{count}} Anhang",
+    "attachments_other": "{{count}} Anhänge",
+    "shiftHint": "Tipp: Halte beim Klicken die Umschalttaste gedrückt, um diese Bestätigung zu überspringen.",
+    "confirmPin": {
+      "title": "Diese Nachricht anheften?",
+      "description": "Sie wird zu den angehefteten Nachrichten dieses Kanals hinzugefügt, wo alle hier sie finden.",
+      "descriptionDm": "Sie wird zu den angehefteten Nachrichten dieser Unterhaltung hinzugefügt, wo alle Mitglieder sie finden.",
+      "action": "Anheften"
+    },
+    "confirmUnpin": {
+      "title": "Diese Nachricht lösen?",
+      "description": "Sie wird aus den angehefteten Nachrichten entfernt. Die Nachricht selbst bleibt erhalten.",
+      "action": "Lösen"
+    },
+    "system": "<actor>{{actor}}</actor> hat <message>eine Nachricht</message> in diesem Kanal angeheftet. <all>Alle angehefteten Nachrichten ansehen</all>.",
+    "systemDm": "<actor>{{actor}}</actor> hat <message>eine Nachricht</message> in dieser Unterhaltung angeheftet. <all>Alle angehefteten Nachrichten ansehen</all>."
   }
 }

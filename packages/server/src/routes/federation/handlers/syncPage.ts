@@ -148,7 +148,8 @@ function payloadField(path: string): string {
  *
  * Rows that would serialize to nothing are left out in SQL, so a page is not
  * filled with them: a `create`, `update` or reaction of a message deleted
- * since (its `delete` row follows), and a reaction row the reaction's current
+ * since (its `delete` row follows), a pin row that is not the message's
+ * latest pin change, and a reaction row the reaction's current
  * state contradicts, so a replay converges on the state now instead of
  * passing through every add and remove.
  */
@@ -182,7 +183,11 @@ function dmReader(peerOrigin: string, scope: SyncRequestScope): SyncLogReader {
         )
       )
     )
-    AND (ml.mutation_type NOT IN ('create', 'update', 'reaction_add', 'reaction_remove') OR dm.id IS NOT NULL)
+    AND (ml.mutation_type NOT IN ('create', 'update', 'reaction_add', 'reaction_remove', 'pin_add', 'pin_remove') OR dm.id IS NOT NULL)
+    AND (
+      ml.mutation_type NOT IN ('pin_add', 'pin_remove')
+      OR CASE WHEN json_valid(ml.payload) THEN dm.pin_changed_at = json_extract(ml.payload, '$.pin.at') ELSE 0 END
+    )
     AND (
       ml.mutation_type NOT IN ('reaction_add', 'reaction_remove')
       OR CASE WHEN json_valid(ml.payload) THEN
@@ -396,6 +401,15 @@ function serializeSyncRow(
           createdAt: reaction.createdAt ?? row.mutated_at,
         },
       };
+    }
+
+    case 'pin_add':
+    case 'pin_remove': {
+      // Served only while it is the message's latest pin change (the read's
+      // filter), so a replay lands on the pin state now.
+      const pin = parsePayload<{ pin?: NonNullable<FederationRelayEvent['pin']> }>(row.payload)?.pin;
+      if (!pin) return null;
+      return { eventType: type, dmChannelId: row.context_id, ...base, pin };
     }
 
     case 'dm_close':

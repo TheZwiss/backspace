@@ -28,6 +28,7 @@ import type { User } from '@backspace/shared';
 import { Tooltip } from '../ui/Tooltip';
 import { joinVoiceChannel } from '../../utils/voice';
 import { SearchPopover } from '../chat/SearchPopover';
+import { PinnedMessagesPopover, PinsButton } from '../chat/PinnedMessagesPopover';
 import { ChannelNotificationButton } from '../notifications/ChannelNotificationButton';
 import { ChannelHeaderTopic } from './ChannelHeaderTopic';
 import { isDmChannel } from '../../stores/spaceStore';
@@ -89,6 +90,7 @@ export function MainContent() {
   // and the chrome would never leave. See usePointerReveal.
   const chromeRevealed = usePointerReveal(voiceContainerRef, voiceFullscreen);
   const searchButtonRef = useRef<HTMLButtonElement>(null);
+  const pinsButtonRef = useRef<HTMLButtonElement>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [jumpToMessageId, setJumpToMessageId] = useState<string | null>(null);
   const clearJumpRequest = useCallback(() => setJumpToMessageId(null), []);
@@ -409,6 +411,7 @@ export function MainContent() {
                 <path d="M14 8.00598C14 10.211 12.206 12.006 10 12.006C7.795 12.006 6 10.211 6 8.00598C6 5.80098 7.794 4.00598 10 4.00598C12.206 4.00598 14 5.80098 14 8.00598ZM2 19.006C2 15.473 5.29 13.006 10 13.006C14.711 13.006 18 15.473 18 19.006V20.006H2V19.006ZM20 20.006H22V19.006C22 16.451 20.178 14.471 17.532 13.471C19.461 14.601 20 16.561 20 19.006V20.006Z" />
               </svg>
             </button>
+            <PinsButton ref={pinsButtonRef} channelId={currentChannelId} isDm />
             <button
               ref={searchButtonRef}
               onClick={() => setSearchOpen(!searchOpen)}
@@ -435,6 +438,13 @@ export function MainContent() {
           channelId={currentChannelId}
           isDm={true}
           onJumpToMessage={(id) => { setJumpToMessageId(id); setSearchOpen(false); }}
+        />
+        <PinnedMessagesPopover
+          anchorRef={pinsButtonRef}
+          channelId={currentChannelId}
+          isDm
+          readOnlyDm={dmPartnerDeleted}
+          onJumpToMessage={setJumpToMessageId}
         />
       </div>
     );
@@ -553,6 +563,7 @@ export function MainContent() {
         </div>
         <div className="flex items-center gap-1 flex-shrink-0">
           <ChannelNotificationButton channelId={currentChannelId} channelName={channel.name} />
+          <PinsButton ref={pinsButtonRef} channelId={currentChannelId} isDm={false} />
           <button
             ref={searchButtonRef}
             onClick={() => setSearchOpen(!searchOpen)}
@@ -577,6 +588,12 @@ export function MainContent() {
         channelId={currentChannelId}
         isDm={false}
         onJumpToMessage={(id) => { setJumpToMessageId(id); setSearchOpen(false); }}
+      />
+      <PinnedMessagesPopover
+        anchorRef={pinsButtonRef}
+        channelId={currentChannelId}
+        isDm={false}
+        onJumpToMessage={setJumpToMessageId}
       />
     </div>
   );

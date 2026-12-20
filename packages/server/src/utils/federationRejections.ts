@@ -39,6 +39,7 @@ const REFUSED_REASONS = new Set<string>([
   'not_message_author',   // relayed edit/delete names a message the actor did not write
   'system_message_immutable', // relayed edit names a system message, which cannot be edited
   'invalid_system_message',   // relayed system message that is not a well-formed relayable event
+  'message_not_pinnable',     // relayed pin names a system message, which cannot be pinned
   'invalid_target',       // edit/delete/reaction target malformed or from a non-peer; 1-on-1 create or reaction by a non-member; group op on a 1-on-1; unacceptable bootstrap; friend_add answering no pending request
   'source_peer_mismatch', // the batch's claimed source is not the peer that signed it
   // The payload itself is malformed; sending it again sends the same payload.
@@ -48,6 +49,7 @@ const REFUSED_REASONS = new Set<string>([
   'missing_federated_id',
   'missing_message_payload',
   'missing_reaction_payload',
+  'missing_pin_payload',
   'missing_membership_payload',
   'missing_ownership_payload',
   'missing_metadata_payload',
@@ -91,12 +93,12 @@ export const CLASSIFIED_REASONS: ReadonlySet<string> = new Set(['duplicate', ...
 /**
  * Event types whose `unknown_message` answer means the effect is already in
  * place: a delete of a message the receiver does not hold, or a reaction
- * removed from one. Receivers of this build accept those outright; an older
+ * removed from one, or one unpinned. Receivers of this build accept those outright; an older
  * receiver still answers `unknown_message`, and the outbox only sends them
  * after the entity's earlier events are settled, so there is nothing to wait
  * for.
  */
-const UNKNOWN_MESSAGE_TAKEN = new Set<string>(['delete', 'reaction_remove']);
+const UNKNOWN_MESSAGE_TAKEN = new Set<string>(['delete', 'reaction_remove', 'pin_remove']);
 
 function classifyListed(eventType: string | null, reason: string): RejectionOutcome | null {
   if (reason === 'duplicate') return 'taken';

@@ -2,6 +2,7 @@ import type { DmChannel, MessageWithUser } from '@backspace/shared';
 import { parseDmSystemEvent } from '@backspace/shared/src/dmSystemEvents';
 import { useTranslation } from 'react-i18next';
 import { SpaceInviteCard } from './SpaceInviteCard';
+import { PinnedSystemRow } from './PinnedSystemRow';
 import { dmSystemActor, dmSystemActorName, dmSystemIcon, dmSystemText } from '../../utils/dmFormatters';
 
 interface SystemMessageProps {
@@ -35,6 +36,11 @@ export function SystemMessage({ message, dm }: SystemMessageProps) {
         <SpaceInviteCard payload={event} senderName={actorName} />
       </div>
     );
+  }
+
+  if (event?.event === 'message_pinned') {
+    const channelId = message.channelId || (message as MessageWithUser & { dmChannelId?: string }).dmChannelId || '';
+    return <PinnedSystemRow channelId={channelId} messageId={event.messageId} actorName={actorName} isDm />;
   }
 
   const icon = dmSystemIcon(event);
