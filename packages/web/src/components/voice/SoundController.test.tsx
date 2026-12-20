@@ -13,6 +13,7 @@ import { useChatStore } from '../../stores/chatStore';
 import { useSpaceStore } from '../../stores/spaceStore';
 import { useVoiceStore } from '../../stores/voiceStore';
 import { notificationSettingKey, useNotificationSettingsStore } from '../../stores/notificationSettingsStore';
+import { showChannelOnScreen } from '../../utils/windowAttention';
 
 function loopSource() {
   return { stop: vi.fn() } as unknown as AudioBufferSourceNode;
@@ -74,6 +75,50 @@ describe('SoundController message sound', () => {
     useChatStore.setState({ realtimeMessageEvents: full });
     mountAs('online');
     act(() => useChatStore.setState({ realtimeMessageEvents: [...full.slice(1), incoming('new')] }));
+    expect(soundsPlayed()).toEqual(['message']);
+  });
+});
+
+describe('SoundController message sound in the channel the user is looking at', () => {
+  let withdraw: (() => void) | undefined;
+
+  afterEach(() => {
+    withdraw?.();
+    withdraw = undefined;
+    vi.restoreAllMocks();
+  });
+
+  it('stays silent for a DM whose list is on screen in a focused window', () => {
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    withdraw = showChannelOnScreen('dm');
+    mountAs('online');
+    act(() => useChatStore.setState({ realtimeMessageEvents: [incoming('m1')] }));
+    expect(soundsPlayed()).toEqual([]);
+  });
+
+  it('stays silent with the every-message preference on', () => {
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    useVoiceStore.setState({ messageSoundAllChannels: true });
+    withdraw = showChannelOnScreen('general');
+    mountAs('online');
+    act(() => useChatStore.setState({ realtimeMessageEvents: [incoming('m1', 'general')] }));
+    expect(soundsPlayed()).toEqual([]);
+  });
+
+  it('plays once the window loses focus', () => {
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    withdraw = showChannelOnScreen('dm');
+    mountAs('online');
+    act(() => { window.dispatchEvent(new Event('blur')); });
+    act(() => useChatStore.setState({ realtimeMessageEvents: [incoming('m1')] }));
+    expect(soundsPlayed()).toEqual(['message']);
+  });
+
+  it('plays for another channel than the one on screen', () => {
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    withdraw = showChannelOnScreen('general');
+    mountAs('online');
+    act(() => useChatStore.setState({ realtimeMessageEvents: [incoming('m1')] }));
     expect(soundsPlayed()).toEqual(['message']);
   });
 });

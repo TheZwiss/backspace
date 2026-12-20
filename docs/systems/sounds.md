@@ -14,6 +14,8 @@ Source files:
   (`playAlertSound`, `showAlertNotification`), pure rule `isAlertAllowed` in
   `utils/notificationFilters.ts`; OS notifications raised by
   `packages/web/src/components/NotificationController.tsx`
+- What the user is looking at (window focus, channels on screen):
+  `packages/web/src/utils/windowAttention.ts`
 - Pure helpers: `packages/web/src/utils/notificationFilters.ts`,
   `packages/web/src/utils/streamWatchProtocol.ts`,
   `packages/web/src/utils/voiceSoundTransitions.ts` (mute/deafen cue selection)
@@ -61,7 +63,8 @@ rule `isMessageAlert` in `utils/notificationFilters.ts`. `SoundController`
 calls it before `message.ogg` and `NotificationController` calls it before the
 new-message OS notification, so the two outputs cannot drift apart.
 
-**Rule.** Never for the user's own message. Otherwise always for a DM. For a
+**Rule.** Never for the user's own message. Never for a message in a channel
+the user is looking at (below). Otherwise always for a DM. For a
 space channel it follows the channel's notification policy (below): never
 while the channel or its space is muted, never on `nothing` (mentions
 included), always on `all`, and on `mentions` (the default) only for a message
@@ -78,6 +81,31 @@ sound or DMs.
 | `nothing` | no | no | no | no | no |
 | muted (any level) | no | no | no | no | no |
 | DM (any setting) | alerts | alerts | alerts | alerts | alerts |
+| channel in view (DM or space, any setting) | no | no | no | no | no |
+
+**A channel the user is looking at never alerts.** `isChannelInView`
+(`utils/windowAttention.ts`) holds when a `MessageList` for the channel is
+mounted and the window has the user's attention; `messageAlertsUser` checks
+it before the pure rule `isMessageAlert`, which stays about the message and
+the channel's settings. They see the message arrive, so no
+`message.ogg` and no OS notification, for a DM too, on `all`, for a mention,
+and with the every-message preference on. Neither the scroll position nor
+the new-messages pill matters: an open channel read further up still counts
+as seen.
+- *On screen.* Each mounted `MessageList` declares its channel
+  (`showChannelOnScreen`, reference counted, withdrawn on unmount): the main
+  view, the text chat beside a voice channel, the mobile chat screen. It does
+  not use `currentChannelId`, which can stay set after the view is gone. On
+  mobile, a screen pushed above the chat (members, profile) leaves the chat
+  mounted underneath, so its channel still counts as on screen.
+- *Attention.* The window is visible and focused. `trackWindowAttention`
+  follows `focus`/`blur`/`visibilitychange` and, on desktop, the bridge's
+  `onWindowFocusChange`; `NotificationController` and `SoundController` each
+  run it while mounted. Without a tracker, `hasWindowAttention` asks the
+  document. `NotificationController` already raised no notification at all
+  while the window has the user's attention; it reads the same flag.
+- *Out of view.* Any other channel, or the same one once the window loses
+  focus or is hidden, alerts as the rest of this section says.
 
 **Mass mentions come from the stamp.** `@everyone`, `@here` and roles are read
 from the message's `mentionEveryone` and `mentionRoleIds`, which the instance
