@@ -105,7 +105,8 @@ copyable token with HMAC-SHA-256 over a webhook-specific label, id and seed
 using the instance JWT secret. Rotating `JWT_SECRET` therefore invalidates
 every `v1:`-seeded webhook URL instance-wide; recovery is re-issuance, not
 revocation bookkeeping — copy the new URL from Channel Settings (or
-`POST /api/webhooks/:id/token`), or `POST /api/webhooks/:id/rotate` to also
+`POST /api/channels/:channelId/webhooks/:id/token`), or
+`POST /api/channels/:channelId/webhooks/:id/rotate` to also
 replace the seed and revoke every previously issued form.
 Earlier rows retain their SHA-256 digest and accept both the original URL and
 the copyable URL derived from that digest; those are keyed to no secret and

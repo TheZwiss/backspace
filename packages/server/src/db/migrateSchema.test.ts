@@ -1,5 +1,7 @@
 import Database from 'better-sqlite3';
 import { readMigrationFiles } from 'drizzle-orm/migrator';
+import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { migrateSchema } from './migrateSchema.js';
@@ -96,6 +98,25 @@ describe('0033 channel webhooks migration', () => {
 
     // FK on user_id is still enforced.
     expect(() => insert.run('missing-user', 'missing', null, 'user')).toThrow(/FOREIGN KEY/);
+  });
+
+  it('throws when a rebuild orphans referenced rows', () => {
+    // Copy the whole migrations folder so the journal stays valid, then make
+    // 0033 also delete the owning user, orphaning user-authored messages while
+    // FKs are off during the rebuild. The post-migration foreign_key_check
+    // must catch that and throw.
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'migrate-'));
+    try {
+      fs.cpSync(migrationsFolder, tmp, { recursive: true });
+      const file = path.join(tmp, '0033_channel_webhooks.sql');
+      const anchor = 'ALTER TABLE `__new_messages` RENAME TO `messages`;\n--> statement-breakpoint';
+      const sql = fs.readFileSync(file, 'utf8');
+      if (!sql.includes(anchor)) throw new Error('rename anchor missing');
+      fs.writeFileSync(file, sql.replace(anchor, anchor + '\nDELETE FROM users;\n--> statement-breakpoint'));
+      expect(() => migrateSchema(sqlite, tmp)).toThrow(/foreign_key_check failed/);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
   });
 
   it('restores FK enforcement after the rebuild', () => {
