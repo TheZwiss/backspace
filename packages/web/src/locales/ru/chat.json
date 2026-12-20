@@ -100,7 +100,8 @@
       "named_many": "{{names}} печатают",
       "named_other": "{{names}} печатают",
       "several": "Несколько человек печатают"
-    }
+    },
+    "mentionRoles": "Роли"
   },
   "menu": {
     "saveImage": "Сохранить изображение",

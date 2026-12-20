@@ -421,7 +421,25 @@
     "unheldLocked": "您只能切换自己拥有的权限，其他权限已锁定。",
     "unheldPermission": "您没有此权限",
     "copyUnheld": "此身份组拥有您没有的权限，因此您无法复制它。",
-    "copyDeleteUnheld": "此身份组拥有您没有的权限，因此您无法复制或删除它。"
+    "copyDeleteUnheld": "此身份组拥有您没有的权限，因此您无法复制或删除它。",
+    "hoisted": "在成员列表中单独显示拥有此身份组的成员",
+    "hoistedHint": "成员会显示在其最高的单独显示身份组下，否则与其他在线成员一起显示。",
+    "mentionable": "允许所有人 @提及此身份组",
+    "mentionableHint": "关闭时，只有拥有“{{permission}}”权限的成员可以提及它。",
+    "owner": {
+      "entryHint": "拥有全部权限。设置拥有者的显示方式。",
+      "title": "拥有者显示",
+      "ownerOnly": "只有拥有者可以更改拥有者的显示方式。",
+      "rolesNote": "拥有者拥有全部权限。分配给拥有者的身份组只改变其显示方式。",
+      "colorLabel": "名称颜色",
+      "colorDefault": "默认",
+      "display": "显示",
+      "hoisted": "在成员列表顶部单独显示拥有者分组",
+      "colorOverrides": "即使拥有者有身份组，也使用此颜色",
+      "crown": "在成员列表中的拥有者名称旁显示皇冠",
+      "mentionable": "允许所有人 @提及拥有者",
+      "saved": "拥有者显示已保存"
+    }
   },
   "memberRoles": {
     "title": "编辑 {{name}} 的身份组",

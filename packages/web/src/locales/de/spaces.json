@@ -424,7 +424,25 @@
     "unheldLocked": "Du kannst nur Berechtigungen umschalten, die du selbst hast. Die anderen sind gesperrt.",
     "unheldPermission": "Du hast diese Berechtigung nicht",
     "copyUnheld": "Diese Rolle hat Berechtigungen, die du nicht hast. Du kannst sie deshalb nicht kopieren.",
-    "copyDeleteUnheld": "Diese Rolle hat Berechtigungen, die du nicht hast. Du kannst sie deshalb weder kopieren noch löschen."
+    "copyDeleteUnheld": "Diese Rolle hat Berechtigungen, die du nicht hast. Du kannst sie deshalb weder kopieren noch löschen.",
+    "hoisted": "Mitglieder mit dieser Rolle getrennt in der Mitgliederliste anzeigen",
+    "hoistedHint": "Mitglieder stehen unter ihrer höchsten getrennt angezeigten Rolle oder bei allen, die online sind.",
+    "mentionable": "Allen erlauben, diese Rolle mit @ zu erwähnen",
+    "mentionableHint": "Ohne diese Option können nur Mitglieder mit „{{permission}}“ sie erwähnen.",
+    "owner": {
+      "entryHint": "Hat alle Berechtigungen. Lege fest, wie der Besitzer angezeigt wird.",
+      "title": "Besitzeranzeige",
+      "ownerOnly": "Nur der Besitzer kann ändern, wie der Besitzer angezeigt wird.",
+      "rolesNote": "Der Besitzer hat alle Berechtigungen. Rollen, die er erhält, ändern nur seine Anzeige.",
+      "colorLabel": "Namensfarbe",
+      "colorDefault": "Standard",
+      "display": "Anzeige",
+      "hoisted": "Besitzer in einer eigenen Gruppe oben in der Mitgliederliste anzeigen",
+      "colorOverrides": "Diese Farbe auch verwenden, wenn der Besitzer Rollen hat",
+      "crown": "Krone neben dem Namen des Besitzers in der Mitgliederliste anzeigen",
+      "mentionable": "Allen erlauben, den Besitzer mit @ zu erwähnen",
+      "saved": "Besitzeranzeige gespeichert"
+    }
   },
   "memberRoles": {
     "title": "Rollen von {{name}} bearbeiten",

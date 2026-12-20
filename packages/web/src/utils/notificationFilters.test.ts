@@ -266,6 +266,16 @@ describe('mass mentions', () => {
     expect(isMessageAlert({ ...input, notification: { ...notification, suppressRoles: false }, ...role })).toBe(true);
     expect(isMessageAlert({ ...input, notification: { ...notification, suppressEveryone: false }, ...everyone })).toBe(true);
   });
+  it('alerts the space owner, and only them, for a stamped owner group mention', () => {
+    const owner = { content: '<@&owner>', mentionEveryone: false, mentionRoleIds: ['owner'] };
+    expect(isMessageAlert({ ...input, ...owner, ownsSpace: true })).toBe(true);
+    expect(isMessageAlert({ ...input, ...owner, ownsSpace: false })).toBe(false);
+    expect(isMessageAlert({ ...input, ...owner })).toBe(false);
+    // The owner group mention is a group mention: the roles switch holds it back.
+    expect(isMessageAlert({ ...input, ...owner, ownsSpace: true, notification: { ...DEFAULT_POLICY, suppressRoles: true } })).toBe(false);
+    // Unstamped text never alerts, as for any role.
+    expect(isMessageAlert({ ...input, content: '<@&owner>', ownsSpace: true })).toBe(false);
+  });
   it('keeps mute, nothing, self, DM and all-message policies unchanged', () => {
     expect(isMessageAlert({ ...input, ...everyone, notification: { level: 'nothing', muted: false } })).toBe(false);
     expect(isMessageAlert({ ...input, ...everyone, notification: { level: 'mentions', muted: true } })).toBe(false);

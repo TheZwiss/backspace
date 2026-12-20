@@ -427,7 +427,25 @@
     "unheldLocked": "Você só pode alternar permissões que você mesmo tem. As outras ficam bloqueadas.",
     "unheldPermission": "Você não tem esta permissão",
     "copyUnheld": "Este cargo tem permissões que você não tem, então você não pode copiá-lo.",
-    "copyDeleteUnheld": "Este cargo tem permissões que você não tem, então você não pode copiá-lo nem excluí-lo."
+    "copyDeleteUnheld": "Este cargo tem permissões que você não tem, então você não pode copiá-lo nem excluí-lo.",
+    "hoisted": "Mostrar membros com este cargo separadamente na lista de membros",
+    "hoistedHint": "Os membros aparecem sob o cargo mais alto que é mostrado separadamente, ou junto de todos que estão online.",
+    "mentionable": "Permitir que todos mencionem este cargo com @",
+    "mentionableHint": "Sem isso, só membros com “{{permission}}” podem mencioná-lo.",
+    "owner": {
+      "entryHint": "Tem todas as permissões. Escolha como o dono aparece.",
+      "title": "Exibição do dono",
+      "ownerOnly": "Só o dono pode mudar como o dono aparece.",
+      "rolesNote": "O dono tem todas as permissões. Cargos dados ao dono só mudam como ele aparece.",
+      "colorLabel": "Cor do nome",
+      "colorDefault": "Padrão",
+      "display": "Exibição",
+      "hoisted": "Mostrar o dono em um grupo próprio no topo da lista de membros",
+      "colorOverrides": "Usar esta cor mesmo quando o dono tem cargos",
+      "crown": "Mostrar uma coroa ao lado do nome do dono na lista de membros",
+      "mentionable": "Permitir que todos mencionem o dono com @",
+      "saved": "Exibição do dono salva"
+    }
   },
   "memberRoles": {
     "title": "Editar cargos de {{name}}",

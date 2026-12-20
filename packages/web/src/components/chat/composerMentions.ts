@@ -125,6 +125,15 @@ export function mentionInsertion(userId: string): string {
 }
 
 /**
+ * What the composer writes into the draft for a mention of a group: the role
+ * token for `roleId` (a role's id, or `OWNER_MENTION_ID` for the owner group)
+ * and the space that ends it.
+ */
+export function roleMentionInsertion(roleId: string): string {
+  return `<@&${roleId}> `;
+}
+
+/**
  * The draft with a mention of `userId` added at its end. A draft that ends in
  * text gets a space first, so the token never runs into the word before it.
  */

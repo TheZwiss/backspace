@@ -60,7 +60,7 @@ and after the pass.
 | 12 | ATTACH_FILES | Upload files |
 | 13 | READ_MESSAGE_HISTORY | View message history |
 | 14 | ADD_REACTIONS | Add emoji reactions |
-| 15 | MENTION_EVERYONE | Send `@everyone`, `@here` and role mentions (see "Mass mentions") |
+| 15 | MENTION_EVERYONE | Send `@everyone`, `@here` and mentions of any role; roles marked mentionable need no bit (see "Mass mentions") |
 | 20 | CONNECT | Join voice channels |
 | 21 | SPEAK | Transmit audio |
 | 22 | MUTE_MEMBERS | Space-mute others |
@@ -161,13 +161,27 @@ Moderating another member needs a strictly higher rank than theirs:
 
 | Rule | Where |
 |---|---|
-| Nobody acts on the space owner | kick, ban, role changes, voice moderation |
+| Nobody acts on the space owner | kick, ban, another member's nickname, voice moderation |
+| The owner's roles are open to every `MANAGE_ROLES` holder | `PATCH /members/:uid` (roles), `POST`/`DELETE /members/:uid/roles`: no rank check on the owner as a target, the "Role position" row below still applies to each role |
+| Own roles: the owner only | anyone else changing their own roles gets `400 cannot_change_own_roles` |
 | The owner and instance admins (`isAdmin`) are exempt | everything below |
 | Actor's rank > target's rank | kick (`DELETE /members/:uid`, not leaving), ban, `PATCH /members/:uid` (roles, and another member's nickname), `POST`/`DELETE /members/:uid/roles`, WS `voice_space_mute`, `voice_space_deafen`, `voice_move`, `voice_disconnect` |
 | Role position < actor's rank | assigning or removing that role (each role a `PATCH /members/:uid` adds or removes), editing or deleting it, moving it or moving another role to that position, creating a role (new roles start at 1), writing or deleting a channel or category override on that role (`PUT`/`DELETE /channels/:id/overrides`, `/categories/:id/overrides`; @everyone is position 0) |
 | Actor's rank > target's rank | writing or deleting a channel or category override on another member (an override on oneself is not moderation) |
 
 `ADMINISTRATOR` does not exempt: a role with it still sits at its position.
+
+**The owner's roles.** The owner holds every permission whatever their roles
+(Step 1 of the resolution), so a role on the owner only names and colours
+them: it puts them in that role's member list group when the owner display
+does not list them apart, colours their name, and makes role mentions reach
+them. That is why the owner may set their own roles, and why any
+`MANAGE_ROLES` holder may give or take the owner's roles below their own rank
+(`canEditRolesOf` in `packages/shared/src/permissions.ts`), when nobody else
+may touch the owner. The held-bits rule still applies to the actor. The
+client offers the member role editor on these terms (`viewerCanEditMemberRoles`).
+The owner's own rank stays above every role: `getHierarchyStanding` answers
+`isOwner`, which every comparison checks first.
 Acting on oneself is not moderation (leaving, moving oneself between
 channels). Unban has no target rank and needs only `BAN_MEMBERS`.
 
@@ -500,9 +514,12 @@ rule (above). Every gated surface:
 | Member list owner heading: edit owner title | `layout/OwnerTitleHeading.tsx` | the signed-in user's row on the space's instance is the owner (no role or bit grants it, `MANAGE_SPACE` included), and that instance sends `ownerTitle` (`hostKeepsOwnerTitle`); desktop member list and phone members screen |
 | Member list right-click menu | `layout/memberMenu/useMemberContextMenu.tsx` | Change nickname: always for oneself; for another member with MANAGE_SPACE when they are not the owner and rank below the viewer. Roles submenu: `viewerCanEditMemberRoles`, listing the roles below the viewer's top role. Kick and Ban: KICK_MEMBERS / BAN_MEMBERS, not oneself or the owner, member ranked below the viewer |
 | Members list: role checkboxes | `spaceSettingsPanels/MembersPanel.tsx` | roles at or above the viewer's top role disabled (`settings.members.rolesAboveYou`); a role the member does not have yet and that carries a bit the viewer does not hold disabled (`settings.members.rolesUnheld`); each reason shown under the list with a lock, and as the row's title; the editor does not open for members ranked at or above the viewer |
-| Profile card: Edit Roles | `ui/UserProfilePopout.tsx` | desktop only; offered for a member of the loaded space when `viewerCanEditMemberRoles` holds: the viewer holds MANAGE_ROLES, the member is neither the viewer (by their id on the space's instance) nor the owner and ranks below the viewer, and some role other than @everyone ranks below the viewer; opens the member role editor |
+| Profile card: Edit Roles | `ui/UserProfilePopout.tsx` | desktop only; offered for a member of the loaded space when `viewerCanEditMemberRoles` holds: the viewer holds MANAGE_ROLES, some role other than @everyone ranks below the viewer, and the member is the owner, or the viewer themselves when they own the space (by their id on the space's instance), or anyone else ranked below the viewer; opens the member role editor |
 | Member role editor: role checkboxes | `modals/MemberRolesModal.tsx` | the Members list rule: roles at or above the viewer's top role disabled (`settings.members.rolesAboveYou`); a role the member does not have yet and that carries a bit the viewer does not hold disabled (`settings.members.rolesUnheld`); each reason shown under the list with a lock, and as the checkbox's title |
 | Member role editor: permissions | `modals/MemberRolesModal.tsx` | the Role editor rule: a role at or above the viewer's top role is read-only with the `roles.aboveYou` note; a toggle for a bit the viewer does not hold is locked in both directions, shows its state and a lock, and the `roles.unheldLocked` note says why |
+| Role list: Owner entry | `spaceSettingsPanels/OwnerDisplayPanel.tsx` via `RolesPanel.tsx` | shown when the space's instance sends `ownerDisplay` (`hostKeepsOwnerDisplay`); the editor is read-only with the `roles.owner.ownerOnly` note unless the viewer's row on the space's instance is the owner (no role or bit grants it) |
+| Role editor: mentionable switch | `spaceSettingsPanels/RolesPanel.tsx` | shown when the role carries `mentionable` (its instance keeps the setting), never on @everyone; read-only with the rest of the role for a role at or above the viewer's top role |
+| Composer mention picker: groups | `chat/useMentionComposer.ts`, `chat/roleMentionCandidates.ts` | roles marked mentionable, or every role with MENTION_EVERYONE in the channel (`channelPermissions`); the owner group the same way by its `mentionable`, only when the instance sends `ownerDisplay` |
 | Role list: reorder | `spaceSettingsPanels/RoleOrderList.tsx` | lock instead of controls on roles at or above the viewer's top role |
 | Role list: Create Role | `spaceSettingsPanels/RolesPanel.tsx` | disabled unless the viewer ranks above position 1 |
 | Role editor: whole role | `spaceSettingsPanels/RolesPanel.tsx` | read-only with the `roles.aboveYou` note for a role at or above the viewer's top role; no Delete |
@@ -645,14 +662,35 @@ the space-wide `category_created` are unaffected.
 
 ## Mass mentions
 
-Three tokens address a group rather than one user, and all three need
-MENTION_EVERYONE (bit 15):
+Four tokens address a group rather than one user. `@everyone` and `@here`
+always need MENTION_EVERYONE (bit 15); a role token needs it unless the role
+is marked mentionable:
 
-| Token | Reaches |
-|---|---|
-| `@everyone` | every member who can see the channel |
-| `@here` | the same members as `@everyone`. Backspace has no "online only" audience when it decides an alert; each member's own settings decide |
-| `<@&roleId>` | every member holding that role in the channel's space |
+| Token | Reaches | Needs MENTION_EVERYONE |
+|---|---|---|
+| `@everyone` | every member who can see the channel | always |
+| `@here` | the same members as `@everyone`. Backspace has no "online only" audience when it decides an alert; each member's own settings decide | always |
+| `<@&roleId>` | every member holding that role in the channel's space | unless the role is mentionable (`roles.mentionable`) |
+| `<@&owner>` | the space's owner (`OWNER_MENTION_ID`), shown as the owner group's name | unless the owner made the owner group mentionable (`spaces.owner_mentionable`, spaces.md "Owner display") |
+
+**Mentionable roles.** A role's `mentionable` switch (role editor, "Allow
+anyone to @mention this role"; `POST`/`PATCH /roles` `mentionable`) opens its
+mention to every member who can send in the channel. Without it only
+MENTION_EVERYONE holders may mention it, as before the switch. @everyone
+cannot be marked mentionable (`400 everyone_role_not_mentionable`): it is
+mentioned by keyword. The owner group has the same switch in the owner
+display. `requiresMentionEveryone` in `shared/src/mentions.ts` is the rule;
+the server feeds it `freelyMentionableIds(spaceId)` (`utils/massMentionGate.ts`:
+the space's mentionable roles, and `owner` when the owner group is), so a
+role of another space or an unknown id still needs the bit. Switching a role
+back off does not touch stored messages, and an edit may keep the mention.
+
+**The owner group token.** `owner` is reserved: role ids are numeric
+snowflakes, so no role can have it. The token takes the role path
+everywhere: the scan, the stamp (`mentionRoleIds` holds `owner`), the
+`suppressRoles` switch. A reader who owns the space counts as holding it
+(`ownsSpace` in `notificationFilters.ts`, `selectOwnsChannelSpace`). A client
+from before the token shows it as an unknown role and does not alert on it.
 
 A token inside inline code or a fenced block is text. `@everyone` and `@here`
 count only on their own: not inside a word or an address (`a@everyone`), not
@@ -717,12 +755,19 @@ member role editor, and the text channel and category override editors list
 it as "Mention @everyone, @here and Roles"
 (`spaces:permissions.names.mentionEveryone`).
 
-**Not yet offered.** The mention picker in the composer lists members only;
-roles, `@everyone` and `@here` are typed. The composer shows a known role
-token as `@RoleName` and paints `@everyone` and `@here`, as the sent message
-does.
+**The picker.** The composer's `@` picker lists the matching members, then
+the groups the author may mention there (`filterRoleMentionCandidates` in
+`chat/roleMentionCandidates.ts`): the owner group and the roles marked
+mentionable, or every role when the author holds MENTION_EVERYONE in the
+channel (`channelPermissions`), highest first, at most five. Choosing one
+writes `<@&id> `. The owner group is offered only when the space's host keeps
+the owner display, the sign that it knows the token. `@everyone` and `@here`
+are typed. The composer shows a known role token as `@RoleName`, the owner
+token as the owner group's name, and paints `@everyone` and `@here`, as the
+sent message does.
 
-Covered by `routes/messages.massMentions.test.ts`,
+Covered by `routes/messages.massMentions.test.ts`, `routes/spaces.ownerDisplay.test.ts`,
+`chat/roleMentionCandidates.test.ts`,
 `utils/notificationFilters.test.ts`, `utils/mentionTokens.test.ts`,
 `chat/composerMentions.test.ts`, `chat/MassMentionBadge.test.tsx` and
 `stores/spaceStore.reducedRoles.test.ts`.

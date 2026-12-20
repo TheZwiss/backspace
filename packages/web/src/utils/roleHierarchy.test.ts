@@ -74,9 +74,10 @@ describe('myStandingIn', () => {
 });
 
 // The member role editor is offered from the profile card only when the
-// viewer could change something there: MANAGE_ROLES, a target that is neither
-// the viewer (on the space's own instance) nor the owner and ranks below the
-// viewer, and at least one role below the viewer's top role.
+// viewer could change something there: MANAGE_ROLES, at least one role below
+// the viewer's top role, and a target that is the owner (open to every
+// manager), the viewer themselves only when they own the space, or anyone
+// else ranked below the viewer.
 describe('viewerCanEditMemberRoles', () => {
   const MANAGE = permissionsToString(PermissionBits.MANAGE_ROLES);
 
@@ -99,11 +100,22 @@ describe('viewerCanEditMemberRoles', () => {
     expect(viewerCanEditMemberRoles(SPACE, members, roles, MANAGE, byId(members, 'plain'))).toBe(true);
   });
 
-  it('never offers the viewer, the owner, or a member ranked at or above the viewer', () => {
+  it('never offers the viewer or a member ranked at or above the viewer', () => {
     const { members, roles } = fixture();
     expect(viewerCanEditMemberRoles(SPACE, members, roles, MANAGE, byId(members, 'me'))).toBe(false);
-    expect(viewerCanEditMemberRoles(SPACE, members, roles, MANAGE, byId(members, 'owner'))).toBe(false);
     expect(viewerCanEditMemberRoles(SPACE, members, roles, MANAGE, byId(members, 'peer'))).toBe(false);
+  });
+
+  it('offers the owner to every manager, since roles change none of the owner\'s permissions', () => {
+    const { members, roles } = fixture();
+    expect(viewerCanEditMemberRoles(SPACE, members, roles, MANAGE, byId(members, 'owner'))).toBe(true);
+    expect(viewerCanEditMemberRoles(SPACE, members, roles, permissionsToString(PermissionBits.KICK_MEMBERS), byId(members, 'owner'))).toBe(false);
+  });
+
+  it('offers the owner their own roles', () => {
+    const { members, roles } = fixture();
+    useAuthStore.setState({ user: user('owner') });
+    expect(viewerCanEditMemberRoles(SPACE, members, roles, permissionsToString(ALL_PERMISSIONS), byId(members, 'owner'))).toBe(true);
   });
 
   it('needs MANAGE_ROLES, known or not', () => {

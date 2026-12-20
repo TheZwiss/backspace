@@ -81,13 +81,17 @@ sound or DMs.
 
 **Mass mentions come from the stamp.** `@everyone`, `@here` and roles are read
 from the message's `mentionEveryone` and `mentionRoleIds`, which the instance
-hosting the space sets only for what it let an author with MENTION_EVERYONE
-send (permissions.md, "Mass mentions"), never from the text. A space on an
+hosting the space sets only for what it let through: anything from an author
+with MENTION_EVERYONE, and mentions of roles marked mentionable from anyone
+(permissions.md, "Mass mentions"), never from the text. A space on an
 instance from before the permission sends no stamp, so its `@everyone` does
 not alert. Direct `<@id>` mentions are read from the text, as before. The
 user's roles are their roles on the space's instance (`myRoleIds` on the
 space, from `ready` and from each `GET /api/spaces/:id`, kept for spaces that
-are not open, read by `selectMyRoleIdsInChannel`). The message highlight in
+are not open, read by `selectMyRoleIdsInChannel`). The owner group mention
+(`<@&owner>`, stamped as the role id `owner`) counts as a role the space's
+owner holds (`selectOwnsChannelSpace`), so it follows the role column and
+`suppressRoles`. The message highlight in
 `Message.tsx` uses the same `messageMentions` and shows any of the three,
 whatever the switches say.
 

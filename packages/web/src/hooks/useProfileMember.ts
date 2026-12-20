@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import type { MemberWithUser, Role } from '@backspace/shared';
-import { useSpaceStore } from '../stores/spaceStore';
+import { useSpaceStore, type TaggedSpace } from '../stores/spaceStore';
 import type { ProfileMemberContext } from '../stores/uiStore';
 
 /**
@@ -48,4 +48,17 @@ export function useProfileMemberRoles(member: ProfileMemberContext | null | unde
       .sort((a, b) => b.position - a.position),
     [row],
   );
+}
+
+/**
+ * The space a profile was opened in when the member owns it, for the owner
+ * badge among their roles; undefined otherwise. Like the member, it resolves
+ * only in the loaded space.
+ */
+export function useProfileOwnedSpace(member: ProfileMemberContext | null | undefined): TaggedSpace | undefined {
+  return useSpaceStore((s) => {
+    if (!member || s.currentSpaceId !== member.spaceId) return undefined;
+    const space = s.spaces.find((sp) => sp.id === member.spaceId);
+    return space && space.ownerId === member.userId ? space : undefined;
+  });
 }

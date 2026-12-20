@@ -18,13 +18,12 @@ import {
 import { RoleOrderList } from './RoleOrderList';
 import { withSavedRole } from '../../../utils/roleOrder';
 import { LockNote, LOCK_ICON } from '../../ui/LockNote';
+import { ColorField } from './ColorField';
+import { SwitchRow } from './SwitchRow';
+import { OwnerDisplayEditView, OwnerDisplayEntry } from './OwnerDisplayPanel';
+import { hostKeepsOwnerDisplay } from '../../../utils/memberGroups';
 
 const ALL_PERMISSION_DEFS: PermDef[] = PERMISSION_GROUPS.flatMap((group) => group.perms);
-
-const PRESET_COLORS = [
-  '#b9bbbe', '#a5f3c4', '#ffc9a9', '#c4b5fd', '#93c5fd',
-  '#fbbf24', '#fda4af', '#f87171', '#60a5fa', '#34d399',
-];
 
 /** Auto-increment a base name ("Foo" → "Foo 2" → "Foo 3") to avoid uniqueness conflicts. */
 function getUniqueRoleName(baseName: string, existingRoles: Role[]): string {
@@ -55,6 +54,7 @@ export function RolesPanel({ spaceId }: RolesPanelProps) {
   const canCreateRole = !space || viewerCanManageRoleAt(space, members, 1);
 
   const [editingRoleId, setEditingRoleId] = useState<string | null>(null);
+  const [editingOwner, setEditingOwner] = useState(false);
   const [isNewRole, setIsNewRole] = useState(false);
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState('');
@@ -77,6 +77,10 @@ export function RolesPanel({ spaceId }: RolesPanelProps) {
       setCreating(false);
     }
   };
+
+  if (editingOwner && space) {
+    return <OwnerDisplayEditView space={space} onBack={() => setEditingOwner(false)} />;
+  }
 
   if (editingRoleId) {
     const role = roles.find((r) => r.id === editingRoleId);
@@ -123,6 +127,11 @@ export function RolesPanel({ spaceId }: RolesPanelProps) {
         <p className="text-xs text-txt-tertiary">{t('spaces:roles.description')}</p>
         <p className="text-xs text-txt-tertiary mb-2">{t('spaces:roles.hierarchyHint')}</p>
         <div className="rounded-lg bg-white/[0.02] p-2">
+          {space && hostKeepsOwnerDisplay(space) && (
+            <div className="mb-2 pb-2 border-b border-white/[0.06]">
+              <OwnerDisplayEntry space={space} onOpen={() => setEditingOwner(true)} />
+            </div>
+          )}
           <RoleOrderList
             spaceId={spaceId}
             onOpen={(roleId) => { setIsNewRole(false); setEditingRoleId(roleId); }}
@@ -189,6 +198,11 @@ function RoleEditView({ role, spaceId, isNew, onBack, onDeleted, onCopied }: Rol
   };
 
   const [draftColor, setDraftColor] = useState(role.color);
+  // Absent from a host that does not keep the setting; the switch is hidden there.
+  const offersMentionable = !isEveryone && role.mentionable !== undefined;
+  const [draftMentionable, setDraftMentionable] = useState(role.mentionable === true);
+  const offersHoisted = !isEveryone && role.hoisted !== undefined;
+  const [draftHoisted, setDraftHoisted] = useState(role.hoisted === true);
   // The permissions this edit started from, and the draft made from them.
   // The save names the version of the base (permissions.md, "Concurrent
   // edits"), so a change someone else saved meanwhile is refused rather than
@@ -216,7 +230,9 @@ function RoleEditView({ role, spaceId, isNew, onBack, onDeleted, onCopied }: Rol
   const hasNameChange = !isEveryone && draftName.trim() !== role.name;
   const hasColorChange = !isEveryone && draftColor !== role.color;
   const hasPermChange = draftPermissions !== stringToPermissions(basePermissions);
-  const hasChanges = hasNameChange || hasColorChange || hasPermChange;
+  const hasMentionableChange = offersMentionable && draftMentionable !== (role.mentionable === true);
+  const hasHoistedChange = offersHoisted && draftHoisted !== (role.hoisted === true);
+  const hasChanges = hasNameChange || hasColorChange || hasPermChange || hasMentionableChange || hasHoistedChange;
 
   const togglePermission = (bit: bigint) => {
     if (!canEdit || !viewerCanSwitchBit(held, bit)) return;
@@ -231,6 +247,8 @@ function RoleEditView({ role, spaceId, isNew, onBack, onDeleted, onCopied }: Rol
       const data: RoleUpdateBody = {};
       if (hasNameChange) data.name = draftName.trim();
       if (hasColorChange) data.color = draftColor;
+      if (hasMentionableChange) data.mentionable = draftMentionable;
+      if (hasHoistedChange) data.hoisted = draftHoisted;
       if (hasPermChange) {
         data.permissions = permissionsToString(draftPermissions);
         data.permissionsVersion = rolePermissionsVersion(basePermissions);
@@ -267,6 +285,8 @@ function RoleEditView({ role, spaceId, isNew, onBack, onDeleted, onCopied }: Rol
   const handleDiscard = () => {
     setDraftName(role.name);
     setDraftColor(role.color);
+    setDraftMentionable(role.mentionable === true);
+    setDraftHoisted(role.hoisted === true);
     setBasePermissions(storedPermissions);
     setDraftPermissions(stringToPermissions(storedPermissions));
     setConfirmDelete(false);
@@ -307,6 +327,8 @@ function RoleEditView({ role, spaceId, isNew, onBack, onDeleted, onCopied }: Rol
         name: uniqueName,
         color: role.color,
         permissions: role.permissions ?? undefined,
+        mentionable: role.mentionable,
+        hoisted: role.hoisted,
       });
       // The editor moves to the copy, so it has to be in the list now.
       await loadSpaceDetail(spaceId, { quiet: true });
@@ -382,42 +404,23 @@ function RoleEditView({ role, spaceId, isNew, onBack, onDeleted, onCopied }: Rol
                 <p className="text-xs text-txt-danger mt-1">{nameError}</p>
               )}
             </div>
-            <div>
-              <label className="block text-xs text-txt-secondary mb-1.5">
-                {t('spaces:roles.colorLabel')}
-              </label>
-              <div className="flex items-center gap-2 flex-wrap">
-                {PRESET_COLORS.map((c) => (
-                  <button
-                    key={c}
-                    onClick={() => setDraftColor(c)}
-                    className={`w-7 h-7 rounded-full border-2 transition-all ${
-                      draftColor === c ? 'border-white scale-110' : 'border-transparent hover:scale-105'
-                    }`}
-                    style={{ backgroundColor: c }}
-                  />
-                ))}
-                <label className="relative w-7 h-7 rounded-full border-2 border-border-soft hover:border-accent-primary transition-colors cursor-pointer overflow-hidden">
-                  <input
-                    type="color"
-                    value={draftColor}
-                    onChange={(e) => setDraftColor(e.target.value)}
-                    className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
-                  />
-                  <div className="w-full h-full rounded-full bg-gradient-to-br from-red-400 via-green-400 to-blue-400" />
-                </label>
-                <input
-                  type="text"
-                  value={draftColor}
-                  onChange={(e) => {
-                    const v = e.target.value;
-                    if (/^#[0-9a-fA-F]{0,6}$/.test(v)) setDraftColor(v);
-                  }}
-                  className="input-standard w-20 px-2 py-1 text-xs font-mono"
-                  maxLength={7}
-                />
-              </div>
-            </div>
+            <ColorField label={t('spaces:roles.colorLabel')} value={draftColor} onChange={setDraftColor} />
+            {offersHoisted && (
+              <SwitchRow
+                label={t('spaces:roles.hoisted')}
+                hint={t('spaces:roles.hoistedHint')}
+                enabled={draftHoisted}
+                onChange={setDraftHoisted}
+              />
+            )}
+            {offersMentionable && (
+              <SwitchRow
+                label={t('spaces:roles.mentionable')}
+                hint={t('spaces:roles.mentionableHint', { permission: permissionNames.MENTION_EVERYONE })}
+                enabled={draftMentionable}
+                onChange={setDraftMentionable}
+              />
+            )}
           </fieldset>
         </div>
       )}

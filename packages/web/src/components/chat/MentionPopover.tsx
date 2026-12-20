@@ -7,6 +7,7 @@ import { useCanonicalUserView } from '../../utils/userViewLookup';
 import { spaceMemberName } from '../../utils/identity';
 import { useUIStore } from '../../stores/uiStore';
 import type { ChannelUser } from '../../utils/channelUser';
+import { isRoleCandidate, type MentionCandidate, type RoleMentionCandidate } from './roleMentionCandidates';
 
 function MentionMemberRow({
   candidate,
@@ -70,23 +71,64 @@ function MentionMemberRow({
   );
 }
 
+function MentionRoleRow({
+  candidate,
+  isSelected,
+  selectedRef,
+  onSelect,
+  mobile,
+}: {
+  candidate: RoleMentionCandidate;
+  isSelected: boolean;
+  selectedRef: React.RefObject<HTMLDivElement>;
+  onSelect: (candidate: RoleMentionCandidate) => void;
+  mobile: boolean;
+}) {
+  const rowSizing = mobile
+    ? 'gap-3 px-3 py-2.5 min-h-[44px]'
+    : 'gap-2.5 px-2 py-1.5';
+  return (
+    <div
+      ref={isSelected ? selectedRef : undefined}
+      onClick={() => onSelect(candidate)}
+      className={`flex items-center mx-1 rounded cursor-pointer transition-colors ${rowSizing} ${
+        isSelected ? 'bg-interactive-selected' : 'hover:bg-interactive-hover'
+      }`}
+    >
+      <span
+        aria-hidden="true"
+        className={`${mobile ? 'w-7 h-7 text-[15px]' : 'w-6 h-6 text-[13px]'} shrink-0 rounded-full flex items-center justify-center font-semibold`}
+        style={{ color: candidate.color, backgroundColor: `color-mix(in srgb, ${candidate.color} 16%, transparent)` }}
+      >
+        @
+      </span>
+      <span
+        className={`${mobile ? 'text-[15px]' : 'text-[14px]'} font-medium min-w-0 truncate`}
+        style={{ color: candidate.color }}
+      >
+        {candidate.name}
+      </span>
+    </div>
+  );
+}
+
 interface MentionPopoverProps {
   /**
    * The channel's matching candidates, already filtered and capped
    * (`filterMentionCandidates`). The composer owns the list so its keyboard
    * navigation and this popover index the same rows.
    */
-  candidates: ChannelUser[];
+  candidates: MentionCandidate[];
   selectedIndex: number;
-  onSelect: (candidate: ChannelUser) => void;
+  onSelect: (candidate: MentionCandidate) => void;
   anchorRef: React.RefObject<HTMLElement | null>;
 }
 
 interface ResolvedListProps {
-  candidates: ChannelUser[];
+  candidates: MentionCandidate[];
   selectedIndex: number;
   selectedRef: React.RefObject<HTMLDivElement>;
-  onSelect: (candidate: ChannelUser) => void;
+  onSelect: (candidate: MentionCandidate) => void;
   mobile: boolean;
 }
 
@@ -98,16 +140,30 @@ function MemberList({
   mobile,
 }: ResolvedListProps) {
   const { t } = useTranslation(['chat', 'common']);
+  // Members come first, then groups; `selectedIndex` counts across both, as
+  // the composer's keyboard navigation does.
+  const members = candidates.filter((c): c is ChannelUser => !isRoleCandidate(c));
+  const groups = candidates.filter(isRoleCandidate);
+  const heading = 'px-2 py-1.5 text-[11px] font-bold text-txt-tertiary uppercase tracking-wider';
   return (
     <>
-      <div className="px-2 py-1.5 text-[11px] font-bold text-txt-tertiary uppercase tracking-wider">
-        {t('common:labels.members')}
-      </div>
-      {candidates.map((candidate, i) => (
+      {members.length > 0 && <div className={heading}>{t('common:labels.members')}</div>}
+      {members.map((candidate, i) => (
         <MentionMemberRow
           key={candidate.userId}
           candidate={candidate}
           isSelected={i === selectedIndex}
+          selectedRef={selectedRef}
+          onSelect={onSelect}
+          mobile={mobile}
+        />
+      ))}
+      {groups.length > 0 && <div className={heading}>{t('chat:composer.mentionRoles')}</div>}
+      {groups.map((candidate, i) => (
+        <MentionRoleRow
+          key={candidate.roleId}
+          candidate={candidate}
+          isSelected={members.length + i === selectedIndex}
           selectedRef={selectedRef}
           onSelect={onSelect}
           mobile={mobile}

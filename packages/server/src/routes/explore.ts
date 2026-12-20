@@ -8,6 +8,7 @@ import { connectionManager } from '../ws/handler.js';
 import { sanitizeUser } from '../utils/sanitize.js';
 import { sendError } from '../utils/httpErrors.js';
 import { memberRolesView, rolesForViewer } from '../utils/permissionDataView.js';
+import { ownerDisplayView } from '../utils/ownerDisplay.js';
 import type {
   ExploreSpace,
   JoinRequest,
@@ -154,6 +155,7 @@ function buildFullSpace(spaceId: string, forUserId: string): SpaceWithChannelsAn
     avatarColor: (space.avatarColor as SpaceWithChannelsAndMembers['avatarColor']) ?? null,
     ownerId: space.ownerId,
     ownerTitle: space.ownerTitle,
+    ownerDisplay: ownerDisplayView(space),
     inviteCode: space.inviteCode,
     visibility: (space.visibility ?? 'private') as SpaceWithChannelsAndMembers['visibility'],
     directoryListed: space.directoryListed === 1,

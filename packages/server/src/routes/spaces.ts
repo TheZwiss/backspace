@@ -1,4 +1,4 @@
-import { MAX_OWNER_TITLE_LENGTH, normalizeOwnerTitle } from '@backspace/shared/src/constants.js';
+import { MAX_OWNER_TITLE_LENGTH, normalizeOwnerDisplayPatch, normalizeOwnerTitle } from '@backspace/shared/src/constants.js';
 import { updateSpaceMemberRoutes, roleGrantRefusal } from './spaceMemberUpdate.js';
 import path from 'path';
 import type { FastifyInstance } from 'fastify';
@@ -32,9 +32,10 @@ import { getLocalInvitePreview } from '../utils/spaceInviteSnapshot.js';
 import { sendError } from '../utils/httpErrors';
 import type { ErrorCode, ErrorDetails } from '@backspace/shared/src/errors';
 import { canActOnMemberInSpace, canManageRoleInSpace, getHierarchyStanding } from '../utils/roleHierarchy.js';
-import { canActOnMember, canManageRoleAt } from '@backspace/shared/src/permissions.js';
+import { canEditRolesOf, canManageRoleAt } from '@backspace/shared/src/permissions.js';
 import { moveRoleToPosition, normalizeRolePositions, positionNextTo } from '../db/rolePositions.js';
 import { memberRolesView, roleView, rolesForViewer, viewerReadsPermissionData } from '../utils/permissionDataView.js';
+import { OWNER_DISPLAY_RESET_COLUMNS, ownerDisplayColumns, ownerDisplayView } from '../utils/ownerDisplay.js';
 
 function rowToSpace(row: typeof schema.spaces.$inferSelect): Space {
   return {
@@ -45,6 +46,7 @@ function rowToSpace(row: typeof schema.spaces.$inferSelect): Space {
     avatarColor: (row.avatarColor as Space['avatarColor']) ?? null,
     ownerId: row.ownerId,
     ownerTitle: row.ownerTitle,
+    ownerDisplay: ownerDisplayView(row),
     inviteCode: row.inviteCode,
     visibility: (row.visibility ?? 'private') as Space['visibility'],
     directoryListed: row.directoryListed === 1,
@@ -128,8 +130,8 @@ function checkSingleRoleChange(
   if (!hasPermission(actorId, spaceId, PermissionBits.MANAGE_ROLES)) {
     return { status: 403, code: 'missing_permission', details: { permission: 'MANAGE_ROLES' } };
   }
-  if (targetId === actorId) return { status: 400, code: 'cannot_change_own_roles' };
-  if (isSpaceOwner(spaceId, targetId)) return { status: 403, code: 'space_owner_only' };
+  const self = targetId === actorId;
+  if (self && !isSpaceOwner(spaceId, actorId)) return { status: 400, code: 'cannot_change_own_roles' };
   if (!isMember(spaceId, targetId)) return { status: 404, code: 'member_not_found' };
   const role = typeof roleId === 'string'
     ? db.select().from(schema.roles).where(and(eq(schema.roles.id, roleId), eq(schema.roles.spaceId, spaceId))).get()
@@ -137,7 +139,7 @@ function checkSingleRoleChange(
   if (!role) return { status: 400, code: 'role_not_in_space', details: { roleId: String(roleId) } };
   if (role.id === spaceId) return { status: 400, code: 'everyone_role_not_assignable' };
   const actor = getHierarchyStanding(spaceId, actorId);
-  if (!canActOnMember(actor, getHierarchyStanding(spaceId, targetId)) || !canManageRoleAt(actor, role.position ?? 0)) {
+  if (!canEditRolesOf(actor, getHierarchyStanding(spaceId, targetId), self) || !canManageRoleAt(actor, role.position ?? 0)) {
     return { status: 403, code: 'role_hierarchy' };
   }
   if (change === 'add') {
@@ -518,7 +520,7 @@ export async function spaceRoutes(app: FastifyInstance): Promise<void> {
     preHandler: authenticate,
   }, async (request, reply) => {
     const { id } = request.params;
-    const { name, icon, banner, avatarColor, visibility, description, directoryListed, ownerTitle } = request.body;
+    const { name, icon, banner, avatarColor, visibility, description, directoryListed, ownerTitle, ownerDisplay } = request.body;
     const db = getDb();
 
     const server = db.select().from(schema.spaces).where(eq(schema.spaces.id, id)).get();
@@ -526,8 +528,9 @@ export async function spaceRoutes(app: FastifyInstance): Promise<void> {
       return sendError(reply, 404, 'space_not_found');
     }
 
-    // The title belongs to the owner, not to anyone granted MANAGE_SPACE.
-    if (ownerTitle !== undefined && server.ownerId !== request.userId) {
+    // The title and the owner display belong to the owner, not to anyone
+    // granted MANAGE_SPACE.
+    if ((ownerTitle !== undefined || ownerDisplay !== undefined) && server.ownerId !== request.userId) {
       return sendError(reply, 403, 'space_owner_only');
     }
 
@@ -543,6 +546,14 @@ export async function spaceRoutes(app: FastifyInstance): Promise<void> {
         return sendError(reply, 400, 'space_owner_title_invalid', { max: MAX_OWNER_TITLE_LENGTH });
       }
       updates.ownerTitle = normalized;
+    }
+
+    if (ownerDisplay !== undefined) {
+      const patch = normalizeOwnerDisplayPatch(ownerDisplay);
+      if (patch === undefined) {
+        return sendError(reply, 400, 'space_owner_display_invalid');
+      }
+      Object.assign(updates, ownerDisplayColumns(patch));
     }
 
     if (name !== undefined) {
@@ -968,15 +979,21 @@ export async function spaceRoutes(app: FastifyInstance): Promise<void> {
   // Role Management
   
   // POST /api/spaces/:id/roles - Create a new role
-  app.post<{ Params: { id: string }; Body: { name: string; color?: string; permissions?: string } }>('/api/spaces/:id/roles', {
+  app.post<{ Params: { id: string }; Body: { name: string; color?: string; permissions?: string; mentionable?: unknown; hoisted?: unknown } }>('/api/spaces/:id/roles', {
     preHandler: authenticate,
   }, async (request, reply) => {
     const { id } = request.params;
-    const { name, color, permissions } = request.body;
+    const { name, color, permissions, mentionable, hoisted } = request.body;
     const db = getDb();
 
     if (!hasPermission(request.userId, id, PermissionBits.MANAGE_ROLES)) {
       return sendError(reply, 403, 'missing_permission', { permission: 'MANAGE_ROLES' });
+    }
+    if (mentionable !== undefined && typeof mentionable !== 'boolean') {
+      return sendError(reply, 400, 'field_not_boolean', { field: 'mentionable' });
+    }
+    if (hoisted !== undefined && typeof hoisted !== 'boolean') {
+      return sendError(reply, 400, 'field_not_boolean', { field: 'hoisted' });
     }
 
     // A new role can only carry bits its creator holds (held-bits rule,
@@ -1028,6 +1045,10 @@ export async function spaceRoutes(app: FastifyInstance): Promise<void> {
       // below places the newest role last, at 1, and moves the others up.
       position: 0,
       permissions: permStr,
+      mentionable: mentionable === true ? 1 : 0,
+      // A new role is not listed apart until asked; the column default (1)
+      // is for the roles that existed before the setting.
+      hoisted: hoisted === true ? 1 : 0,
       createdAt: Date.now(),
     }).run();
     normalizeRolePositions(rawDb, id);
@@ -1044,11 +1065,11 @@ export async function spaceRoutes(app: FastifyInstance): Promise<void> {
   });
 
   // PATCH /api/spaces/:id/roles/:roleId - Update a role
-  app.patch<{ Params: { id: string; roleId: string }; Body: { name?: string; color?: string; position?: number; above?: unknown; below?: unknown; permissions?: string; permissionsVersion?: unknown } }>('/api/spaces/:id/roles/:roleId', {
+  app.patch<{ Params: { id: string; roleId: string }; Body: { name?: string; color?: string; position?: number; above?: unknown; below?: unknown; permissions?: string; permissionsVersion?: unknown; mentionable?: unknown; hoisted?: unknown } }>('/api/spaces/:id/roles/:roleId', {
     preHandler: authenticate,
   }, async (request, reply) => {
     const { id, roleId } = request.params;
-    const { name, color, permissions, above, below, permissionsVersion } = request.body;
+    const { name, color, permissions, above, below, permissionsVersion, mentionable, hoisted } = request.body;
     let position = request.body.position;
     const db = getDb();
 
@@ -1119,6 +1140,26 @@ export async function spaceRoutes(app: FastifyInstance): Promise<void> {
       updates.name = trimmed;
     }
     if (color !== undefined) updates.color = color;
+    if (mentionable !== undefined) {
+      if (typeof mentionable !== 'boolean') {
+        return sendError(reply, 400, 'field_not_boolean', { field: 'mentionable' });
+      }
+      // @everyone is mentioned by keyword, under MENTION_EVERYONE alone.
+      if (roleId === id && mentionable) {
+        return sendError(reply, 400, 'everyone_role_not_mentionable');
+      }
+      updates.mentionable = mentionable ? 1 : 0;
+    }
+    if (hoisted !== undefined) {
+      if (typeof hoisted !== 'boolean') {
+        return sendError(reply, 400, 'field_not_boolean', { field: 'hoisted' });
+      }
+      // Every member holds @everyone; listing it apart would be the whole list.
+      if (roleId === id && hoisted) {
+        return sendError(reply, 400, 'everyone_role_not_hoistable');
+      }
+      updates.hoisted = hoisted ? 1 : 0;
+    }
 
     if (permissions !== undefined) {
       const requested = parsePermissionString(permissions);
@@ -1305,7 +1346,7 @@ export async function spaceRoutes(app: FastifyInstance): Promise<void> {
     }
 
     // Do not transfer the previous owner's personal title to the new owner.
-    db.update(schema.spaces).set({ ownerId: newOwnerId, ownerTitle: null }).where(eq(schema.spaces.id, id)).run();
+    db.update(schema.spaces).set({ ownerId: newOwnerId, ownerTitle: null, ...OWNER_DISPLAY_RESET_COLUMNS }).where(eq(schema.spaces.id, id)).run();
 
     const updated = db.select().from(schema.spaces).where(eq(schema.spaces.id, id)).get();
     if (!updated) {

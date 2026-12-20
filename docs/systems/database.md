@@ -59,6 +59,13 @@ Adds `detached_home_instance`, `detached_home_user_id` and their index. The data
 | avatarColor | text | | Hex color |
 | ownerId | text NOT NULL | | FK → users.id |
 | ownerTitle | text | | The owner title: the heading over the owner's group in the member list, set by the owner alone (migration `0030_space_owner_title`). Null shows the translated default ("Owner"). Stored as `normalizeOwnerTitle` returns it. Cleared when ownership is transferred. See [spaces.md](spaces.md), "Owner title". |
+| ownerHoisted | integer NOT NULL | 1 | Owner display: the owner is listed in their own group at the top of the member list; 0 lists them under their top role like anyone else. |
+| ownerColor | text | | Owner display: the owner's name colour, `#rrggbb` lowercase; null is the default rose. |
+| ownerColorOverride | integer NOT NULL | 0 | Owner display: 1 makes the owner's colour win over their top role's. |
+| ownerCrown | integer NOT NULL | 0 | Owner display: a crown beside the owner's name in the member list. |
+| ownerMentionable | integer NOT NULL | 0 | Owner display: any member may mention the owner group (`<@&owner>`). |
+
+The five owner display columns (migration `0032_roles_mentionable_owner_display`) are set by the owner alone and reset to their defaults on an ownership transfer, like `ownerTitle`. Served as `Space.ownerDisplay` (`utils/ownerDisplay.ts`). See [spaces.md](spaces.md), "Owner display".
 | inviteCode | text UNIQUE | | |
 | visibility | text | `'private'` | public/request/private |
 | description | text | | |
@@ -272,6 +279,8 @@ PK: (userId, friendId)
 | color | text | `'#b9bbbe'` | Hex |
 | position | integer | 0 | Hierarchy rank: @everyone 0, other roles distinct from 1 up, higher is more senior (permissions.md, "Role hierarchy") |
 | permissions | text | | Bigint decimal string |
+| hoisted | integer NOT NULL | 1 | 1: the role's holders are listed in their own group in the member list (spaces.md, "Role groups"). The default keeps the roles that existed before the column shown; `POST /api/spaces/:id/roles` writes 0 unless asked. Never 1 on @everyone through the API. Migration `0032_roles_mentionable_owner_display`. |
+| mentionable | integer NOT NULL | 0 | 1: any member who can send may mention the role (`<@&id>`); 0: only MENTION_EVERYONE holders. Never 1 on @everyone through the API. Migration `0032_roles_mentionable_owner_display`. See permissions.md, "Mass mentions". |
 | createdAt | integer NOT NULL | | |
 
 ### member_roles

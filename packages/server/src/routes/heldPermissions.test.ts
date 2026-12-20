@@ -248,13 +248,15 @@ describe('a MANAGE_ROLES holder at position 1 cannot escalate', () => {
     expect(rolePermissions(SPACE_ID)).toBe(EVERYONE_BITS | PermissionBits.MANAGE_ROLES);
   });
 
-  it('the owner and self cases stay as they were', async () => {
+  it('keeps the self case, and holds the owner\'s roles to the rank rule', async () => {
     as('mod');
     const self = await setMemberRoles('mod', []);
     expect(self.statusCode).toBe(400);
     expect(self.json<{ code: string }>().code).toBe('cannot_change_own_roles');
+    // The owner's roles are open to MANAGE_ROLES holders, but only for roles
+    // below their own top role: r-mod is the mod's own rank.
     const owner = await setMemberRoles('owner', ['r-mod']);
-    expectRefusal(owner, 'space_owner_only');
+    expectRefusal(owner, 'role_hierarchy');
 
     as('owner');
     expect((await setMemberRoles('alt', ['r-admin'])).statusCode).toBe(200);

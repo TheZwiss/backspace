@@ -424,7 +424,25 @@
     "unheldLocked": "You can only switch permissions you have yourself. The others are locked.",
     "unheldPermission": "You do not have this permission",
     "copyUnheld": "This role has permissions you do not have, so you cannot copy it.",
-    "copyDeleteUnheld": "This role has permissions you do not have, so you cannot copy or delete it."
+    "copyDeleteUnheld": "This role has permissions you do not have, so you cannot copy or delete it.",
+    "hoisted": "Show members with this role separately in the member list",
+    "hoistedHint": "Members are listed under their highest role shown separately, or with everyone online.",
+    "mentionable": "Allow anyone to @mention this role",
+    "mentionableHint": "Without this, only members with “{{permission}}” can mention it.",
+    "owner": {
+      "entryHint": "Has every permission. Choose how the owner is shown.",
+      "title": "Owner display",
+      "ownerOnly": "Only the owner can change how the owner is shown.",
+      "rolesNote": "The owner has every permission. Roles given to the owner only change how they are shown.",
+      "colorLabel": "Name Color",
+      "colorDefault": "Default",
+      "display": "Display",
+      "hoisted": "Show the owner in their own group at the top of the member list",
+      "colorOverrides": "Use this color even when the owner has roles",
+      "crown": "Show a crown next to the owner's name in the member list",
+      "mentionable": "Allow anyone to @mention the owner",
+      "saved": "Owner display saved"
+    }
   },
   "memberRoles": {
     "title": "Edit roles for {{name}}",

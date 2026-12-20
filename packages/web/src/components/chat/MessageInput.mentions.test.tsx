@@ -196,3 +196,60 @@ describe('MessageInput mention labels in a space channel', () => {
     expect(textbox).toHaveValue('hi @Captain ');
   });
 });
+
+describe('MessageInput role mentions', () => {
+  const SEND = '1024'; // SEND_MESSAGES
+  const SEND_AND_MENTION_ALL = (1024n | (1n << 15n)).toString();
+  function seed(channelPermissions: string): void {
+    useSpaceStore.setState({
+      dmChannels: [],
+      channelToSpaceMap: new Map([['chan-1', 'space-1']]),
+      channelPermissions: new Map([['chan-1', channelPermissions]]),
+      members: [],
+      currentSpaceId: 'space-1',
+      spaces: [{
+        id: 'space-1', name: 'Space', icon: null, banner: null, avatarColor: null, ownerId: 'owner', ownerTitle: 'Captain',
+        ownerDisplay: { hoisted: true, color: null, colorOverridesRoles: false, crown: false, mentionable: true },
+        inviteCode: null, visibility: 'private', directoryListed: false, description: null, createdAt: 1, _instanceOrigin: '',
+      }],
+      roles: [
+        { id: 'space-1', spaceId: 'space-1', name: '@everyone', color: '#b9bbbe', position: 0, mentionable: false, createdAt: 1 },
+        { id: 'r-artists', spaceId: 'space-1', name: 'Artists', color: '#a5f3c4', position: 1, mentionable: true, createdAt: 1 },
+        { id: 'r-mods', spaceId: 'space-1', name: 'Moderators', color: '#c4b5fd', position: 2, mentionable: false, createdAt: 1 },
+      ],
+    });
+  }
+  afterEach(() => { useSpaceStore.setState({ spaces: [], roles: [] }); });
+
+  it('offers mentionable roles and the owner group, and inserts the role token shown by name', async () => {
+    seed(SEND);
+    render(<MessageInput channelId="chan-1" channelName="general" />);
+
+    typeInComposer('@');
+    expect(screen.getByText('Artists')).toBeInTheDocument();
+    expect(screen.getByText('Captain')).toBeInTheDocument();
+    expect(screen.queryByText('Moderators')).not.toBeInTheDocument();
+    expect(screen.queryByText('@everyone')).not.toBeInTheDocument();
+
+    const textbox = typeInComposer('hi @art');
+    await act(async () => { fireEvent.keyDown(textbox, { key: 'Enter' }); });
+    expect(useComposerStore.getState().get('chan-1').draftText).toBe('hi <@&r-artists> ');
+    expect(textbox).toHaveValue('hi @Artists ');
+  });
+
+  it('offers every role with MENTION_EVERYONE in the channel', () => {
+    seed(SEND_AND_MENTION_ALL);
+    render(<MessageInput channelId="chan-1" channelName="general" />);
+
+    typeInComposer('@mod');
+    expect(screen.getByText('Moderators')).toBeInTheDocument();
+  });
+
+  it('shows the owner group token by the owner title', () => {
+    seed(SEND);
+    useComposerStore.getState().setDraft('chan-1', 'ping <@&owner>');
+    render(<MessageInput channelId="chan-1" channelName="general" />);
+
+    expect(screen.getByRole('textbox')).toHaveValue('ping @Captain');
+  });
+});
