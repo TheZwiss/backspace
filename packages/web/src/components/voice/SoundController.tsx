@@ -9,6 +9,7 @@ import { AudioManager } from '../../audio/AudioManager';
 import { selectVoiceStateSound } from '../../utils/voiceSoundTransitions';
 import { getSfxVolume } from '../../utils/sfx';
 import { alertsAllowed, messageAlertsUser, playAlertSound } from '../../utils/alerts';
+import { trackWindowAttention } from '../../utils/windowAttention';
 import type { ParticipantInfo } from '../../hooks/useLiveKit';
 
 /**
@@ -87,6 +88,10 @@ export function SoundController() {
   const incomingCallAttempt = useRef(0);
   const outgoingCallLoop = useRef<AudioBufferSourceNode | null>(null);
   const outgoingCallLoading = useRef(false);
+
+  // Window focus and visibility: a message in a channel the user is looking at
+  // does not play `message.ogg` (`messageAlertsUser`).
+  useEffect(() => trackWindowAttention(), []);
 
   useEffect(() => {
     const timer = setTimeout(() => {
