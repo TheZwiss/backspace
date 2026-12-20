@@ -5,9 +5,10 @@ import { AVATAR_COLORS, type AvatarColor, type SpaceInviteSystemPayload } from '
  * as JSON. docs/systems/dm-system.md, "System messages", is the one statement
  * of the rules; in short:
  *
- * - Every instance writes its own membership and metadata rows from the relay
- *   event it applies, so the user ids in them (`targetUserId`, `newOwnerId`)
- *   are always the storing instance's own ids and never cross the wire.
+ * - Every instance writes its own membership, metadata and pin rows from the
+ *   relay event it applies, so the ids in them (`targetUserId`, `newOwnerId`,
+ *   a pin's `messageId`) are always the storing instance's own ids and never
+ *   cross the wire.
  * - The only system message relayed as a message is `space_invite`, and a
  *   receiver stores it only as `parseDmSystemEvent` returns it.
  * - System messages cannot be edited.
@@ -18,6 +19,8 @@ export type DmSystemEvent =
   | { event: 'owner_changed'; newOwnerId: string; newOwnerDisplayName: string }
   | { event: 'name_changed'; oldName: string | null; newName: string | null }
   | { event: 'icon_changed' }
+  // A member pinned `messageId`, this instance's id for the message.
+  | { event: 'message_pinned'; messageId: string }
   | SpaceInviteSystemPayload;
 
 /** The system events a peer may relay as a message. */
@@ -145,6 +148,10 @@ export function parseDmSystemEvent(content: string | null | undefined): DmSystem
     }
     case 'icon_changed':
       return { event: 'icon_changed' };
+    case 'message_pinned': {
+      const messageId = text(data.messageId);
+      return messageId ? { event: 'message_pinned', messageId } : null;
+    }
     case 'space_invite':
       return parseSpaceInvite(data);
     default:

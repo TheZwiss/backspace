@@ -210,6 +210,8 @@
   "message_edit_not_author": "You can only edit your own messages.",
   "message_delete_forbidden": "You cannot delete this message.",
   "poke_target_no_access": "That member cannot see this channel, so they cannot be poked here.",
+  "message_not_pinnable": "System messages cannot be pinned.",
+  "pin_limit_reached": "This channel already has {{max}} pinned messages. Unpin one to pin another.",
   "paging_cursor_conflict": "Messages can be loaded before a message or after it, not both at once.",
   "internal_error": "Something went wrong on the server. Try again.",
   "voice_disabled": "Voice and video are not set up on this instance.",

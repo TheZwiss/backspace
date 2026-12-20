@@ -110,7 +110,9 @@
     "editMessage": "Edit Message",
     "deleteMessage": "Delete Message",
     "linkCopied": "Copied link",
-    "linkCopyFailed": "Failed to copy link"
+    "linkCopyFailed": "Failed to copy link",
+    "pinMessage": "Pin Message",
+    "unpinMessage": "Unpin Message"
   },
   "attachment": {
     "progress": {
@@ -223,5 +225,31 @@
     "action": "Poke",
     "received": "{{actor}} poked {{target}}",
     "disconnected": "Disconnected. Poke was not sent."
+  },
+  "pins": {
+    "button": "Pinned Messages",
+    "buttonUnseen": "Pinned Messages (new pins)",
+    "title": "Pinned Messages",
+    "empty": "This channel has no pinned messages yet.",
+    "emptyDm": "This conversation has no pinned messages yet.",
+    "loadFailed": "The pinned messages could not be loaded.",
+    "jump": "Jump",
+    "unpin": "Unpin",
+    "attachments_one": "{{count}} attachment",
+    "attachments_other": "{{count}} attachments",
+    "shiftHint": "Tip: hold Shift while clicking to skip this confirmation.",
+    "confirmPin": {
+      "title": "Pin this message?",
+      "description": "It will be added to the pinned messages of this channel, where everyone here can find it.",
+      "descriptionDm": "It will be added to the pinned messages of this conversation, where every member can find it.",
+      "action": "Pin"
+    },
+    "confirmUnpin": {
+      "title": "Unpin this message?",
+      "description": "It will be removed from the pinned messages. The message itself stays.",
+      "action": "Unpin"
+    },
+    "system": "<actor>{{actor}}</actor> pinned <message>a message</message> to this channel. <all>See all pinned messages</all>.",
+    "systemDm": "<actor>{{actor}}</actor> pinned <message>a message</message> to this conversation. <all>See all pinned messages</all>."
   }
 }

@@ -367,13 +367,13 @@ function isPeerOfMessage(
 }
 
 /**
- * Why a relayed reaction on `localMsg` is refused, or null. The sender must be
- * a peer of the message's conversation (`isPeerOfMessage`, else
- * `invalid_target`), and the reactor a member of it, matched by federated
- * identity, as the local reaction handlers require of a reacting user (else
+ * Why a relayed reaction or pin change on `localMsg` is refused, or null. The
+ * sender must be a peer of the message's conversation (`isPeerOfMessage`,
+ * else `invalid_target`), and the actor a member of it, matched by federated
+ * identity, as the local handlers require of a reacting or pinning user (else
  * `nonMemberRefusal`).
  */
-function reactionScopeRefusal(
+export function memberActionScopeRefusal(
   localMsg: typeof schema.dmMessages.$inferSelect,
   reactor: { homeUserId: string; homeInstance: string },
   sourceInstance: string,
@@ -541,6 +541,7 @@ export function processUpdateEvent(
         replyToId: localMsg.replyToId,
         editedAt,
         createdAt: localMsg.createdAt,
+        pinnedAt: localMsg.pinnedAt,
       },
       authorUser,
     );
@@ -719,7 +720,7 @@ export function processReactionAddEvent(
 
   // The sender must be a peer of the message's conversation and the reactor
   // a member of it ("Inbound: Reaction Add/Remove" in dm-system.md).
-  const scopeRefusal = localMsg ? reactionScopeRefusal(localMsg, event.reaction, sourceInstance, db) : null;
+  const scopeRefusal = localMsg ? memberActionScopeRefusal(localMsg, event.reaction, sourceInstance, db) : null;
   if (localMsg && scopeRefusal) {
     console.warn(`[federation] Refused reaction_add on message ${localMsg.id} (${scopeRefusal}): ${extractDomain(sourceInstance)} is not a peer of its conversation, or the reactor is not a member`);
     rejected.push({ messageId: event.messageId, reason: scopeRefusal });
@@ -816,7 +817,7 @@ export function processReactionRemoveEvent(
 
   // The sender must be a peer of the message's conversation and the reactor
   // a member of it ("Inbound: Reaction Add/Remove" in dm-system.md).
-  const scopeRefusal = localMsg ? reactionScopeRefusal(localMsg, event.reaction, sourceInstance, db) : null;
+  const scopeRefusal = localMsg ? memberActionScopeRefusal(localMsg, event.reaction, sourceInstance, db) : null;
   if (localMsg && scopeRefusal) {
     console.warn(`[federation] Refused reaction_remove on message ${localMsg.id} (${scopeRefusal}): ${extractDomain(sourceInstance)} is not a peer of its conversation, or the reactor is not a member`);
     rejected.push({ messageId: event.messageId, reason: scopeRefusal });

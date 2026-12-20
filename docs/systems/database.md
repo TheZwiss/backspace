@@ -103,13 +103,14 @@ PK: (spaceId, userId)
 | userId | text NOT NULL | FK → users.id |
 | replyToId | text | FK → messages.id SET NULL |
 | content | text | For a system row, JSON (`channelSystemEvents.ts`) |
-| type | text NOT NULL, default `'user'` | `user` (a member wrote it) or `system` (the instance wrote it; a poke is the only one so far, websocket.md "Channel pokes"). Migration `0029_persistent_channel_pokes` |
+| type | text NOT NULL, default `'user'` | `user` (a member wrote it) or `system` (the instance wrote it: a poke, websocket.md "Channel pokes", or a pin, api.md "Pinned messages"). Migration `0029_persistent_channel_pokes` |
 | editedAt | integer | |
 | createdAt | integer NOT NULL | |
+| pinnedAt | integer | When the message was pinned in its channel; NULL when not pinned. Migration `0032_pinned_messages` (api.md, "Pinned messages") |
 
-A system row's `userId` is the member who acted (the poker). `userWrittenMessages()` in `db/userWrittenMessages.ts` is the one condition for "a message a member wrote": the unread counts, the last message id in `ready`, channel search and the reply target check all take it, so a system row is never unread, never found by a search and never replied to.
+A system row's `userId` is the member who acted (the poker, the pinner). `userWrittenMessages()` in `db/userWrittenMessages.ts` is the one condition for "a message a member wrote": the unread counts, the last message id in `ready`, channel search and the reply target check all take it, so a system row is never unread, never found by a search and never replied to.
 
-Indexes: `idx_messages_channel_id` (channelId); `idx_messages_user_id` (userId); `idx_messages_channel_unread` (channelId, `CAST(id AS INTEGER)`, userId, type), created by migration `0027_unread_count_indexes` and given `type` by `0029_persistent_channel_pokes`. The last one serves the unread counts (websocket.md, "Unread counts"): the messages members wrote in a channel after a read cursor, compared as numbers, without reading the table. SQLite uses an expression index only when the query spells the expression the same way, type name case included, so the count writes `CAST(... AS INTEGER)`; the index names the column unqualified because SQLite refuses a qualified one there.
+Indexes: `idx_messages_channel_pinned` (channelId, pinnedAt) WHERE pinned_at IS NOT NULL, a channel's pins and its newest pin; `idx_messages_channel_id` (channelId); `idx_messages_user_id` (userId); `idx_messages_channel_unread` (channelId, `CAST(id AS INTEGER)`, userId, type), created by migration `0027_unread_count_indexes` and given `type` by `0029_persistent_channel_pokes`. The last one serves the unread counts (websocket.md, "Unread counts"): the messages members wrote in a channel after a read cursor, compared as numbers, without reading the table. SQLite uses an expression index only when the query spells the expression the same way, type name case included, so the count writes `CAST(... AS INTEGER)`; the index names the column unqualified because SQLite refuses a qualified one there.
 
 ### attachments
 | Column | Type | Default | Notes |
@@ -220,8 +221,10 @@ PK: (dmChannelId, userId)
 | sourceMessageId | text | | Original ID on source instance |
 | encryptionVersion | integer | 0 | |
 | createdAt | integer NOT NULL | | |
+| pinnedAt | integer | | When the message was pinned in its conversation; NULL when not pinned (migration 0032) |
+| pinChangedAt | integer NOT NULL | 0 | When the pin state last changed, here or on the instance that relayed the change: relayed `pin_add` / `pin_remove` apply last-writer-wins on it (federation.md, "Pin Relay"); written only by `utils/dmPins.ts`. 0 = never pinned |
 
-Indexes: `idx_dm_messages_dm_channel_id` (dmChannelId); `idx_dm_messages_user_id` (userId); `idx_dm_messages_source_unique` UNIQUE (sourceInstance, sourceMessageId) where sourceInstance is set; `idx_dm_messages_channel_unread` (dmChannelId, `CAST(id AS INTEGER)`, userId), migration `0027_unread_count_indexes`, as `idx_messages_channel_unread` above.
+Indexes: `idx_dm_messages_channel_pinned` (dmChannelId, pinnedAt) WHERE pinned_at IS NOT NULL; `idx_dm_messages_dm_channel_id` (dmChannelId); `idx_dm_messages_user_id` (userId); `idx_dm_messages_source_unique` UNIQUE (sourceInstance, sourceMessageId) where sourceInstance is set; `idx_dm_messages_channel_unread` (dmChannelId, `CAST(id AS INTEGER)`, userId), migration `0027_unread_count_indexes`, as `idx_messages_channel_unread` above.
 
 ### dm_reactions
 PK: id
@@ -309,6 +312,16 @@ PK: (userId, channelId)
 | channelId | text NOT NULL | Channel or DM channel ID |
 | lastReadMessageId | text NOT NULL | |
 | updatedAt | integer NOT NULL | |
+
+### pin_read_states
+PK: (userId, channelId). Migration `0032_pinned_messages`.
+| Column | Type | Notes |
+|--------|------|-------|
+| userId | text NOT NULL | FK → users.id CASCADE; the user's row on this instance |
+| channelId | text NOT NULL | Space channel or DM id, as in read_states (no FK) |
+| seenAt | integer NOT NULL | When the user last opened the channel's pinned messages, or pinned there; only moves forward (`recordPinsSeen`, `utils/pinStates.ts`) |
+
+The pin button's dot compares it with the channel's newest `pinnedAt` (websocket.md, "Pinned messages").
 
 ### notification_settings
 A user's notification setting for a space (`channelId` NULL) or for one channel of it (migration `0026_notification_settings`). Stored on the instance that hosts the space and keyed by the user's row **on this instance**: for a federated member that is their account here, never a home id. Read and written only through `routes/notificationSettings.ts` (api.md, "Notification settings"); what the values do is in sounds.md ("Notification settings").

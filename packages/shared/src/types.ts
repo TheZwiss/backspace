@@ -317,6 +317,20 @@ export interface ReadState {
   lastReadMessageId: string;
 }
 
+/**
+ * The pins of one space channel or DM as one user sees them: when the newest
+ * message still pinned there was pinned, and when the user last opened its
+ * pinned messages. The pin button shows a dot while `lastPinAt` is later than
+ * `seenAt` (docs/systems/websocket.md, "Pinned messages").
+ */
+export interface PinState {
+  lastPinAt: number | null;
+  seenAt: number | null;
+}
+
+/** Most messages one channel or DM can hold pinned at once. */
+export const MAX_PINS_PER_CHANNEL = 250;
+
 // ─── Notification Settings ─────────────────────────────────────────────────
 // Per-space and per-channel alert preferences, stored on the instance that
 // hosts the space (docs/systems/sounds.md, "Notification settings").
@@ -486,6 +500,12 @@ export interface Message {
    */
   mentionEveryone?: boolean;
   mentionRoleIds?: string[];
+  /**
+   * When the message was pinned in its channel, or null when it is not
+   * pinned. Absent from instances that predate pins. See docs/systems/api.md,
+   * "Pinned messages".
+   */
+  pinnedAt?: number | null;
 }
 
 export interface MessageWithUser extends Message {
@@ -621,6 +641,8 @@ export interface DmMessage {
   // Federation relay identity
   sourceMessageId?: string | null;
   sourceInstance?: string | null;
+  /** When the message was pinned in its conversation, or null. Absent from instances that predate pins. */
+  pinnedAt?: number | null;
 }
 
 export interface DmMessageWithUser extends DmMessage {
@@ -736,8 +758,15 @@ export interface PresenceIdentity {
 // Server → Client Events
 export type ServerEvent =
   | { type: 'channel_poke'; message: MessageWithUser }
-  | { type: 'ready'; user: User; spaces: SpaceWithChannelsAndMembers[]; dmChannels: DmChannel[]; folders?: SpaceFolder[]; spaceLayout?: SpaceLayoutItem[] | null; layoutUpdatedAt?: number; voiceStates?: Record<string, string[]>; voiceChannelElapsedSeconds?: Record<string, number>; voiceUserStates?: Record<string, { isMuted: boolean; isDeafened: boolean; isCameraOn: boolean; isScreenSharing: boolean }>; supportsPoke?: boolean; unreadCounts?: Record<string, number>; readStates?: ReadState[]; activeCalls?: ActiveCallInfo[]; spaceVoiceStates?: Record<string, { spaceMuted: boolean; spaceDeafened: boolean }>; userActivities?: Record<string, Activity[]>; userActivityIdentities?: Record<string, PresenceIdentity>; rejectedPeerOrigins?: string[]; awaitingApprovalPeerOrigins?: string[]; activePeerOrigins?: string[]; pendingApprovalCount?: number }
+  | { type: 'ready'; user: User; spaces: SpaceWithChannelsAndMembers[]; dmChannels: DmChannel[]; folders?: SpaceFolder[]; spaceLayout?: SpaceLayoutItem[] | null; layoutUpdatedAt?: number; voiceStates?: Record<string, string[]>; voiceChannelElapsedSeconds?: Record<string, number>; voiceUserStates?: Record<string, { isMuted: boolean; isDeafened: boolean; isCameraOn: boolean; isScreenSharing: boolean }>; supportsPoke?: boolean; supportsPins?: boolean; pinStates?: Record<string, PinState>; unreadCounts?: Record<string, number>; readStates?: ReadState[]; activeCalls?: ActiveCallInfo[]; spaceVoiceStates?: Record<string, { spaceMuted: boolean; spaceDeafened: boolean }>; userActivities?: Record<string, Activity[]>; userActivityIdentities?: Record<string, PresenceIdentity>; rejectedPeerOrigins?: string[]; awaitingApprovalPeerOrigins?: string[]; activePeerOrigins?: string[]; pendingApprovalCount?: number }
   | { type: 'channel_unread_count'; counts: Record<string, number> }
+  // A message of a space channel or DM (`channelId` is either id) was pinned
+  // or unpinned; `lastPinAt` is the channel's newest pin after the change.
+  // A pin in a space channel carries its system message (a DM's arrives as a
+  // dm_message_created, like the conversation's other system messages).
+  | { type: 'message_pin_updated'; channelId: string; messageId: string; pinnedAt: number | null; lastPinAt: number | null; systemMessage?: MessageWithUser }
+  // The user opened a channel's pinned messages in another session.
+  | { type: 'pins_ack'; channelId: string; seenAt: number }
   | { type: 'message_created'; message: MessageWithUser }
   | { type: 'message_updated'; message: MessageWithUser }
   | { type: 'message_deleted'; messageId: string; channelId: string }
@@ -1409,7 +1438,8 @@ export interface FederationRelayEvent {
     | 'dm_typing_start' | 'dm_typing_stop'
     | 'profile_update' | 'presence_update'
     | 'read_state_update'
-    | 'dm_close' | 'dm_reopen';
+    | 'dm_close' | 'dm_reopen'
+    | 'pin_add' | 'pin_remove';
   contextType?: 'dm' | 'friend' | 'profile';
   dmChannelId?: string;
   messageId: string;
@@ -1486,6 +1516,22 @@ export interface FederationRelayEvent {
     homeUserId: string;
     homeInstance: string;
   };
+  /** `pin_add` / `pin_remove`: the message and who pinned or unpinned it. */
+  pin?: FederationRelayPin;
+}
+
+/**
+ * A DM message pinned or unpinned, as `pin_add` / `pin_remove` relay it
+ * (docs/systems/federation.md, "Pin Relay"). The message is named in shared
+ * coordinates (`FederationMessageRef`), the actor by federated identity, and
+ * `at` is when the pin state changed on the actor's instance: the pin time of
+ * an add, the unpin time of a remove. Receivers apply the newest `at` per
+ * message and ignore older ones.
+ */
+export interface FederationRelayPin extends FederationMessageRef {
+  homeUserId: string;
+  homeInstance: string;
+  at: number;
 }
 
 export interface FederationCallPayload {

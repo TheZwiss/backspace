@@ -82,6 +82,20 @@ const reactionRule: OutboxEventRule = {
   refusalEndsQueue: false,
 };
 
+/**
+ * Whether one message is pinned: pin and unpin share the queue, and the
+ * newer replaces what is queued (receivers keep the newest change anyway).
+ */
+const pinRule: OutboxEventRule = {
+  family: 'state',
+  queueKey: (entityId, _contextId, payload) => {
+    const messageId = payloadString(payload, 'pin', 'messageId');
+    const home = payloadString(payload, 'pin', 'messageHomeInstance');
+    return messageId && home ? `pin:${home}:${messageId}` : `pin:${entityId}`;
+  },
+  refusalEndsQueue: false,
+};
+
 /** Whether one user has one conversation closed: close and reopen share the queue. */
 const dmOpenStateRule: OutboxEventRule = {
   family: 'state',
@@ -116,6 +130,8 @@ const OUTBOX_EVENT_RULES: Record<OutboxEventType, OutboxEventRule> = {
   delete: messageRule,
   reaction_add: reactionRule,
   reaction_remove: reactionRule,
+  pin_add: pinRule,
+  pin_remove: pinRule,
   presence_update: {
     family: 'state',
     queueKey: (entityId) => `presence:${entityId}`,

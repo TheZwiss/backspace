@@ -27,7 +27,8 @@
     "renamedTo": "{{actor}} hat die Gruppe in „{{name}}“ umbenannt",
     "nameCleared": "{{actor}} hat den Gruppennamen entfernt",
     "iconChanged": "{{actor}} hat das Gruppensymbol geändert",
-    "generic": "Systemmeldung"
+    "generic": "Systemmeldung",
+    "messagePinned": "{{actor}} hat eine Nachricht angeheftet"
   },
   "deletedNotice": {
     "accountDeleted": "Das Konto dieser Person wurde gelöscht"

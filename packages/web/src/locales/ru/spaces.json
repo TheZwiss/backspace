@@ -452,6 +452,7 @@
       "banMembers": "Блокировка участников",
       "sendMessages": "Отправка сообщений",
       "manageMessages": "Управление сообщениями",
+      "pinMessages": "Закреплять сообщения",
       "attachFiles": "Прикрепление файлов",
       "readMessageHistory": "Чтение истории сообщений",
       "addReactions": "Добавление реакций",

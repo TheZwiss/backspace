@@ -28,7 +28,8 @@
     "renamedTo": "{{actor}} renomeou o grupo para \"{{name}}\"",
     "nameCleared": "{{actor}} apagou o nome do grupo",
     "iconChanged": "{{actor}} atualizou o ícone do grupo",
-    "generic": "Mensagem do sistema"
+    "generic": "Mensagem do sistema",
+    "messagePinned": "{{actor}} fixou uma mensagem"
   },
   "deletedNotice": {
     "accountDeleted": "A conta deste usuário foi excluída"

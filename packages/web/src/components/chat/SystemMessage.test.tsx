@@ -150,3 +150,16 @@ describe('SystemMessage: content it does not know', () => {
     expect(container.textContent).not.toContain('Heidi is now the group owner');
   });
 });
+
+describe('SystemMessage: message_pinned', () => {
+  it('names the pinner and opens the conversation\'s pinned messages from its link', async () => {
+    const { usePinStore } = await import('../../stores/pinStore');
+    usePinStore.getState().reset();
+    const msg = { ...buildMessage({ event: 'message_pinned', messageId: 'M0' }), dmChannelId: 'DM1' } as unknown as MessageWithUser;
+    renderSM(msg, dm);
+    expect(screen.getByText('Heidi')).toBeDefined();
+    expect(screen.getByText(/to this conversation/)).toBeDefined();
+    screen.getByRole('button', { name: 'See all pinned messages' }).click();
+    expect(usePinStore.getState().openChannelId).toBe('DM1');
+  });
+});

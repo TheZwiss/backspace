@@ -22,6 +22,7 @@ export function buildDmMessagePayload(
     replyToId: string | null;
     editedAt: number | null;
     createdAt: number;
+    pinnedAt: number | null;
   },
   userRow: typeof schema.users.$inferSelect,
 ): DmMessageWithUser {
@@ -34,6 +35,7 @@ export function buildDmMessagePayload(
     replyToId: messageRow.replyToId,
     editedAt: messageRow.editedAt,
     createdAt: messageRow.createdAt,
+    pinnedAt: messageRow.pinnedAt,
     user: sanitizeUser(userRow),
     attachments: [],
     embeds: [],

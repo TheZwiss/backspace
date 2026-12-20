@@ -29,7 +29,8 @@
     "renamedTo": "{{actor}} меняет название группы на «{{name}}»",
     "nameCleared": "{{actor}} удаляет название группы",
     "iconChanged": "{{actor}} меняет значок группы",
-    "generic": "Системное сообщение"
+    "generic": "Системное сообщение",
+    "messagePinned": "{{actor}} закрепляет сообщение"
   },
   "deletedNotice": {
     "accountDeleted": "Аккаунт этого пользователя был удалён"

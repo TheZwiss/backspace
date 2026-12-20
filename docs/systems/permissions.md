@@ -61,6 +61,7 @@ and after the pass.
 | 13 | READ_MESSAGE_HISTORY | View message history |
 | 14 | ADD_REACTIONS | Add emoji reactions |
 | 15 | MENTION_EVERYONE | Send `@everyone`, `@here` and role mentions (see "Mass mentions") |
+| 17 | PIN_MESSAGES | Pin and unpin messages in a channel (see "Pinned messages") |
 | 20 | CONNECT | Join voice channels |
 | 21 | SPEAK | Transmit audio |
 | 22 | MUTE_MEMBERS | Space-mute others |
@@ -69,7 +70,7 @@ and after the pass.
 | 25 | STREAM | Screen share |
 | 26 | DISCONNECT_MEMBERS | Disconnect from voice |
 
-**Default @everyone:** VIEW_CHANNEL, SEND_MESSAGES, CREATE_INVITE, CONNECT, SPEAK, ATTACH_FILES, READ_MESSAGE_HISTORY, ADD_REACTIONS, STREAM. MENTION_EVERYONE is not a default: it is granted per role.
+**Default @everyone:** VIEW_CHANNEL, SEND_MESSAGES, CREATE_INVITE, CONNECT, SPEAK, ATTACH_FILES, READ_MESSAGE_HISTORY, ADD_REACTIONS, STREAM. MENTION_EVERYONE and PIN_MESSAGES are not defaults: they are granted per role.
 
 ---
 
@@ -763,3 +764,16 @@ membership is binary so the two candidate predicates coincide.
 
 Covered by `packages/server/src/routes/messages.replyAuthorization.test.ts` and
 `packages/server/src/routes/dm.replyAuthorization.test.ts`.
+
+---
+
+## Pinned messages
+
+PIN_MESSAGES (bit 17) lets a member pin and unpin messages in a space channel (api.md, "Pinned messages"). It is checked per channel, with overrides, like every channel permission, together with VIEW_CHANNEL; a member who cannot see the channel is answered as if it did not exist. Reading the pins takes VIEW_CHANNEL and READ_MESSAGE_HISTORY, as history does. Pinning is not MANAGE_MESSAGES: a moderator who deletes messages does not need to pin them, and a member trusted to curate a channel's pins does not need to delete others' messages (Discord split the two the same way).
+
+**Upgrade.** Before the bit existed nobody could pin, and MANAGE_MESSAGES was the permission pinning belonged to. Migration `0032_pinned_messages` gives bit 17 the value of bit 11 in every stored permissions value: `roles.permissions` and the `allow` and `deny` of channel and category overrides. A role that held MANAGE_MESSAGES holds PIN_MESSAGES, an override that allowed or denied MANAGE_MESSAGES allows or denies PIN_MESSAGES, so pinning resolves in every channel exactly as MANAGE_MESSAGES does on the day of the upgrade; a stray bit 17 is cleared; every other bit, 16 included, is left as it is (bit 16 is left free for MANAGE_WEBHOOKS, proposed in #530). The migration reads only canonical decimal values of at most 18 digits (see "Stored form"); one it cannot read (hex, a legacy JSON list, from a database that never booted a release with the normalisation) keeps its text and gets no PIN_MESSAGES, which an owner can grant by hand. `db/migration.pinMessages.test.ts` covers it.
+
+**DMs** have no permissions: any member of a DM may pin and unpin in it, except in a 1-on-1 whose partner was deleted, which is read-only (dm-system.md, "Pinned messages").
+
+**Client gating.** The web client offers Pin / Unpin (message menu and hover bar) where `channel.myPermissions` holds PIN_MESSAGES, in text channels only, and only when the channel's instance said `supportsPins` in its `ready`.
+

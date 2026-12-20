@@ -206,6 +206,7 @@ export function buildMessageWithUser(
     editedAt: message.editedAt,
     createdAt: message.createdAt,
     ...storedMassMentionFields(message),
+    pinnedAt: message.pinnedAt ?? null,
     user: sanitizeUser(user),
     attachments: attachmentRows.map(a => ({
       id: a.id,

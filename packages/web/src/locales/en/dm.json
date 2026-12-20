@@ -27,7 +27,8 @@
     "renamedTo": "{{actor}} renamed the group to \"{{name}}\"",
     "nameCleared": "{{actor}} cleared the group name",
     "iconChanged": "{{actor}} updated the group icon",
-    "generic": "System message"
+    "generic": "System message",
+    "messagePinned": "{{actor}} pinned a message"
   },
   "deletedNotice": {
     "accountDeleted": "This user’s account was deleted"

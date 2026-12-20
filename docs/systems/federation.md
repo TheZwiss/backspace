@@ -1077,6 +1077,7 @@ The outbox holds, per peer, one **queue per entity**: `federation_outbox.queue_k
 | A user's profile | `profile:<userId>` | state |
 | A user's read position in a conversation | `read_state:<federatedId>:<homeInstance>:<homeUserId>` | state |
 | Whether a user has a conversation closed: `dm_close`, `dm_reopen` | `dm_open:<federatedId>:<homeInstance>:<homeUserId>` | state |
+| Whether a DM message is pinned: `pin_add`, `pin_remove` (wire id: `<local message id>:pin:<at>`) | `pin:<messageHomeInstance>:<messageId>` | state |
 | One rejected attachment: `file_rejected` (wire id: the message's id) | `file_rejected:<entity_id>:<attachmentId>` | event |
 | A friendship: every `friend_*` event of the pair | `friendship:<contextId>` | event |
 | A group DM: `member_add`, `member_remove`, `ownership_transfer`, `group_metadata_update` | `group:<federatedId>` | event |
@@ -1131,8 +1132,8 @@ Every rejection is classified in `utils/federationRejections.ts`, from the one s
 
 | Outcome | Reasons | Outbox worker | Pull |
 |---|---|---|---|
-| `taken` | `duplicate`; `unknown_message` answering a `delete` or `reaction_remove` | Row deleted, no rollback | Counted as applied |
-| `refused` | `recipient_not_found`, `attribution_mismatch`, `unknown_event_type`, `self_target_invalid`, `not_message_author`, `system_message_immutable`, `invalid_system_message`, `invalid_target`, `source_peer_mismatch`; a malformed payload (`invalid_payload`, `invalid_status`, `missing_participants`, `missing_federated_id`, every `missing_*_payload`); a `file_rejected` whose message or attachment is gone (`message_not_found`, `attachment_not_found`) | Row deleted, rollback callback runs | Dropped with a warning |
+| `taken` | `duplicate`; `unknown_message` answering a `delete`, `reaction_remove` or `pin_remove` | Row deleted, no rollback | Counted as applied |
+| `refused` | `recipient_not_found`, `attribution_mismatch`, `unknown_event_type`, `self_target_invalid`, `not_message_author`, `system_message_immutable`, `invalid_system_message`, `message_not_pinnable`, `invalid_target`, `source_peer_mismatch`; a malformed payload (`invalid_payload`, `invalid_status`, `missing_participants`, `missing_federated_id`, every `missing_*_payload`); a `file_rejected` whose message or attachment is gone (`message_not_found`, `attachment_not_found`) | Row deleted, rollback callback runs | Dropped with a warning |
 | `retry` | reasons that wait for something that can still arrive: `attribution_unproven`, `channel_not_found`, `participant_not_found`, `author_not_found`, `user_not_found`, `sender_not_found`, `actor_not_found`, `unauthorized_source`, `max_members_exceeded`, `processing_error`, `unknown_message` for any other event type; for the outbox, also any reason this build does not know | Row stays on the [retry backoff schedule](#retry-backoff-schedule) until its `expiresAt` (relay TTL, 30 days by default), when the janitor deletes it; no rollback at TTL expiry | Kept in `federation_sync_retry`, except an `unknown_message` whose message can no longer arrive ([Pull sync](#pull-sync), "Outcomes"), which is dropped |
 
 - `duplicate`: the receiver already has the event. `unknown_message` for a `delete` or `reaction_remove` is the same answer from an older receiver: the effect is already in place (a receiver of this build accepts those outright, see [Receiver guarantees](#receiver-guarantees-applying-an-event-twice)).
@@ -1889,6 +1890,28 @@ The mutation log entry for reactions stores a simpler payload (no `messageId`/`m
 
 ---
 
+## 11b. Pin Relay
+
+DM pins (api.md, "Pinned messages"; dm-system.md, "Pinned messages"). Every copy of a conversation keeps the pin state of its own copy of each message; a space channel's pins are never relayed (the space lives on one instance).
+
+**Event.** `pin_add` / `pin_remove` carry `pin: FederationRelayPin`: the message in shared coordinates (`messageId` + `messageHomeInstance`, `dmMessageFederationRef`, as reactions name it), the actor's federated identity (`homeUserId` + `homeInstance`) and `at`, when the pin state changed on the actor's instance (the pin time of an add, the unpin time of a remove).
+
+**Outbound** (`utils/dmPins.ts:relayDmPinChange`, from `PUT` / `DELETE /api/dm/:id/pins/:messageId`): the change is applied here first, then logged (`appendMutationLog(messageId, dmChannelId, 'pin_add' | 'pin_remove', { pin })`) and queued to every other instance hosting a member (`getGroupDmTargetOrigins`) under the wire id `<local message id>:pin:<at>`. One outbox queue per message (`pin:<messageHomeInstance>:<messageId>`, state family): an unpin replaces a pin not yet delivered. A change made here is stamped `max(now, pin_changed_at + 1)`, so it is never older than a change the copy already holds from a peer whose clock is ahead.
+
+**Inbound** (`routes/federation/events/dmPins.ts`), in order:
+1. `pin` well formed, else `missing_pin_payload` (refused).
+2. `attributionRefusal` on the actor, as for reactions (`attribution_unproven` is retried).
+3. The message resolves (`resolveLocalDmMessage`). A `pin_add` for a message not held yet is `unknown_message` (retried; the pull decides with `messageCannotArrive`); a `pin_remove` for one is accepted, there is nothing pinned to take away.
+4. `memberActionScopeRefusal`: the sender is a peer of the message's conversation and the actor a member of it (`invalid_target` / `unauthorized_source`, as for reactions). A system message is `message_not_pinnable` (refused).
+5. The actor resolves to a row here (`user_not_found` waits for it).
+6. `applyDmPinChange`: applied only when `at` is newer than `dm_messages.pin_changed_at`; then `pin_changed_at = at` and `pinned_at = at` for an add, NULL for a remove. A pin of a message that was not pinned writes this instance's own `message_pinned` system message, authored by the actor's row here. A change that moves the pin is announced to the local members (`message_pin_updated`, and `dm_message_created` for the system row). An older or equal `at` is accepted and changes nothing, so the live relay, the pull and changes made on several instances converge on the newest change whatever order they arrive in. Two members pinning one message on two instances end with the later pin time on every copy.
+
+The pin limit (`MAX_PINS_PER_CHANNEL`) is checked only by the instance where the member acts: a copy follows the conversation rather than refusing part of it.
+
+**Pull.** The sync endpoint serves a pin row only while it is the message's latest pin change (`dm.pin_changed_at = json_extract(payload, '$.pin.at')`, and the message still exists), so a replay lands on the pin state now. Pin events are ordered with the rest of their message's events (`syncSubjectKey`).
+
+**Mixed versions.** A receiver from before pins answers `unknown_event_type` (refused): that copy shows no pins, and the conversation keeps working. A sender from before pins never sends them.
+
 ## 12. Pull Sync and Initial Sync
 
 ### Pull sync
@@ -1934,6 +1957,7 @@ The pull re-delivers events the live relay already delivered, often after local 
 | `ownership_transfer` | accepted no-op (system-message marker) | only the current owner's instance may transfer, so a transfer from an earlier owner's instance is refused `unauthorized_source` |
 | `group_metadata_update` / `read_state_update` / `profile_update` | last-writer-wins on `metadataUpdatedAt` / `timestamp` / `profileUpdatedAt` | same |
 | `dm_close` / `dm_reopen` | no change, no broadcast | last-writer-wins on `dm_members.closed_changed_at` |
+| `pin_add` / `pin_remove` | no change, no broadcast, no second system message | last-writer-wins on `dm_messages.pin_changed_at`; a `pin_remove` of a message not held is accepted as a no-op ([Pin Relay](#11b-pin-relay)) |
 | `file_rejected` | no broadcast unless a new affected user is added | n/a |
 | `friend_request_create` / `_update` / `_cancel`, `friend_add`, `friend_remove` | `duplicate` through the applied-event ledger (`social.md` "Applied-event ledger"), recorded on accept, on both paths | older than the pair's clock: accepted, changes nothing ([Subject clocks](#subject-clocks-member-and-friend-events-are-last-writer-wins)) |
 

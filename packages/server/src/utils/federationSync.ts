@@ -278,6 +278,8 @@ export function syncSubjectKey(event: FederationRelayEvent): string {
     case 'delete':
     case 'reaction_add':
     case 'reaction_remove':
+    case 'pin_add':
+    case 'pin_remove':
       // The peer's id of the message, the same on every event about it.
       return JSON.stringify(['message', event.messageId]);
     case 'file_rejected':
@@ -307,12 +309,15 @@ export function syncSubjectKey(event: FederationRelayEvent): string {
   }
 }
 
-/** The message a pulled `update` or `reaction_add` names, in its home's coordinates. */
+/** The message a pulled `update`, `reaction_add` or `pin_add` names, in its home's coordinates. */
 function namedMessage(event: FederationRelayEvent, peerOrigin: string): { messageId: string; homeInstance: string } | null {
   if (event.eventType === 'update') {
     // Without a target, an older server names its own message by its id.
     if (event.target === undefined) return { messageId: event.messageId, homeInstance: peerOrigin };
     return { messageId: event.target.message.messageId, homeInstance: event.target.message.messageHomeInstance };
+  }
+  if (event.eventType === 'pin_add' && event.pin) {
+    return { messageId: event.pin.messageId, homeInstance: event.pin.messageHomeInstance };
   }
   if (event.eventType === 'reaction_add' && event.reaction) {
     return {
@@ -324,7 +329,7 @@ function namedMessage(event: FederationRelayEvent, peerOrigin: string): { messag
 }
 
 /**
- * Whether the message a pulled `update` or `reaction_add` answered
+ * Whether the message a pulled `update`, `reaction_add` or `pin_add` answered
  * `unknown_message` names can no longer arrive here, decided from what this
  * instance knows:
  * - it is homed here: it would be held here if it existed;

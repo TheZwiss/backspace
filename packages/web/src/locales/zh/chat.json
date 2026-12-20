@@ -107,7 +107,9 @@
     "editMessage": "编辑消息",
     "deleteMessage": "删除消息",
     "linkCopied": "已复制链接",
-    "linkCopyFailed": "复制链接失败"
+    "linkCopyFailed": "复制链接失败",
+    "pinMessage": "置顶消息",
+    "unpinMessage": "取消置顶"
   },
   "attachment": {
     "progress": {
@@ -215,5 +217,30 @@
     "action": "戳一戳",
     "received": "{{actor}} 戳了戳 {{target}}",
     "disconnected": "连接已断开，戳一戳未发送"
+  },
+  "pins": {
+    "button": "置顶消息",
+    "buttonUnseen": "置顶消息（有新置顶）",
+    "title": "置顶消息",
+    "empty": "此频道还没有置顶消息。",
+    "emptyDm": "此对话还没有置顶消息。",
+    "loadFailed": "无法加载置顶消息。",
+    "jump": "跳转",
+    "unpin": "取消置顶",
+    "attachments_other": "{{count}} 个附件",
+    "shiftHint": "提示：按住 Shift 点击可跳过此确认。",
+    "confirmPin": {
+      "title": "置顶这条消息？",
+      "description": "它将被加入此频道的置顶消息，这里的所有人都能找到它。",
+      "descriptionDm": "它将被加入此对话的置顶消息，所有成员都能找到它。",
+      "action": "置顶"
+    },
+    "confirmUnpin": {
+      "title": "取消置顶这条消息？",
+      "description": "它将从置顶消息中移除，消息本身会保留。",
+      "action": "取消置顶"
+    },
+    "system": "<actor>{{actor}}</actor> 在此频道置顶了<message>一条消息</message>。<all>查看所有置顶消息</all>。",
+    "systemDm": "<actor>{{actor}}</actor> 在此对话中置顶了<message>一条消息</message>。<all>查看所有置顶消息</all>。"
   }
 }

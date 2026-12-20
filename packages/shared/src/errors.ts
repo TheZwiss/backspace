@@ -254,6 +254,8 @@ export const ERROR_CODES = [
   'message_edit_not_author',
   'message_delete_forbidden',
   'poke_target_no_access',
+  'message_not_pinnable',
+  'pin_limit_reached',
   'paging_cursor_conflict',
   'internal_error',
   // misc

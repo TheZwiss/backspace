@@ -340,6 +340,7 @@ function buildRelayEvents(entries: OutboxEntry[]): FederationRelayEvent[] {
     if (parsed.presenceUpdate) evt.presenceUpdate = parsed.presenceUpdate;
     if (parsed.readState) evt.readState = parsed.readState;
     if (parsed.dmCloseReopen) evt.dmCloseReopen = parsed.dmCloseReopen;
+    if (parsed.pin) evt.pin = parsed.pin;
     return evt;
   });
 }

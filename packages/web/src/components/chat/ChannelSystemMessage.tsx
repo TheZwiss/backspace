@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { useSpaceStore } from '../../stores/spaceStore';
 import { spaceMemberName } from '../../utils/identity';
 import { useCanonicalUserView } from '../../utils/userViewLookup';
+import { PinnedSystemRow } from './PinnedSystemRow';
 
 interface ChannelSystemMessageProps {
   message: MessageWithUser;
@@ -29,9 +30,20 @@ export function ChannelSystemMessage({ message }: ChannelSystemMessageProps) {
   // message.userId and targetUserId are ids on the space's instance, the ids
   // its roster carries.
   const actorMember = members.find((m) => m.userId === message.userId);
-  const targetMember = event ? members.find((m) => m.userId === event.targetUserId) : undefined;
+  const targetMember = event?.event === 'channel_poke' ? members.find((m) => m.userId === event.targetUserId) : undefined;
   const actorUser = useCanonicalUserView(message.user, origin);
   const targetUser = useCanonicalUserView(targetMember?.user ?? NO_USER, origin);
+
+  if (event?.event === 'message_pinned') {
+    return (
+      <PinnedSystemRow
+        channelId={message.channelId}
+        messageId={event.messageId}
+        actorName={spaceMemberName(actorMember, actorUser)}
+        isDm={false}
+      />
+    );
+  }
 
   let text: string;
   if (event?.event === 'channel_poke') {
