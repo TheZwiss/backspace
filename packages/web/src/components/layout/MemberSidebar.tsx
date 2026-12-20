@@ -3,7 +3,7 @@ import { useMemberContextMenu } from './memberMenu/useMemberContextMenu';
 import { useContextMenuStore } from '../../stores/contextMenuStore';
 import React, { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { MemberWithUser, Activity } from '@backspace/shared';
+import type { MemberWithUser, Activity, Space } from '@backspace/shared';
 import { useFormatters } from '../../i18n/formatters';
 import { useSpaceStore } from '../../stores/spaceStore';
 import { useUIStore } from '../../stores/uiStore';
@@ -15,7 +15,8 @@ import { parseFederatedUsername, isFederationGlobeApplicable, spaceMemberName } 
 import { useSpaceOrigin } from '../../hooks/useSpaceOrigin';
 import { useCanonicalUserView } from '../../utils/userViewLookup';
 import { useDelayedLoading } from '../../hooks/useDelayedLoading';
-import { groupMembers, memberNameColor, type MemberGroupKind } from '../../utils/memberGroups';
+import { groupMembers, memberNameColor, memberShowsCrown, type MemberGroupKind } from '../../utils/memberGroups';
+import { OwnerCrown } from '../ui/OwnerCrown';
 
 /** Keyboard focus ring for a member row (the rows are focusable controls). */
 const ROW_FOCUS_CLASS = 'outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent-primary/60';
@@ -27,6 +28,7 @@ function MemberSidebarRow({
   activities,
   isRichActivity,
   accentClass,
+  crownSpace,
   onClickMember,
   onContextMenuMember,
 }: {
@@ -36,6 +38,8 @@ function MemberSidebarRow({
   activities: Activity[];
   isRichActivity: boolean;
   accentClass: string;
+  /** The member's space when a crown goes beside their name (`memberShowsCrown`), else undefined. */
+  crownSpace: Pick<Space, 'ownerTitle'> | undefined;
   onClickMember: (e: React.MouseEvent | React.KeyboardEvent, member: MemberWithUser, user: MemberWithUser['user']) => void;
   onContextMenuMember: (e: React.MouseEvent | React.KeyboardEvent, member: MemberWithUser, user: MemberWithUser['user']) => void;
 }) {
@@ -81,12 +85,15 @@ function MemberSidebarRow({
         user={canonical}
       />
       <div className="flex-1 min-w-0">
-        <span
-          className={`text-[13.5px] leading-[1.2] font-medium truncate ${colorStyle ? (isOffline ? 'opacity-60' : '') : (isOffline ? 'text-txt-tertiary' : 'text-txt-primary')}`}
-          style={colorStyle}
-        >
-          {displayName}
-        </span>
+        <div className="flex items-center gap-1 min-w-0">
+          <span
+            className={`min-w-0 text-[13.5px] leading-[1.2] font-medium truncate ${colorStyle ? (isOffline ? 'opacity-60' : '') : (isOffline ? 'text-txt-tertiary' : 'text-txt-primary')}`}
+            style={colorStyle}
+          >
+            {displayName}
+          </span>
+          {crownSpace && <OwnerCrown space={crownSpace} dimmed={isOffline} />}
+        </div>
         {!isOffline && isFederationGlobeApplicable(canonical) && (
           <div className="text-[10px] leading-[1.3] text-txt-tertiary truncate opacity-60">@{parseFederatedUsername(canonical.username).domain}</div>
         )}
@@ -113,11 +120,10 @@ export function MemberSidebar() {
   const userActivities = useActivityStore((s) => s.userActivities);
 
   const space = spaces.find(s => s.id === currentSpaceId);
-  const ownerId = space?.ownerId;
   const memberMenu = useMemberContextMenu(space);
   const spaceOrigin = space?._instanceOrigin ?? '';
 
-  const { groups: roleGroups, offline: offlineMembers } = useMemo(() => groupMembers(members, ownerId), [members, ownerId]);
+  const { groups: roleGroups, offline: offlineMembers } = useMemo(() => groupMembers(members, space), [members, space]);
 
   const isLoadingSpace = !!loadingSpaceId && loadingSpaceId === currentSpaceId;
   const showMemberSkeleton = useDelayedLoading(isLoadingSpace);
@@ -125,7 +131,7 @@ export function MemberSidebar() {
   if (!memberListOpen) return null;
 
   const getMemberColor = (member: MemberWithUser): React.CSSProperties | undefined => {
-    const color = memberNameColor(member, ownerId);
+    const color = memberNameColor(member, space);
     return color ? { color } : undefined;
   };
 
@@ -160,6 +166,7 @@ export function MemberSidebar() {
         activities={activities}
         isRichActivity={isRichActivity}
         accentClass={accentClass}
+        crownSpace={memberShowsCrown(member, space) ? space : undefined}
         onClickMember={handleMemberClick}
         onContextMenuMember={memberMenu.open}
       />

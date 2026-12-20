@@ -5,6 +5,7 @@ import { useSpaceStore, type TaggedSpace } from '../stores/spaceStore';
 import { isMine, selfIdentityOf, type SelfIdentity } from './identity';
 import { locateDmChannel } from './dmChannelLookup';
 import { canonicalUserViewIn, getCanonicalUserView, useCanonicalUserView } from './userViewLookup';
+import { memberNameColor } from './memberGroups';
 
 /**
  * A user as seen in one channel.
@@ -20,7 +21,7 @@ import { canonicalUserViewIn, getCanonicalUserView, useCanonicalUserView } from 
  * space whose detail was loaded last, whatever channel is on screen (#338).
  */
 
-/** Name colour of a space owner who has no role colour. */
+/** The owner's default rose in hex, for the mention badge's tint (the member list uses the theme token). */
 export const OWNER_NAME_COLOR = '#fda4af';
 
 /** How many candidates the mention picker shows. */
@@ -75,7 +76,7 @@ type ChannelRoster =
    * holds no member list for the copy that issued the id.
    */
   | { kind: 'dm'; origin: string; people: readonly User[] }
-  | { kind: 'space'; spaceId: string; origin: string; members: MemberWithUser[]; ownerId: string | null }
+  | { kind: 'space'; spaceId: string; origin: string; members: MemberWithUser[]; space: TaggedSpace | undefined }
   | { kind: 'unknown'; origin: string };
 
 function rosterOf(sources: ChannelUserSources, facts: ChannelFacts, channelId: string): ChannelRoster {
@@ -91,25 +92,21 @@ function rosterOf(sources: ChannelUserSources, facts: ChannelFacts, channelId: s
   // `members` holds one space's roster at a time; rows of any other space are
   // not this channel's people.
   const members = sources.members.filter((m) => m.spaceId === spaceId);
-  const ownerId = sources.spaces.find((s) => s.id === spaceId)?.ownerId ?? null;
-  return { kind: 'space', spaceId, origin: facts.origin, members, ownerId };
+  const space = sources.spaces.find((s) => s.id === spaceId);
+  return { kind: 'space', spaceId, origin: facts.origin, members, space };
 }
 
-function spaceNameColor(member: MemberWithUser, ownerId: string | null): string | null {
-  if (member.roles && member.roles.length > 0) {
-    const top = member.roles.reduce((best, r) => (r.position > best.position ? r : best));
-    return top.color;
-  }
-  if (ownerId && member.userId === ownerId) return OWNER_NAME_COLOR;
-  return null;
+/** The member's name colour as the member list paints it (`memberNameColor`), in hex for the badge tint. */
+function spaceNameColor(member: MemberWithUser, space: TaggedSpace | undefined): string | null {
+  return memberNameColor(member, space, OWNER_NAME_COLOR) ?? null;
 }
 
 function fromDmUser(user: User, origin: string): ChannelUser {
   return { userId: user.id, user, origin, member: null, nameColor: null };
 }
 
-function fromSpaceMember(member: MemberWithUser, ownerId: string | null, origin: string): ChannelUser {
-  return { userId: member.userId, user: member.user, origin, member, nameColor: spaceNameColor(member, ownerId) };
+function fromSpaceMember(member: MemberWithUser, space: TaggedSpace | undefined, origin: string): ChannelUser {
+  return { userId: member.userId, user: member.user, origin, member, nameColor: spaceNameColor(member, space) };
 }
 
 function findChannelUser(
@@ -128,7 +125,7 @@ function userInRoster(roster: ChannelRoster, userId: string): ChannelUser | null
   }
   if (roster.kind === 'space') {
     const member = roster.members.find((m) => m.userId === userId);
-    return member ? fromSpaceMember(member, roster.ownerId, roster.origin) : null;
+    return member ? fromSpaceMember(member, roster.space, roster.origin) : null;
   }
   return null;
 }
@@ -144,7 +141,7 @@ function channelCandidates(
     return roster.people.filter((u) => !isMine(u, roster.origin, self)).map((u) => fromDmUser(u, roster.origin));
   }
   if (roster.kind === 'space') {
-    return roster.members.map((m) => fromSpaceMember(m, roster.ownerId, roster.origin));
+    return roster.members.map((m) => fromSpaceMember(m, roster.space, roster.origin));
   }
   return [];
 }

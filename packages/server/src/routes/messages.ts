@@ -16,7 +16,8 @@ import {
 } from '@backspace/shared';
 import { sanitizeUser } from '../utils/sanitize.js';
 import { userWrittenMessages } from '../db/userWrittenMessages.js';
-import { addsMassMention, hasMassMention, massMentionFields } from '@backspace/shared/src/mentions.js';
+import { massMentionFields } from '@backspace/shared/src/mentions.js';
+import { massMentionRefused } from '../utils/massMentionGate.js';
 import { deleteAttachmentFiles } from '../utils/fileCleanup.js';
 import { sendError } from '../utils/httpErrors.js';
 import { parseHistoryPage, selectHistoryPage, markHistoryPageHonoured } from '../utils/messagePaging.js';
@@ -355,8 +356,9 @@ export async function messageRoutes(app: FastifyInstance): Promise<void> {
     }
 
     // @everyone, @here and role mentions alert many people; only MENTION_EVERYONE
-    // may send them (permissions.md, "Mass mentions").
-    if (hasMassMention(content) && !hasPermission(request.userId, spaceId, PermissionBits.MENTION_EVERYONE, id)) {
+    // may send them, apart from roles the space made mentionable
+    // (permissions.md, "Mass mentions").
+    if (massMentionRefused(request.userId, spaceId, id, content)) {
       return sendError(reply, 403, 'missing_permission', { permission: 'MENTION_EVERYONE' });
     }
 
@@ -475,8 +477,7 @@ export async function messageRoutes(app: FastifyInstance): Promise<void> {
 
     // An edit that adds a mass mention needs the same permission as sending
     // one. Keeping the ones the message already has does not.
-    const mentionSpaceId = getChannelSpaceId(message.channelId);
-    if (addsMassMention(message.content, content) && (!mentionSpaceId || !hasPermission(request.userId, mentionSpaceId, PermissionBits.MENTION_EVERYONE, message.channelId))) {
+    if (massMentionRefused(request.userId, getChannelSpaceId(message.channelId), message.channelId, content, message.content)) {
       return sendError(reply, 403, 'missing_permission', { permission: 'MENTION_EVERYONE' });
     }
 

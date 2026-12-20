@@ -1,6 +1,6 @@
 import React, { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { MemberWithUser, Activity } from '@backspace/shared';
+import type { MemberWithUser, Activity, Space } from '@backspace/shared';
 import { useFormatters } from '../../i18n/formatters';
 import { useSpaceStore } from '../../stores/spaceStore';
 import { useActivityStore, activitiesFor } from '../../stores/activityStore';
@@ -14,7 +14,8 @@ import { useCanonicalUserView } from '../../utils/userViewLookup';
 import { MobileScreenHeader } from './MobileScreenHeader';
 import { OwnerTitleHeading } from './OwnerTitleHeading';
 import { useDelayedLoading } from '../../hooks/useDelayedLoading';
-import { groupMembers, memberNameColor, type MemberGroupKind } from '../../utils/memberGroups';
+import { groupMembers, memberNameColor, memberShowsCrown, type MemberGroupKind } from '../../utils/memberGroups';
+import { OwnerCrown } from '../ui/OwnerCrown';
 
 function MobileMemberRow({
   member,
@@ -23,6 +24,7 @@ function MobileMemberRow({
   activities,
   isRichActivity,
   accentClass,
+  crownSpace,
   onClickMember,
 }: {
   member: MemberWithUser;
@@ -31,6 +33,8 @@ function MobileMemberRow({
   activities: Activity[];
   isRichActivity: boolean;
   accentClass: string;
+  /** The member's space when a crown goes beside their name (`memberShowsCrown`), else undefined. */
+  crownSpace: Pick<Space, 'ownerTitle'> | undefined;
   onClickMember: (member: MemberWithUser) => void;
 }) {
   const origin = useSpaceOrigin(member.spaceId);
@@ -55,12 +59,15 @@ function MobileMemberRow({
         user={canonical}
       />
       <div className="flex-1 min-w-0">
-        <span
-          className={`text-[13.5px] leading-[1.2] font-medium truncate ${colorStyle ? (isOffline ? 'opacity-60' : '') : (isOffline ? 'text-txt-tertiary' : 'text-txt-primary')}`}
-          style={colorStyle}
-        >
-          {displayName}
-        </span>
+        <div className="flex items-center gap-1 min-w-0">
+          <span
+            className={`min-w-0 text-[13.5px] leading-[1.2] font-medium truncate ${colorStyle ? (isOffline ? 'opacity-60' : '') : (isOffline ? 'text-txt-tertiary' : 'text-txt-primary')}`}
+            style={colorStyle}
+          >
+            {displayName}
+          </span>
+          {crownSpace && <OwnerCrown space={crownSpace} dimmed={isOffline} />}
+        </div>
         {!isOffline && isFederationGlobeApplicable(canonical) && (
           <div className="text-[10px] leading-[1.3] text-txt-tertiary truncate opacity-60">@{parseFederatedUsername(canonical.username).domain}</div>
         )}
@@ -92,19 +99,18 @@ export function MobileMembersScreen({ params }: MobileMembersScreenProps) {
   const spaceId = params?.spaceId || currentSpaceId;
   const space = spaces.find(s => s.id === spaceId);
   const spaceOrigin = space?._instanceOrigin ?? '';
-  const ownerId = space?.ownerId;
 
   // Mirror desktop MemberSidebar's `showMemberSkeleton`: gate the skeleton
   // behind useDelayedLoading so cached / fast loads don't flash the placeholder.
   const isLoadingSpace = !!loadingSpaceId && loadingSpaceId === spaceId;
   const showMemberSkeleton = useDelayedLoading(isLoadingSpace);
 
-  const { groups: roleGroups, offline: offlineMembers } = useMemo(() => groupMembers(members, ownerId), [members, ownerId]);
+  const { groups: roleGroups, offline: offlineMembers } = useMemo(() => groupMembers(members, space), [members, space]);
 
   const totalCount = members.length;
 
   const getMemberColor = (member: MemberWithUser): React.CSSProperties | undefined => {
-    const color = memberNameColor(member, ownerId);
+    const color = memberNameColor(member, space);
     return color ? { color } : undefined;
   };
 
@@ -136,6 +142,7 @@ export function MobileMembersScreen({ params }: MobileMembersScreenProps) {
         activities={activities}
         isRichActivity={isRichActivity}
         accentClass={accentClass}
+        crownSpace={memberShowsCrown(member, space) ? space : undefined}
         onClickMember={handleMemberClick}
       />
     );

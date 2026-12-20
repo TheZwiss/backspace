@@ -94,7 +94,8 @@
       "named_one": "{{names}} is typing",
       "named_other": "{{names}} are typing",
       "several": "Several people are typing"
-    }
+    },
+    "mentionRoles": "Roles"
   },
   "menu": {
     "saveImage": "Save Image",

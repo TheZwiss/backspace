@@ -1230,6 +1230,7 @@ export const useSpaceStore = create<SpaceState>((set, get) => ({
       avatarColor: s.avatarColor ?? null,
       ownerId: s.ownerId,
       ownerTitle: s.ownerTitle,
+      ownerDisplay: s.ownerDisplay,
       inviteCode: s.inviteCode,
       visibility: s.visibility ?? 'private' as const,
       directoryListed: s.directoryListed ?? false,
@@ -1351,6 +1352,7 @@ export const useSpaceStore = create<SpaceState>((set, get) => ({
       avatarColor: space.avatarColor ?? null,
       ownerId: space.ownerId,
       ownerTitle: space.ownerTitle,
+      ownerDisplay: space.ownerDisplay,
       inviteCode: space.inviteCode,
       visibility: space.visibility,
       directoryListed: space.directoryListed ?? false,
@@ -1520,9 +1522,19 @@ export function useIsDmChannel(channelId: string): boolean | undefined {
 }
 
 /**
- * Returns the instance origin for a given channel ID.
- * '' = home instance, 'https://...' = remote instance.
+ * The space a channel belongs to, as the channel's own instance serves it
+ * (matched by id and origin). Undefined for a DM and an unknown channel.
  */
+export function selectChannelSpace(
+  state: Pick<SpaceState, 'spaces' | 'channelToSpaceMap' | 'channelOriginMap'>,
+  channelId: string,
+): TaggedSpace | undefined {
+  const spaceId = state.channelToSpaceMap.get(channelId);
+  if (spaceId === undefined) return undefined;
+  const origin = state.channelOriginMap.get(channelId) ?? '';
+  return state.spaces.find((s) => s.id === spaceId && (s._instanceOrigin ?? '') === origin);
+}
+
 /**
  * The viewer's role ids in the space a channel belongs to, as the space's own
  * instance lists them (`TaggedSpace.myRoleIds`). Undefined for a DM, and for
@@ -1532,12 +1544,25 @@ export function selectMyRoleIdsInChannel(
   state: Pick<SpaceState, 'spaces' | 'channelToSpaceMap' | 'channelOriginMap'>,
   channelId: string,
 ): readonly string[] | undefined {
-  const spaceId = state.channelToSpaceMap.get(channelId);
-  if (spaceId === undefined) return undefined;
-  const origin = state.channelOriginMap.get(channelId) ?? '';
-  return state.spaces.find((s) => s.id === spaceId && (s._instanceOrigin ?? '') === origin)?.myRoleIds;
+  return selectChannelSpace(state, channelId)?.myRoleIds;
 }
 
+/**
+ * Whether the viewer owns the space a channel belongs to, by their id on the
+ * space's own instance. False for a DM and an unknown channel.
+ */
+export function selectOwnsChannelSpace(
+  state: Pick<SpaceState, 'spaces' | 'channelToSpaceMap' | 'channelOriginMap'>,
+  channelId: string,
+): boolean {
+  const space = selectChannelSpace(state, channelId);
+  return space !== undefined && space.ownerId === getMyUserIdForOrigin(space._instanceOrigin ?? '');
+}
+
+/**
+ * Returns the instance origin for a given channel ID.
+ * '' = home instance, 'https://...' = remote instance.
+ */
 export function getChannelOrigin(channelId: string): string {
   return useSpaceStore.getState().channelOriginMap.get(channelId) ?? '';
 }

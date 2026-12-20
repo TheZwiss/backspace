@@ -183,6 +183,7 @@ export const ERROR_MESSAGES: Record<ErrorCode, string> = {
   sticker_name_invalid: 'Sticker names can be 1 to {{max}} characters on one line, with at least one visible character and no control characters.',
   // spaces
   space_owner_title_invalid: 'Owner titles can be 1 to {{max}} characters on one line, with at least one visible character and no control characters.',
+  space_owner_display_invalid: 'Owner display settings take true or false for each switch, and a #rrggbb colour or null for the colour.',
   member_nickname_invalid: 'Nicknames can be at most {{max}} characters on one line, with at least one visible character and no control characters.',
   space_name_required: 'Space name is required',
   space_name_length: 'Space name must be between {{min}} and {{max}} characters',
@@ -200,6 +201,8 @@ export const ERROR_MESSAGES: Record<ErrorCode, string> = {
   member_not_found: 'Member not found',
   role_not_in_space: 'Role {{roleId}} does not belong to this space',
   everyone_role_not_assignable: '@everyone role is implicit and cannot be assigned',
+  everyone_role_not_mentionable: '@everyone is mentioned by keyword and cannot be marked mentionable',
+  everyone_role_not_hoistable: '@everyone holds every member and cannot be listed as a separate group',
   member_update_failed: 'Failed to update member',
   space_owner_cannot_leave: 'Space owner cannot leave. Transfer ownership or delete the space.',
   cannot_target_owner: 'The space owner cannot be removed or banned',

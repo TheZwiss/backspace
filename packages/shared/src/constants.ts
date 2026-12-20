@@ -163,3 +163,39 @@ export function normalizeOwnerTitle(value: unknown): string | null | undefined {
   if (trimmed.length === 0 || trimmed.length > MAX_OWNER_TITLE_LENGTH) return undefined;
   return isVisibleSingleLine(trimmed) ? trimmed : undefined;
 }
+
+const OWNER_COLOR = /^#[0-9a-fA-F]{6}$/;
+const OWNER_DISPLAY_FLAGS = ['hoisted', 'colorOverridesRoles', 'crown', 'mentionable'] as const;
+
+/**
+ * The owner display change a `PATCH /api/spaces/:id` body's `ownerDisplay`
+ * asks for (`OwnerDisplay` in types.ts), or `undefined` when it is not one:
+ * an object with at least one known field, each flag a boolean and `color` a
+ * `#rrggbb` string (stored lowercase) or null for the default. Unknown fields
+ * are refused rather than ignored, so a typo never reads as a saved setting.
+ */
+export function normalizeOwnerDisplayPatch(value: unknown): Partial<{
+  hoisted: boolean;
+  color: string | null;
+  colorOverridesRoles: boolean;
+  crown: boolean;
+  mentionable: boolean;
+}> | undefined {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined;
+  const entries = Object.entries(value as Record<string, unknown>);
+  if (entries.length === 0) return undefined;
+  const patch: ReturnType<typeof normalizeOwnerDisplayPatch> & object = {};
+  for (const [key, field] of entries) {
+    if (key === 'color') {
+      if (field === null) patch.color = null;
+      else if (typeof field === 'string' && OWNER_COLOR.test(field)) patch.color = field.toLowerCase();
+      else return undefined;
+    } else if ((OWNER_DISPLAY_FLAGS as readonly string[]).includes(key)) {
+      if (typeof field !== 'boolean') return undefined;
+      patch[key as (typeof OWNER_DISPLAY_FLAGS)[number]] = field;
+    } else {
+      return undefined;
+    }
+  }
+  return patch;
+}

@@ -97,7 +97,8 @@
       "named_many": "{{names}} estão digitando",
       "named_other": "{{names}} estão digitando",
       "several": "Várias pessoas estão digitando"
-    }
+    },
+    "mentionRoles": "Cargos"
   },
   "menu": {
     "saveImage": "Salvar imagem",

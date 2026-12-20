@@ -136,12 +136,45 @@ export interface Space {
    * client reads it through `ownerGroupTitle` and `hostKeepsOwnerTitle`.
    */
   ownerTitle: string | null;
+  /**
+   * How the member list, messages and profiles show the owner. Set by the
+   * owner alone and reset on an ownership transfer, like `ownerTitle`. Absent
+   * from instances before the setting; the client reads it through
+   * `ownerDisplayOf`, which falls back to `DEFAULT_OWNER_DISPLAY`.
+   */
+  ownerDisplay?: OwnerDisplay;
   inviteCode: string | null;
   visibility: SpaceVisibility;
   directoryListed: boolean;
   description: string | null;
   createdAt: number;
 }
+
+/**
+ * The owner group's display settings (docs/systems/spaces.md, "Owner
+ * display"). The owner can hold roles; these say how they are shown next to
+ * them. None of it changes a permission: the owner holds every bit.
+ */
+export interface OwnerDisplay {
+  /** Listed in their own group at the top of the member list; otherwise under their top role, like anyone else. */
+  hoisted: boolean;
+  /** The owner's name colour (`#rrggbb`), or null for the default rose. */
+  color: string | null;
+  /** Whether the owner's colour wins over the colour of their top role. Without a role, the owner's colour applies anyway. */
+  colorOverridesRoles: boolean;
+  /** A crown beside the owner's name in the member list. */
+  crown: boolean;
+  /** Whether any member may mention the owner group (`<@&owner>`); MENTION_EVERYONE holders always may. */
+  mentionable: boolean;
+}
+
+export const DEFAULT_OWNER_DISPLAY: Readonly<OwnerDisplay> = Object.freeze({
+  hoisted: true,
+  color: null,
+  colorOverridesRoles: false,
+  crown: false,
+  mentionable: false,
+});
 
 export interface InvitePreview {
   spaceId: string;
@@ -257,6 +290,20 @@ export interface Role {
   position: number;
   permissions?: string; // BigInt decimal string (bitwise)
   isEveryone?: boolean; // UI hint: true when role.id === space.id
+  /**
+   * Whether any member who can send in a channel may mention the role
+   * (`<@&id>`); without it only MENTION_EVERYONE holders may. Always false on
+   * @everyone, which is mentioned by keyword. Absent from instances before
+   * the setting, where every role mention needs MENTION_EVERYONE.
+   */
+  mentionable?: boolean;
+  /**
+   * Whether the role's holders are listed in their own group in the member
+   * list: a member goes under their highest role that is (`memberGroup`).
+   * Always false on @everyone. Absent from instances before the setting,
+   * where every role groups its holders.
+   */
+  hoisted?: boolean;
   createdAt: number;
 }
 
@@ -479,9 +526,10 @@ export interface Message {
   /**
    * Space channel messages only, set by the instance hosting the space
    * (`massMentionFields` in `mentions.ts`): the content has `@everyone` or
-   * `@here`, and the role ids it mentions. That instance stores a new mass
-   * mention only from an author holding MENTION_EVERYONE, so a client alerts
-   * on mass mentions from these fields alone. Absent from instances before
+   * `@here`, and the role ids it mentions (`OWNER_MENTION_ID` for the owner
+   * group). That instance stores a new mass mention only from an author
+   * holding MENTION_EVERYONE, or a mention of a role marked mentionable, so a
+   * client alerts on mass mentions from these fields alone. Absent from instances before
    * MENTION_EVERYONE, whose mass mentions therefore never alert.
    */
   mentionEveryone?: boolean;
@@ -888,6 +936,8 @@ export interface UpdateChannelRequest {
 
 export interface UpdateSpaceRequest {
   ownerTitle?: string | null;
+  /** Owner only, like `ownerTitle`. Any subset of the fields; `color` null resets to the default. */
+  ownerDisplay?: Partial<OwnerDisplay>;
   name?: string;
   icon?: string;
   banner?: string;

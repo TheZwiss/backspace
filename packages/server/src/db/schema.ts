@@ -72,6 +72,13 @@ export const spaces = sqliteTable('spaces', {
   avatarColor: text('avatar_color'),
   ownerId: text('owner_id').notNull().references(() => users.id),
   ownerTitle: text('owner_title'),
+  // Owner display (OwnerDisplay in shared/src/types.ts), set by the owner
+  // alone and reset to these defaults on an ownership transfer.
+  ownerHoisted: integer('owner_hoisted').notNull().default(1),
+  ownerColor: text('owner_color'),
+  ownerColorOverride: integer('owner_color_override').notNull().default(0),
+  ownerCrown: integer('owner_crown').notNull().default(0),
+  ownerMentionable: integer('owner_mentionable').notNull().default(0),
   inviteCode: text('invite_code').unique(),
   visibility: text('visibility').default('private'),
   directoryListed: integer('directory_listed').notNull().default(0),
@@ -294,6 +301,12 @@ export const roles = sqliteTable('roles', {
   color: text('color').default('#b9bbbe'),
   position: integer('position').default(0),
   permissions: text('permissions'), // JSON string of permission keys
+  // Any member may mention the role; otherwise only MENTION_EVERYONE holders.
+  mentionable: integer('mentionable').notNull().default(0),
+  // Its holders get their own group in the member list. The column default
+  // keeps the roles that existed before the setting shown; a role created
+  // through the API starts hidden (POST /api/spaces/:id/roles writes 0).
+  hoisted: integer('hoisted').notNull().default(1),
   createdAt: integer('created_at').notNull(),
 }, (table) => ({
   spaceIdx: index('idx_roles_space_id').on(table.spaceId),

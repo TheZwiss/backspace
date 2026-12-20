@@ -188,11 +188,48 @@ describe('space member nickname and roles', () => {
     expect(stored().nickname).toBeNull();
   });
 
-  it('keeps self/owner role protections and fails for absent members', async () => {
-    expect((await update({ roleIds: [] }, 'owner')).statusCode).toBe(400);
+  it('lets the owner set their own roles, which change none of their permissions', async () => {
+    const response = await update({ roleIds: ['manager-role'] }, 'owner');
+    expect(response.statusCode).toBe(200);
+    expect(response.json().roles.map((r: { id: string }) => r.id)).toEqual(['manager-role']);
+    expect((await update({ roleIds: [] }, 'owner')).statusCode).toBe(200);
+  });
+
+  const seedCosmeticRole = () => testDb.insert(schema.roles)
+    .values({ id: 'vip-role', spaceId: 'space', name: 'VIP', permissions: '0', position: 1, createdAt: 1 }).run();
+
+  it('opens the owner\'s roles to MANAGE_ROLES holders, within their own rank', async () => {
+    seedCosmeticRole();
     currentUserId = 'moderator';
-    expect((await update({ roleIds: [] }, 'owner')).statusCode).toBe(403);
+    // vip-role (1) sits below the moderator's top role (2); mod-role does not.
+    expect((await update({ roleIds: ['vip-role'] }, 'owner')).statusCode).toBe(200);
+    const above = await update({ roleIds: ['vip-role', 'mod-role'] }, 'owner');
+    expect(above.statusCode).toBe(403);
+    expect(above.json().code).toBe('role_hierarchy');
+    // Roles only: the owner's nickname stays theirs.
+    expect((await update({ nickname: 'Boss' }, 'owner')).statusCode).toBe(403);
+    // Without MANAGE_ROLES, the owner's roles are closed like anyone's.
+    currentUserId = 'manager';
+    expect((await update({ roleIds: [] }, 'owner')).json().code).toBe('missing_permission');
+  });
+
+  it('keeps own-role protection for everyone but the owner, and fails for absent members', async () => {
+    currentUserId = 'moderator';
+    const self = await update({ roleIds: [] }, 'moderator');
+    expect(self.statusCode).toBe(400);
+    expect(self.json().code).toBe('cannot_change_own_roles');
     expect((await update({ roleIds: [] }, 'outsider')).statusCode).toBe(404);
+  });
+
+  it('applies the same owner rules to the single-role routes', async () => {
+    seedCosmeticRole();
+    const own = await app.inject({ method: 'POST', url: '/api/spaces/space/members/owner/roles', payload: { roleId: 'mod-role' } });
+    expect(own.statusCode).toBe(200);
+    currentUserId = 'moderator';
+    expect((await app.inject({ method: 'POST', url: '/api/spaces/space/members/owner/roles', payload: { roleId: 'vip-role' } })).statusCode).toBe(200);
+    expect((await app.inject({ method: 'DELETE', url: '/api/spaces/space/members/owner/roles/mod-role' })).json().code).toBe('role_hierarchy');
+    expect((await app.inject({ method: 'DELETE', url: '/api/spaces/space/members/owner/roles/vip-role' })).statusCode).toBe(200);
+    expect((await app.inject({ method: 'DELETE', url: '/api/spaces/space/members/moderator/roles/mod-role' })).json().code).toBe('cannot_change_own_roles');
   });
   it.each(['null', '[]', '1', '"invalid"', '{}'])('rejects malformed or empty patches %s without writes', async payload => {
     const response = await app.inject({ method: 'PATCH', url: '/api/spaces/space/members/member',

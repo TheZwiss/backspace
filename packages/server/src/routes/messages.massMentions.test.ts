@@ -189,3 +189,57 @@ describe('system messages carry no mass mention stamps', () => {
     expect(history.json()).toEqual([expect.objectContaining({ id, type: 'system', mentionEveryone: false, mentionRoleIds: [] })]);
   });
 });
+
+describe('mentionable roles and the owner group', () => {
+  function seedRole(id: string, spaceId: string, mentionable: boolean): void {
+    if (spaceId !== SPACE && !testDb.select().from(schema.spaces).where(eq(schema.spaces.id, spaceId)).get()) {
+      testDb.insert(schema.spaces).values({ id: spaceId, name: spaceId, ownerId: 'owner', createdAt: NOW }).run();
+    }
+    testDb.insert(schema.roles).values({ id, spaceId, name: id, permissions: '0', position: 1, mentionable: mentionable ? 1 : 0, createdAt: NOW }).run();
+  }
+
+  it('lets any member mention a mentionable role over REST and WS, and stamps it', async () => {
+    seedRole('open', SPACE, true);
+    const res = await app.inject({ method: 'POST', url: '/api/channels/' + CHANNEL + '/messages', payload: { content: 'hey <@&open>' } });
+    expect(res.statusCode).toBe(201);
+    expect(res.json()).toMatchObject({ mentionEveryone: false, mentionRoleIds: ['open'] });
+    await ws({ type: 'message_create', channelId: CHANNEL, content: '<@&open> again' });
+    expect(testDb.select().from(schema.messages).all()).toHaveLength(2);
+  });
+
+  it('still needs the bit for a role that is not mentionable, from another space, or @everyone itself', async () => {
+    seedRole('open', SPACE, true);
+    seedRole('closed', SPACE, false);
+    seedRole('elsewhere', 'other-space', true);
+    // @everyone's row cannot be made mentionable through the API; a stray flag in the database does not open it either.
+    testDb.update(schema.roles).set({ mentionable: 1 }).where(eq(schema.roles.id, SPACE)).run();
+    for (const content of ['<@&open> <@&closed>', '<@&elsewhere>', '<@&' + SPACE + '>', '<@&open> @here']) {
+      const res = await app.inject({ method: 'POST', url: '/api/channels/' + CHANNEL + '/messages', payload: { content } });
+      expect(res.statusCode, content).toBe(403);
+    }
+    expect(testDb.select().from(schema.messages).all()).toEqual([]);
+  });
+
+  it('opens the owner group mention only when the owner made it mentionable', async () => {
+    const refused = await app.inject({ method: 'POST', url: '/api/channels/' + CHANNEL + '/messages', payload: { content: '<@&owner> help' } });
+    expect(refused.statusCode).toBe(403);
+    testDb.update(schema.spaces).set({ ownerMentionable: 1 }).where(eq(schema.spaces.id, SPACE)).run();
+    const allowed = await app.inject({ method: 'POST', url: '/api/channels/' + CHANNEL + '/messages', payload: { content: '<@&owner> help' } });
+    expect(allowed.statusCode).toBe(201);
+    expect(allowed.json()).toMatchObject({ mentionRoleIds: ['owner'] });
+  });
+
+  it('lets an edit add a mentionable role but not a closed one', async () => {
+    seedRole('open', SPACE, true);
+    seedRole('closed', SPACE, false);
+    const id = seedMessage();
+    const added = await app.inject({ method: 'PATCH', url: '/api/messages/' + id, payload: { content: 'before <@&open>' } });
+    expect(added.statusCode).toBe(200);
+    await ws({ type: 'message_edit', messageId: id, content: 'before <@&open> <@&closed>' });
+    expect(testDb.select().from(schema.messages).get()?.content).toBe('before <@&open>');
+    // A role that stopped being mentionable can stay in the text an edit keeps.
+    testDb.update(schema.roles).set({ mentionable: 0 }).where(eq(schema.roles.id, 'open')).run();
+    const kept = await app.inject({ method: 'PATCH', url: '/api/messages/' + id, payload: { content: 'after <@&open>' } });
+    expect(kept.statusCode).toBe(200);
+  });
+});

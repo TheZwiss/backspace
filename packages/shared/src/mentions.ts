@@ -7,6 +7,8 @@
 //
 //   <@userId>   one user
 //   <@&roleId>  every member holding the role
+//   <@&owner>   the space's owner (`OWNER_MENTION_ID`), named by the owner
+//               group's title. No role has this id: role ids are snowflakes.
 //   @everyone   every member who can see the channel
 //   @here       the same audience as @everyone. Backspace has no "online
 //               only" audience at alert time; each recipient's own settings
@@ -78,35 +80,50 @@ export function parseMentions(content: string | null | undefined): ParsedMention
   return result;
 }
 
-/** Whether content carries a mass mention (`@everyone`, `@here` or a role), the kind gated by MENTION_EVERYONE. */
-export function hasMassMention(content: string | null | undefined): boolean {
-  const parsed = parseMentions(content);
-  return parsed.everyone || parsed.roleIds.size > 0;
-}
+/**
+ * The role-token id that mentions a space's owner (`<@&owner>`). The owner
+ * group is not a role row, so it takes a reserved id no role can have: role
+ * ids are numeric snowflakes. The token rides the role path everywhere (scan,
+ * stamp in `mentionRoleIds`, suppression by `suppressRoles`), and a reader who
+ * owns the space counts as holding it.
+ */
+export const OWNER_MENTION_ID = 'owner';
 
 /**
- * Whether an edit from `before` to `after` adds a mass mention: `@everyone` /
- * `@here` where there was none, or a role token the old text did not have.
- * An edit that keeps the mass mentions a message already had is not one, so a
- * member who lost MENTION_EVERYONE, or who wrote `@everyone` before the
- * permission existed, can still correct the rest of the text.
+ * Whether sending `after` needs MENTION_EVERYONE: it has `@everyone` /
+ * `@here`, or a role token whose id is not in `freelyMentionable` (the
+ * space's roles marked mentionable, and `OWNER_MENTION_ID` when the owner
+ * group is). Without `before` the whole content counts, as a new message
+ * does. With `before` (an edit), only mass mentions the old text did not have
+ * count, so a member who lost the permission, or whose role stopped being
+ * mentionable, can still correct the rest of the text.
  */
-export function addsMassMention(before: string | null | undefined, after: string | null | undefined): boolean {
-  const old = parseMentions(before);
+export function requiresMentionEveryone(
+  after: string | null | undefined,
+  freelyMentionable: ReadonlySet<string>,
+  before?: string | null,
+): boolean {
   const next = parseMentions(after);
+  const old = parseMentions(before);
   if (next.everyone && !old.everyone) return true;
   for (const roleId of next.roleIds) {
-    if (!old.roleIds.has(roleId)) return true;
+    if (!old.roleIds.has(roleId) && !freelyMentionable.has(roleId)) return true;
   }
   return false;
+}
+
+/** Whether `content` has a role token, the one mass mention the space's own settings can open to every member. */
+export function hasRoleMention(content: string | null | undefined): boolean {
+  return parseMentions(content).roleIds.size > 0;
 }
 
 /**
  * The mass mention fields the instance hosting a space puts on each of its
  * channel messages (`Message.mentionEveryone`, `Message.mentionRoleIds`). The
  * instance stores a new mass mention only from an author who holds
- * MENTION_EVERYONE there, so the fields say the mention is one the space
- * allows. Clients alert on mass mentions only from these fields, never from
+ * MENTION_EVERYONE there, or a role mention of a role the space made
+ * mentionable (`requiresMentionEveryone`), so the fields say the mention is
+ * one the space allows. Clients alert on mass mentions only from these fields, never from
  * the text: a space on an instance that does not check the permission sends
  * no fields, and its `@everyone` stays text there.
  */

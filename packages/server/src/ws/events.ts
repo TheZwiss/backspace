@@ -1,6 +1,5 @@
 import { handleChannelPoke } from './channelPoke.js';
 import type { WebSocket } from 'ws';
-import { addsMassMention, hasMassMention } from '@backspace/shared/src/mentions.js';
 import { eq, inArray, and } from 'drizzle-orm';
 import { getDb, schema } from '../db/index.js';
 import { generateSnowflake } from '../utils/snowflake.js';
@@ -9,6 +8,7 @@ import type { VoiceRoom, DmRoomMeta, SpaceRoomMeta, FederatedCallEntry } from '.
 import { isMember, getChannelSpaceId, isDmMember, isDeadOneOnOne, hasPermission, computePermissions, PermissionBits } from '../utils/permissions.js';
 import { broadcastDmMessage, getDmMessageWithUser, reopenForClosedMembers } from '../routes/dm.js';
 import { fetchReplyToMessages, isReplyTargetInChannel, storedMassMentionFields } from '../routes/messages.js';
+import { massMentionRefused } from '../utils/massMentionGate.js';
 import { MAX_MESSAGE_LENGTH, isChosenUserStatus, type MessageWithUser, type Attachment, type DmMessageWithUser, type Embed, type ServerEvent, type DmCallUndeliverableFailure, type DmCallUndeliverableReason } from '@backspace/shared';
 import type { CallRelayResult, CallFanoutFailure } from '../utils/federationOutbox.js';
 import { mapCallReasonToEventReason } from '../utils/federationOutbox.js';
@@ -278,7 +278,7 @@ function handleMessageCreate(event: Record<string, unknown>, userId: string): vo
     return;
   }
 
-  if (hasMassMention(content) && !hasPermission(userId, spaceId, PermissionBits.MENTION_EVERYONE, channelId)) {
+  if (massMentionRefused(userId, spaceId, channelId, content)) {
     sendMissingMentionEveryone(userId);
     return;
   }
@@ -355,9 +355,9 @@ function handleMessageEdit(event: Record<string, unknown>, userId: string): void
   }
 
   // The same rule as PATCH /api/messages/:id: adding a mass mention needs
-  // MENTION_EVERYONE, keeping one the message already has does not.
-  const mentionSpaceId = getChannelSpaceId(message.channelId);
-  if (addsMassMention(message.content, content) && (!mentionSpaceId || !hasPermission(userId, mentionSpaceId, PermissionBits.MENTION_EVERYONE, message.channelId))) {
+  // MENTION_EVERYONE (unless it names a mentionable role), keeping one the
+  // message already has does not.
+  if (massMentionRefused(userId, getChannelSpaceId(message.channelId), message.channelId, content, message.content)) {
     sendMissingMentionEveryone(userId);
     return;
   }

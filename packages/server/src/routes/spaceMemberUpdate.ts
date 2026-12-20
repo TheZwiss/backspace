@@ -2,7 +2,7 @@ import type { MemberWithUser, UpdateMemberRequest } from '@backspace/shared';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { and, eq } from 'drizzle-orm';
 import { MAX_MEMBER_NICKNAME_LENGTH, normalizeMemberNickname } from '@backspace/shared/src/constants.js';
-import { canActOnMember, canManageRoleAt, roleBitsChangeRefusal, stringToPermissions, type HeldBitsRefusal } from '@backspace/shared/src/permissions.js';
+import { canActOnMember, canEditRolesOf, canManageRoleAt, roleBitsChangeRefusal, stringToPermissions, type HeldBitsRefusal } from '@backspace/shared/src/permissions.js';
 import { getDb, schema } from '../db/index.js';
 import { authenticate } from '../utils/auth.js';
 import { sendError } from '../utils/httpErrors.js';
@@ -36,12 +36,11 @@ function validateRoleUpdate(context: MemberUpdateContext, roleIds: unknown): rol
     sendError(reply, 403, 'missing_permission', { permission: 'MANAGE_ROLES' });
     return false;
   }
-  if (targetId === actorId) {
+  // Only the owner changes their own roles; the owner's roles are open to any
+  // MANAGE_ROLES holder (`canEditRolesOf`). Either way a role changes none of
+  // the owner's permissions.
+  if (targetId === actorId && actorId !== ownerId) {
     sendError(reply, 400, 'cannot_change_own_roles');
-    return false;
-  }
-  if (targetId === ownerId) {
-    sendError(reply, 403, 'space_owner_only');
     return false;
   }
   if (!Array.isArray(roleIds) || roleIds.some((id) => typeof id !== 'string') || new Set(roleIds).size !== roleIds.length) {
@@ -62,10 +61,11 @@ function validateRoleUpdate(context: MemberUpdateContext, roleIds: unknown): rol
     }
   }
 
-  // Role hierarchy: the member must rank below the actor, and every role
-  // this request adds or removes must sit below the actor's top role.
+  // Role hierarchy: the member must rank below the actor (the owner aside),
+  // and every role this request adds or removes must sit below the actor's
+  // top role.
   const actorStanding = getHierarchyStanding(spaceId, actorId);
-  if (!canActOnMember(actorStanding, getHierarchyStanding(spaceId, targetId))) {
+  if (!canEditRolesOf(actorStanding, getHierarchyStanding(spaceId, targetId), targetId === actorId)) {
     sendError(reply, 403, 'role_hierarchy');
     return false;
   }

@@ -94,7 +94,8 @@
       "named_one": "{{names}} schreibt",
       "named_other": "{{names}} schreiben",
       "several": "Mehrere Personen schreiben"
-    }
+    },
+    "mentionRoles": "Rollen"
   },
   "menu": {
     "saveImage": "Bild speichern",

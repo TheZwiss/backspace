@@ -147,6 +147,8 @@ export interface RoleUpdateBody {
   below?: string;
   permissions?: string;
   permissionsVersion?: string;
+  mentionable?: boolean;
+  hoisted?: boolean;
 }
 
 /** The `?version=` of an override delete, or nothing when there is no version to send. */
@@ -358,7 +360,7 @@ export class BackspaceApiClient {
   };
 
   readonly roles: {
-    create: (spaceId: string, data: { name: string; color?: string; permissions?: string }) => Promise<Role>;
+    create: (spaceId: string, data: { name: string; color?: string; permissions?: string; mentionable?: boolean; hoisted?: boolean }) => Promise<Role>;
     update: (spaceId: string, roleId: string, data: RoleUpdateBody) => Promise<Role>;
     delete: (spaceId: string, roleId: string) => Promise<{ success: boolean }>;
   };
@@ -779,7 +781,7 @@ export class BackspaceApiClient {
     };
 
     this.roles = {
-      create: (spaceId: string, data: { name: string; color?: string; permissions?: string }) =>
+      create: (spaceId: string, data: { name: string; color?: string; permissions?: string; mentionable?: boolean; hoisted?: boolean }) =>
         request<Role>('POST', `/spaces/${spaceId}/roles`, data),
       update: (spaceId: string, roleId: string, data: RoleUpdateBody) =>
         request<Role>('PATCH', `/spaces/${spaceId}/roles/${roleId}`, data),

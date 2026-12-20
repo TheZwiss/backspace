@@ -113,10 +113,10 @@ describe('UserProfilePopout: Edit Roles', () => {
     expect(editRoles()).toBeNull();
   });
 
-  it('is not offered for the owner', () => {
+  it('is offered for the owner, whose roles change none of their permissions', () => {
     seed();
     renderCard('owner');
-    expect(editRoles()).toBeNull();
+    expect(editRoles()).not.toBeNull();
   });
 
   it('is not offered for a member of the same rank', () => {
