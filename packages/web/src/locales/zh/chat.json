@@ -1,5 +1,6 @@
 {
   "message": {
+    "webhook": "Webhook",
     "edit": {
       "hint": "按 Esc <cancel>取消</cancel> • 按 Enter <save>保存</save>"
     },

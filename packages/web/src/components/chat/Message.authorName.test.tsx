@@ -116,6 +116,19 @@ describe('Message author names in a space', () => {
     useSpaceStore.setState({ currentSpaceId: null, members: [] });
   });
 
+  it('marks a webhook in the row and reply without offering a member profile', () => {
+    const author = makeUser('webhook:123', 'webhook', 'Deploy');
+    const original = { ...spaceMessage('m-original', author, null), webhookId: '123' };
+    const reply = spaceMessage('m-reply', mira, original);
+    const { getAllByText, queryByRole } = render(<>
+      <Message message={original} isCompact={false} isFirstInGroup previousMessageId={null} />
+      <Message message={reply} isCompact={false} isFirstInGroup previousMessageId={original.id} />
+    </>);
+    expect(getAllByText('Webhook')).toHaveLength(2);
+    expect(getAllByText('Deploy')).toHaveLength(2);
+    expect(queryByRole('button', { name: 'Deploy' })).toBeNull();
+  });
+
   it('names the author by their nickname', () => {
     const message = spaceMessage('m-1', mira, null);
     render(<Message message={message} isCompact={false} isFirstInGroup previousMessageId={null} />);

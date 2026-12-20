@@ -1,5 +1,6 @@
 {
   "message": {
+    "webhook": "Webhook",
     "edit": {
       "hint": "esc para <cancel>cancelar</cancel> • enter para <save>salvar</save>"
     },

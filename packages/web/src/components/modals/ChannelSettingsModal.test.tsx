@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { Channel } from '@backspace/shared';
 
@@ -14,6 +14,69 @@ vi.mock('../../audio/AudioManager', () => ({
   },
 }));
 
+// jsdom lacks URL.createObjectURL/revokeObjectURL; the avatar preview path
+// needs both.
+vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: () => 'blob:avatar-preview', revokeObjectURL: () => {} }));
+
+// The real react-easy-crop widget doesn't fire onCropComplete under jsdom, so
+// the cropper is replaced with a button that hands a synthetic Blob straight
+// back — exercising the same staged-avatar state transition as production.
+vi.mock('../ui/ImageCropModal', () => ({
+  ImageCropModal: ({
+    isOpen,
+    onCropComplete,
+    onClose,
+  }: {
+    isOpen: boolean;
+    imageSrc: string;
+    onCropComplete: (blob: Blob) => void;
+    onClose: () => void;
+    title?: string;
+    cropShape?: 'rect' | 'round';
+    aspectRatio?: number;
+    maxOutputDimension?: number;
+  }) => {
+    if (!isOpen) return null;
+    return (
+      <div role="dialog" aria-label="cropper-mock">
+        <button
+          type="button"
+          data-testid="cropper-mock-confirm"
+          onClick={() => onCropComplete(new Blob(['fake-image-bytes'], { type: 'image/webp' }))}
+        >
+          Confirm Crop
+        </button>
+        <button type="button" data-testid="cropper-mock-cancel" onClick={onClose}>
+          Cancel Crop
+        </button>
+      </div>
+    );
+  },
+}));
+
+// Mock transferStore — Save path goes through startUpload → waitForTransferAttachment.
+// We expose a controllable mock so tests assert call counts.
+const mockStartUpload = vi.fn();
+vi.mock('../../stores/transferStore', () => ({
+  useTransferStore: Object.assign(
+    (selector: (s: unknown) => unknown) => selector({}),
+    {
+      getState: () => ({
+        startUpload: (...args: unknown[]) => mockStartUpload(...args),
+      }),
+      setState: vi.fn(),
+      subscribe: vi.fn(),
+    },
+  ),
+}));
+
+// Mock waitForTransferAttachment to resolve with a deterministic filename.
+const mockWaitForTransferAttachment = vi.fn();
+vi.mock('../../utils/waitForTransfer', () => ({
+  waitForTransferAttachment: (...args: unknown[]) => mockWaitForTransferAttachment(...args),
+}));
+
+const mockWebhooks = { token: vi.fn(), list: vi.fn(), create: vi.fn(), update: vi.fn(), rotate: vi.fn(), delete: vi.fn() };
 const mockGetOverrides = vi.fn();
 const mockUpdateChannel = vi.fn();
 // Mocked where it is defined, so the modal and the store's own actions both
@@ -21,10 +84,12 @@ const mockUpdateChannel = vi.fn();
 vi.mock('../../utils/crossStoreResolvers', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../utils/crossStoreResolvers')>()),
   getApiForOrigin: () => ({
+    webhooks: mockWebhooks,
     channels: {
       getOverrides: (...args: unknown[]) => mockGetOverrides(...args),
       update: (...args: unknown[]) => mockUpdateChannel(...args),
     },
+    uploads: { url: (filename: string) => `/api/uploads/${filename}` },
   }),
 }));
 
@@ -77,6 +142,11 @@ beforeEach(() => {
   mockGetOverrides.mockReset();
   mockGetOverrides.mockResolvedValue([]);
   mockUpdateChannel.mockReset();
+  mockStartUpload.mockReset().mockReturnValue('transfer-1');
+  mockWaitForTransferAttachment.mockReset().mockResolvedValue({
+    attachmentId: 'att-1',
+    filename: '12345.png',
+  });
 });
 
 // Each control reads the permissions at the scope its server route checks:
@@ -191,4 +261,208 @@ describe('ChannelSettingsModal topic', () => {
     render(<ChannelSettingsModal />);
     expect(screen.queryByRole('textbox', { name: 'Topic' })).toBeNull();
   });
+});
+
+describe('channel webhooks', () => {
+  it('only offers the tab to webhook managers in text channels', () => {
+    seed('0', bits(PermissionBits.MANAGE_CHANNELS, PermissionBits.VIEW_CHANNEL));
+    render(<ChannelSettingsModal />);
+    expect(screen.queryByRole('button', { name: 'Webhooks' })).toBeNull();
+  });
+
+  it('creates both URLs on the hosting instance and hides the secret when dismissed', async () => {
+    const user = userEvent.setup();
+    const permissions = bits(PermissionBits.MANAGE_WEBHOOKS, PermissionBits.VIEW_CHANNEL, PermissionBits.SEND_MESSAGES);
+    seed('0', permissions);
+    useSpaceStore.setState({ spaces: [{ ...space, _instanceOrigin: 'https://remote.example' }] });
+    mockWebhooks.list.mockResolvedValue([]);
+    const hook = { id: '123', name: 'Builds', avatarUrl: null, channelId: channel.id, createdAt: 1 };
+    mockWebhooks.create.mockResolvedValue({ ...hook, token: 'first' });
+    mockWebhooks.rotate.mockResolvedValue({ ...hook, token: 'second' });
+    render(<ChannelSettingsModal />);
+    await user.click(screen.getByRole('button', { name: 'Webhooks' }));
+    await user.click(await screen.findByRole('button', { name: 'Create webhook' }));
+    await user.type(screen.getByLabelText('Webhook name'), hook.name);
+    await user.click(screen.getByRole('button', { name: 'Create webhook' }));
+    expect(mockWebhooks.create).toHaveBeenCalledWith(channel.id, { name: 'Builds', avatarUrl: null });
+    const base = 'https://remote.example/api/webhooks/123/';
+    expect(await screen.findByDisplayValue(base + 'first')).toBeTruthy();
+    expect(screen.getByDisplayValue(base + 'first/slack')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Done' }));
+    expect(screen.queryByDisplayValue(base + 'first')).toBeNull();
+    const write = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
+    mockWebhooks.token.mockResolvedValue({ token: 'first' });
+    await user.click(screen.getByRole('button', { name: 'Copy Discord URL' }));
+    expect(write).toHaveBeenLastCalledWith(base + 'first');
+    await user.click(screen.getByRole('button', { name: 'Copy Slack URL' }));
+    expect(write).toHaveBeenLastCalledWith(base + 'first/slack');
+    expect(mockWebhooks.token).toHaveBeenCalledWith(channel.id, hook.id);
+    await user.click(screen.getByRole('button', { name: 'Reset URLs' }));
+    expect(mockWebhooks.rotate).not.toHaveBeenCalled();
+    const buttons = screen.getAllByRole('button', { name: 'Reset URLs' });
+    await user.click(buttons[buttons.length - 1]!);
+    expect(await screen.findByDisplayValue(base + 'second/slack')).toBeTruthy();
+  });
+});
+
+describe('webhook avatar', () => {
+  const permissions = bits(PermissionBits.MANAGE_WEBHOOKS, PermissionBits.VIEW_CHANNEL, PermissionBits.SEND_MESSAGES);
+
+  async function openCreateForm(user: ReturnType<typeof userEvent.setup>) {
+    seed('0', permissions);
+    mockWebhooks.list.mockResolvedValue([]);
+    const hook = { id: '123', name: 'Builds', avatarUrl: null, channelId: channel.id, createdAt: 1 };
+    mockWebhooks.create.mockResolvedValue({ ...hook, token: 'first' });
+    render(<ChannelSettingsModal />);
+    await user.click(screen.getByRole('button', { name: 'Webhooks' }));
+    await user.click(await screen.findByRole('button', { name: 'Create webhook' }));
+    await user.type(screen.getByLabelText('Webhook name'), 'Builds');
+    return user;
+  }
+
+  it('uploads the cropped image and sends the upload path as avatarUrl on create', async () => {
+    const user = userEvent.setup();
+    await openCreateForm(user);
+    const input = screen.getByLabelText('Choose image') as HTMLInputElement;
+    await user.upload(input, new File(['not-a-real-image'], 'avatar.png', { type: 'image/png' }));
+    await user.click(await screen.findByRole('button', { name: 'Confirm Crop' }));
+    await user.click(screen.getByRole('button', { name: 'Create webhook' }));
+    await waitFor(() => expect(mockWebhooks.create).toHaveBeenCalled());
+    expect(mockStartUpload).toHaveBeenCalledOnce();
+    const file = mockStartUpload.mock.calls[0]![0] as File;
+    expect(file.name).toBe('webhook-avatar.webp');
+    expect(file.type).toBe('image/webp');
+    expect(mockStartUpload.mock.calls[0]![1]).toEqual({ tray: false, origin: '' });
+    expect(mockWaitForTransferAttachment).toHaveBeenCalledWith('transfer-1');
+    expect(mockWebhooks.create).toHaveBeenCalledWith(channel.id, { name: 'Builds', avatarUrl: '/api/uploads/12345.png' });
+  });
+
+  it('replaces an existing upload avatar when editing a webhook', async () => {
+    const user = userEvent.setup();
+    seed('0', permissions);
+    useSpaceStore.setState({ spaces: [{ ...space, _instanceOrigin: 'https://remote.example' }] });
+    mockWebhooks.update.mockResolvedValue({ id: '123', name: 'Builds', avatarUrl: '/api/uploads/12345.png' });
+    mockWebhooks.list.mockResolvedValue([
+      { id: '123', name: 'Builds', avatarUrl: '/api/uploads/old.png', channelId: channel.id, createdAt: 1 },
+    ]);
+    render(<ChannelSettingsModal />);
+    await user.click(screen.getByRole('button', { name: 'Webhooks' }));
+    await user.click(await screen.findByRole('button', { name: 'Edit' }));
+    expect(screen.getByRole('button', { name: 'Remove' })).toBeTruthy();
+    const input = screen.getByLabelText('Choose image') as HTMLInputElement;
+    await user.upload(input, new File(['bytes'], 'avatar.png', { type: 'image/png' }));
+    await user.click(await screen.findByRole('button', { name: 'Confirm Crop' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(mockWebhooks.update).toHaveBeenCalled());
+    expect(mockStartUpload).toHaveBeenCalledOnce();
+    expect(mockStartUpload.mock.calls[0]![1]).toEqual({ tray: false, origin: 'https://remote.example' });
+    expect(mockWebhooks.update).toHaveBeenCalledWith(channel.id, '123', {
+      name: 'Builds',
+      avatarUrl: '/api/uploads/12345.png',
+    });
+  });
+
+  // fireEvent.change — not userEvent.upload — because the accept attribute
+  // filters non-images before the change handler can reject them.
+  it('rejects non-image files before opening the cropper', async () => {
+    const user = userEvent.setup();
+    await openCreateForm(user);
+    fireEvent.change(screen.getByLabelText('Choose image', { selector: 'input' }), {
+      target: { files: [new File(['nope'], 'avatar.txt', { type: 'text/plain' })] },
+    });
+    expect(await screen.findByRole('alert')).toHaveTextContent('Pick a PNG, JPEG or WebP image.');
+    expect(screen.queryByRole('button', { name: 'Confirm Crop' })).toBeNull();
+  });
+
+  it('rejects oversized files with the size error', async () => {
+    const user = userEvent.setup();
+    await openCreateForm(user);
+    fireEvent.change(screen.getByLabelText('Choose image', { selector: 'input' }), {
+      target: { files: [new File([new Uint8Array(1024 * 1024 + 1)], 'avatar.png', { type: 'image/png' })] },
+    });
+    expect(await screen.findByRole('alert')).toHaveTextContent('The image must be at most 1 MB.');
+  });
+
+  it('sends the HTTPS URL from URL mode', async () => {
+    const user = userEvent.setup();
+    await openCreateForm(user);
+    await user.click(screen.getByRole('button', { name: 'URL' }));
+    await user.type(screen.getByRole('textbox', { name: /HTTPS image URL/i }), 'https://cdn.example/bot.png');
+    await user.click(screen.getByRole('button', { name: 'Create webhook' }));
+    await waitFor(() => expect(mockWebhooks.create).toHaveBeenCalled());
+    expect(mockStartUpload).not.toHaveBeenCalled();
+    expect(mockWebhooks.create).toHaveBeenCalledWith(channel.id, {
+      name: 'Builds',
+      avatarUrl: 'https://cdn.example/bot.png',
+    });
+  });
+
+  async function openEditForm(user: ReturnType<typeof userEvent.setup>, avatarUrl: string) {
+    seed('0', permissions);
+    const hook = { id: '123', name: 'Builds', avatarUrl, channelId: channel.id, createdAt: 1 };
+    mockWebhooks.list.mockResolvedValue([hook]);
+    mockWebhooks.update.mockImplementation(async (_channel, _id, settings) => ({ ...hook, ...settings }));
+    render(<ChannelSettingsModal />);
+    await user.click(screen.getByRole('button', { name: 'Webhooks' }));
+    await user.click(await screen.findByRole('button', { name: 'Edit' }));
+  }
+
+  it.each(['/api/uploads/123.png', 'https://cdn.example/avatar.png'])('preserves %s when only the name changes', async (avatarUrl) => {
+    const user = userEvent.setup();
+    await openEditForm(user, avatarUrl);
+    await user.clear(screen.getByLabelText('Webhook name'));
+    await user.type(screen.getByLabelText('Webhook name'), 'Renamed');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(mockWebhooks.update).toHaveBeenCalledWith(channel.id, '123', { name: 'Renamed', avatarUrl }));
+    expect(mockStartUpload).not.toHaveBeenCalled();
+  });
+
+  it('removes the saved avatar from both preview and settings', async () => {
+    const user = userEvent.setup();
+    await openEditForm(user, '/api/uploads/123.png');
+    await user.click(screen.getByRole('button', { name: 'Remove' }));
+    expect(document.querySelector('img[src="/api/uploads/123.png"]')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(mockWebhooks.update).toHaveBeenCalledWith(channel.id, '123', { name: 'Builds', avatarUrl: null }));
+  });
+
+  it('discards a cancelled image draft before opening another editor', async () => {
+    const user = userEvent.setup();
+    await openEditForm(user, '/api/uploads/123.png');
+    await user.upload(screen.getByLabelText('Choose image'), new File(['bytes'], 'avatar.png', { type: 'image/png' }));
+    await user.click(await screen.findByRole('button', { name: 'Confirm Crop' }));
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    await user.click(screen.getByRole('button', { name: 'Create webhook' }));
+    await user.type(screen.getByLabelText('Webhook name'), 'Other');
+    await user.click(screen.getByRole('button', { name: 'Create webhook' }));
+    await waitFor(() => expect(mockWebhooks.create).toHaveBeenCalledWith(channel.id, { name: 'Other', avatarUrl: null }));
+    expect(mockStartUpload).not.toHaveBeenCalled();
+  });
+
+  it('saves the URL instead of the staged image and preserves it across mode changes', async () => {
+    const user = userEvent.setup();
+    await openCreateForm(user);
+    await user.upload(screen.getByLabelText('Choose image'), new File(['bytes'], 'avatar.png', { type: 'image/png' }));
+    await user.click(await screen.findByRole('button', { name: 'Confirm Crop' }));
+    await user.click(screen.getByRole('button', { name: 'URL' }));
+    await user.type(screen.getByRole('textbox', { name: /HTTPS image URL/i }), 'https://cdn.example/bot.png');
+    await user.click(screen.getByRole('button', { name: 'Upload' }));
+    await user.click(screen.getByRole('button', { name: 'URL' }));
+    expect(screen.getByRole('textbox', { name: /HTTPS image URL/i })).toHaveValue('https://cdn.example/bot.png');
+    await user.click(screen.getByRole('button', { name: 'Create webhook' }));
+    await waitFor(() => expect(mockWebhooks.create).toHaveBeenCalledWith(channel.id, { name: 'Builds', avatarUrl: 'https://cdn.example/bot.png' }));
+    expect(mockStartUpload).not.toHaveBeenCalled();
+  });
+
+  it('portals the cropper outside settings and Escape closes only the cropper', async () => {
+    const user = userEvent.setup();
+    await openCreateForm(user);
+    await user.upload(screen.getByLabelText('Choose image'), new File(['bytes'], 'avatar.png', { type: 'image/png' }));
+    const cropper = await screen.findByRole('dialog', { name: 'cropper-mock' });
+    expect(cropper.parentElement).toBe(document.body);
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog', { name: 'cropper-mock' })).toBeNull();
+    expect(screen.getByLabelText('Webhook name')).toHaveValue('Builds');
+  });
+
 });

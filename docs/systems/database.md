@@ -95,15 +95,40 @@ PK: (spaceId, userId)
 | categoryId | text | | Soft FK → channel_categories |
 | createdAt | integer NOT NULL | | |
 
+### webhooks
+
+Migration `0032_channel_webhooks` adds the channel-indexed `webhooks` table.
+Each row holds a Snowflake id, `channelId` and `issuerId` (cascading references to
+channels and users), `name`, nullable `avatarUrl`, `createdAt` and `tokenSeed` (`token_seed`).
+New rows store a versioned random seed in `tokenSeed`. The server derives the
+copyable token with HMAC-SHA-256 over a webhook-specific label, id and seed
+using the instance JWT secret. Rotating `JWT_SECRET` therefore invalidates
+every `v1:`-seeded webhook URL instance-wide; recovery is re-issuance, not
+revocation bookkeeping — copy the new URL from Channel Settings (or
+`POST /api/channels/:channelId/webhooks/:id/token`), or
+`POST /api/channels/:channelId/webhooks/:id/rotate` to also
+replace the seed and revoke every previously issued form.
+Earlier rows retain their SHA-256 digest and accept both the original URL and
+the copyable URL derived from that digest; those are keyed to no secret and
+survive a `JWT_SECRET` rotation until **Reset URLs** or webhook deletion.
+Resetting URLs replaces the stored value and the issuer, revoking both forms. The same migration also makes
+`messages.user_id` nullable and adds the `messages.webhook` snapshot column.
+Every message has exactly one author source:
+a user FK with no webhook snapshot, or a webhook snapshot with a null user FK.
+System messages require a user FK. Webhook display identities are built from
+the snapshot and have no corresponding account; deleting a webhook or its
+issuer does not erase the identity of its historical messages.
+
 ### messages
 | Column | Type | Notes |
 |--------|------|-------|
 | id | text PK | |
 | channelId | text NOT NULL | FK → channels.id CASCADE |
-| userId | text NOT NULL | FK → users.id |
+| userId | text | FK → users.id for member/system messages; null for webhook messages |
+| webhook | text (JSON) | Optional snapshot of webhook id, name, avatar URL and embeds. Independent of the webhook lifecycle. |
 | replyToId | text | FK → messages.id SET NULL |
 | content | text | For a system row, JSON (`channelSystemEvents.ts`) |
-| type | text NOT NULL, default `'user'` | `user` (a member wrote it) or `system` (the instance wrote it; a poke is the only one so far, websocket.md "Channel pokes"). Migration `0029_persistent_channel_pokes` |
+| type | text NOT NULL, default `'user'` | `user` (a member or webhook wrote it) or `system` (the instance wrote it; a poke is the only one so far, websocket.md "Channel pokes"). Migration `0029_persistent_channel_pokes` |
 | editedAt | integer | |
 | createdAt | integer NOT NULL | |
 

@@ -1,3 +1,4 @@
+import { eq } from 'drizzle-orm';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
 import Database from 'better-sqlite3';
@@ -308,7 +309,7 @@ describe('login: self-heal only rehashes when the home confirms the same account
     await seedStaleUserAndPeer('EPOCH-A', secret);
     // The row carries a suffixed name from an older re-attach (`carol_1`); the
     // home's `carol_1` is someone else.
-    testDb.update(schema.users).set({ username: 'carol_1@orbit.ddns.net' }).run();
+    testDb.update(schema.users).set({ username: 'carol_1@orbit.ddns.net' }).where(eq(schema.users.id, 'user-c')).run();
     const before = await storedHash();
     globalThis.fetch = makeFetchStub(secret, 'EPOCH-A', { id: 'someone-else', homeUserId: null, username: 'carol_1' });
 

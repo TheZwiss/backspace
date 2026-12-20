@@ -1,4 +1,5 @@
 import { isStickerMessage } from '../../utils/stickerMessages';
+import { WebhookBadge } from './WebhookBadge';
 import { StickerMessage } from './StickerMessage';
 import { useAuthorMenu } from './useAuthorMenu';
 import React, { useState, useRef, useEffect, useCallback } from 'react';
@@ -211,7 +212,7 @@ export function Message({ message, isCompact, isFirstInGroup, previousMessageId 
   // The instance that issued this message and its rows.
   const messageOrigin = useSpaceStore((s) => s.channelOriginMap.get(channelKey) ?? '');
   const self = useSelfIdentity();
-  const isAuthor = isMine(message.user, messageOrigin, self);
+  const isAuthor = !message.webhookId && isMine(message.user, messageOrigin, self);
   // The channel whose origin issued this message's ids; mentions resolve there.
   const mentionChannelId = channelKey || null;
   const selfIdHere = useSelfIdInChannel(mentionChannelId);
@@ -301,10 +302,10 @@ export function Message({ message, isCompact, isFirstInGroup, previousMessageId 
     return () => clearTimeout(confirmDeleteTimeout.current);
   }, []);
 
-  const isGifOnly = isGifOnlyMessage(message.content);
+  const isGifOnly = !message.webhookId && isGifOnlyMessage(message.content);
   // A sticker draws its own image: no edit (its content is a token, not
   // text), and no embed (an older instance unfurls the asset URL into one).
-  const isSticker = isStickerMessage(message.content);
+  const isSticker = !message.webhookId && isStickerMessage(message.content);
   const canEdit = isAuthor && !isSticker;
   const imageEmbedSourceUrl = isGifOnly ? null : getImageEmbedSourceUrl(message.content, message.embeds || []);
   // sourceUrl: the original URL for context menu Copy/Open Link actions
@@ -411,7 +412,7 @@ export function Message({ message, isCompact, isFirstInGroup, previousMessageId 
   // Display identity: the user's own messages, from any instance, show their
   // session row; anyone else's go through the userViews cache so a stale copy
   // shows the best-known profile. `displayOrigin` issued the row shown.
-  const displayIdentity = isAuthor && currentUser
+  const displayIdentity = message.webhookId ? message.user : isAuthor && currentUser
     ? currentUser
     : (_rawMsgUser ? _canonicalMsgUser : message.user);
   const displayOrigin = isAuthor && currentUser ? '' : messageOrigin;
@@ -515,17 +516,21 @@ export function Message({ message, isCompact, isFirstInGroup, previousMessageId 
       {/* Avatar or timestamp column */}
       <div className="w-10 flex-shrink-0 flex items-start justify-start">
         {isFirstInGroup || message.replyTo ? (
-          <div className="mt-0.5 relative" data-poke-user={message.userId} onContextMenu={handleAuthorMenu}>
-            <ProfileAvatar
-              src={displayIdentity.avatar}
-              name={displayName}
-              size={40}
-              user={displayIdentity}
-              origin={displayOrigin}
-              member={authorMember}
-              className="hover:drop-shadow-md transition-all active:translate-y-[1px]"
-            />
-          </div>
+          message.webhookId ? (
+            <Avatar src={displayIdentity.avatar} name={displayName} size={40} user={displayIdentity} className="mt-0.5" />
+          ) : (
+            <div className="mt-0.5 relative" data-poke-user={message.userId} onContextMenu={handleAuthorMenu}>
+              <ProfileAvatar
+                src={displayIdentity.avatar}
+                name={displayName}
+                size={40}
+                user={displayIdentity}
+                origin={displayOrigin}
+                member={authorMember}
+                className="hover:drop-shadow-md transition-all active:translate-y-[1px]"
+              />
+            </div>
+          )
         ) : (
           <span className={`text-[11px] text-txt-tertiary opacity-0 group-hover:opacity-100 select-none w-full text-right whitespace-nowrap leading-[1.375rem]`}>
             {formatHoverTime(message.createdAt)}
@@ -537,7 +542,7 @@ export function Message({ message, isCompact, isFirstInGroup, previousMessageId 
       <div className="flex-1 min-w-0">
         {message.replyTo && (() => {
           const replyTo = message.replyTo;
-          const replyIdentity = isMine(replyTo.user, messageOrigin, self) && currentUser
+          const replyIdentity = replyTo.webhookId ? replyTo.user : isMine(replyTo.user, messageOrigin, self) && currentUser
             ? currentUser
             : (_rawReplyUser ? _canonicalReplyUser : replyTo.user);
           const replyDisplayName = spaceMemberName(spaceMemberOf(replyTo.userId), replyIdentity);
@@ -550,6 +555,7 @@ export function Message({ message, isCompact, isFirstInGroup, previousMessageId 
                 className="text-[14px] font-bold text-txt-primary"
                 style={replyRoleColor(replyTo)}
               />
+              {replyTo.webhookId && <WebhookBadge name={replyTo.webhookName} />}
               <span className="text-[14px] text-txt-message truncate max-w-[400px] group-hover/reply:text-txt-primary transition-colors">
                 {replyTo.content ? <InlineMessageText content={replyTo.content} channelId={mentionChannelId} /> : ''}
               </span>
@@ -573,21 +579,28 @@ export function Message({ message, isCompact, isFirstInGroup, previousMessageId 
 
         {(isFirstInGroup || message.replyTo) && (
           <div className="flex items-baseline gap-2 mb-0.5">
-            <span
-              role="button"
-              tabIndex={0}
-              onClick={handleUsernameClick}
-              onContextMenu={handleAuthorMenu}
-              onKeyDown={handleUsernameKeyDown}
-              className="rounded-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-primary/60"
-            >
-              <PersonName
-                name={displayName}
-                person={displayIdentity}
-                className="font-semibold cursor-pointer hover:underline text-[15px] leading-tight"
-                style={roleColor}
-              />
-            </span>
+            {message.webhookId ? (
+              <>
+                <span className="font-semibold text-[15px] leading-tight truncate">{displayName}</span>
+                <WebhookBadge name={message.webhookName} />
+              </>
+            ) : (
+              <span
+                role="button"
+                tabIndex={0}
+                onClick={handleUsernameClick}
+                onContextMenu={handleAuthorMenu}
+                onKeyDown={handleUsernameKeyDown}
+                className="rounded-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-primary/60"
+              >
+                <PersonName
+                  name={displayName}
+                  person={displayIdentity}
+                  className="font-semibold cursor-pointer hover:underline text-[15px] leading-tight"
+                  style={roleColor}
+                />
+              </span>
+            )}
             <span className="text-[11px] text-txt-tertiary leading-tight hover:cursor-default">
               {formatMessageTimestamp(t, fmt, message.createdAt)}
             </span>

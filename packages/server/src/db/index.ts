@@ -1,7 +1,7 @@
 import Database from 'better-sqlite3';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
 import type { BaseSQLiteDatabase } from 'drizzle-orm/sqlite-core';
-import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
+import { migrateSchema } from './migrateSchema.js';
 import { config } from '../config.js';
 import * as schema from './schema.js';
 import { ensureDefaults, backfillOneOnOneDmMembership } from './migrate.js';
@@ -55,7 +55,7 @@ export function initDatabase() {
   }
 
   const db = drizzle(sqlite, { schema });
-  migrate(db, { migrationsFolder });
+  migrateSchema(sqlite, migrationsFolder);
 
   // Ensure data invariants (settings row, worker ID, first admin)
   ensureDefaults(sqlite);

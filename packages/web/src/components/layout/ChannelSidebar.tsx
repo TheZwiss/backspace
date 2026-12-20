@@ -1358,7 +1358,7 @@ function ChannelItem({
         </svg>
         <span className={`truncate text-[15px] leading-5 tracking-[0.01em] flex-1 text-left ${isUnread ? 'font-semibold' : 'font-medium'}`}>{channel.name}</span>
         <ChannelMutedIndicator channelId={channel.id} className={`text-txt-tertiary ${isUnread ? 'mr-3' : ''}`} />
-        {canManage && (
+        {(canManage || hasPermissionBit(chPerms, PermissionBits.MANAGE_WEBHOOKS)) && (
           <svg
             width="16"
             height="16"

@@ -22,6 +22,30 @@
     "submit": "Criar",
     "submitting": "Criando..."
   },
+  "webhooks": {
+    "title": "Webhooks",
+    "description": "Envie atualizações de outros aplicativos para este canal. Use a URL do Discord por padrão ou a do Slack para dados do Slack.",
+    "create": "Criar webhook",
+    "name": "Nome do webhook",
+    "avatar": "Avatar (opcional)",
+    "avatarFile": "Enviar",
+    "avatarUrl": "Endereço",
+    "avatarChoose": "Escolher imagem",
+    "avatarRemove": "Remover",
+    "avatarHint": "URL de imagem HTTPS ou deixe vazio para a inicial como reserva.",
+    "avatarInvalidFile": "Escolha uma imagem PNG, JPEG ou WebP.",
+    "avatarTooLarge": "A imagem deve ter no máximo {{max}} MB.",
+    "invalidName": "Digite um nome visível em uma única linha.",
+    "secret": "Qualquer pessoa com uma dessas URLs pode publicar aqui. Mantenha ambas em segredo.",
+    "copyDiscord": "Copiar URL do Discord",
+    "copySlack": "Copiar URL do Slack",
+    "discord": "URL do Discord",
+    "slack": "URL do Slack",
+    "copyFailed": "Selecione a URL e copie manualmente.",
+    "rotate": "Redefinir URLs",
+    "remove": "Excluir webhook",
+    "revoke": "As duas URLs atuais de {{name}} deixarão de funcionar imediatamente. As mensagens anteriores serão mantidas."
+  },
   "channel": {
     "create": {
       "title": "Criar canal",
@@ -448,6 +472,7 @@
       "kickMembers": "Expulsar membros",
       "banMembers": "Banir membros",
       "sendMessages": "Enviar mensagens",
+      "manageWebhooks": "Gerenciar webhooks",
       "manageMessages": "Gerenciar mensagens",
       "attachFiles": "Anexar arquivos",
       "readMessageHistory": "Ler histórico de mensagens",

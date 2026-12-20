@@ -173,7 +173,7 @@ function focusJumpTarget(el: HTMLElement): void {
 
 function isSameGroup(prev: MessageWithUser, curr: MessageWithUser): boolean {
   if (prev.type === 'system' || curr.type === 'system') return false;
-  if (prev.userId !== curr.userId) return false;
+  if (prev.webhookId || curr.webhookId || prev.userId !== curr.userId) return false;
   const timeDiff = curr.createdAt - prev.createdAt;
   return timeDiff < 5 * 60 * 1000; // 5 minutes
 }

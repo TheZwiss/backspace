@@ -467,9 +467,33 @@ export function resolveChannelNotificationPolicy(
 
 // ─── Message Types ──────────────────────────────────────────────────────────
 
+export interface ChannelWebhook {
+  id: string;
+  channelId: string;
+  name: string;
+  avatarUrl: string | null;
+  createdAt: number;
+}
+
+export type WebhookSettings = Pick<ChannelWebhook, 'name' | 'avatarUrl'>;
+export type IssuedWebhook = ChannelWebhook & { token: string };
+
+/** Saved with the message so a rename or revocation never rewrites history. */
+export interface WebhookSnapshot extends WebhookSettings {
+  id: string;
+  embeds: Embed[];
+  /**
+   * The webhook's created name, captured at post time. The `name` field above
+   * is the per-message `username` override; this keeps the original webhook
+   * name displayable even after the webhook is renamed or deleted.
+   */
+  webhookName?: string;
+}
+
 export interface Message {
   id: string;
   channelId: string;
+  /** Account id, or a virtual webhook:<id> display identity with no user row. */
   userId: string;
   replyToId: string | null;
   content: string | null;
@@ -489,6 +513,13 @@ export interface Message {
 }
 
 export interface MessageWithUser extends Message {
+  webhookId?: string;
+  /**
+   * The webhook's configured name at the time of the message (from the
+   * delivery snapshot). The per-message `username` override — which may
+   * differ — lives on `user.displayName`.
+   */
+  webhookName?: string;
   user: User;
   attachments: Attachment[];
   embeds: Embed[];
@@ -534,7 +565,7 @@ export interface Attachment {
 
 // ─── Embed Types ──────────────────────────────────────────────────────────
 
-export type EmbedType = 'generic' | 'video' | 'image' | 'audio' | 'rich';
+export type EmbedType = 'generic' | 'video' | 'image' | 'audio' | 'rich' | 'webhook';
 export type EmbedProvider = 'youtube' | 'vimeo' | 'spotify';
 
 export interface Embed {
@@ -543,6 +574,10 @@ export interface Embed {
   dmMessageId: string | null;
   url: string;
   embedType: EmbedType;
+  fields?: { name: string; value: string; inline: boolean }[];
+  footer?: string;
+  author?: string;
+  thumbnail?: string;
   provider: EmbedProvider | null;
   title: string | null;
   description: string | null;
