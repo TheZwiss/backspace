@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
@@ -222,5 +222,100 @@ describe('UserProfilePopout', () => {
     expect(getByText('praying 🙏')).toBeInTheDocument();
     // Inline code stays literal: the bio shows what was typed between the backticks.
     expect(getByText('-Catholic 🇻🇦 ☦️ and :smile:')).toBeInTheDocument();
+  });
+
+  describe('status picker', () => {
+    const realUpdateProfile = useAuthStore.getState().updateProfile;
+
+    function renderOwnCard(options: { statusPicker?: boolean; origin?: string } = {}) {
+      return render(
+        <MemoryRouter>
+          <UserProfilePopout
+            user={makeUser()}
+            origin={options.origin ?? ''}
+            onClose={() => {}}
+            anchor={anchorAt(300, 200)}
+            statusPicker={options.statusPicker}
+          />
+        </MemoryRouter>,
+      );
+    }
+
+    beforeEach(() => {
+      useAuthStore.setState({ user: makeUser(), trueHomeStatus: null, myRowIds: new Map() });
+    });
+
+    afterEach(() => {
+      useAuthStore.setState({ user: null, updateProfile: realUpdateProfile });
+    });
+
+    it("is offered on the user's own card when asked for", () => {
+      renderOwnCard({ statusPicker: true });
+      expect(screen.getByRole('button', { name: 'Online' })).toHaveAttribute('aria-expanded', 'false');
+    });
+
+    it('is not offered when the card was not opened from the user area', () => {
+      renderOwnCard();
+      expect(screen.queryByRole('button', { name: 'Online' })).toBeNull();
+    });
+
+    it("is not offered on someone else's card", () => {
+      // Same id, other instance: a different person (isMine).
+      renderOwnCard({ statusPicker: true, origin: 'https://orbit.example' });
+      expect(screen.queryByRole('button', { name: 'Online' })).toBeNull();
+    });
+
+    it('unfolds the three statuses with the current one checked', async () => {
+      useAuthStore.setState({ user: { ...makeUser(), status: 'dnd' } });
+      renderOwnCard({ statusPicker: true });
+
+      await userEvent.click(screen.getByRole('button', { name: 'Do Not Disturb' }));
+
+      const items = screen.getAllByRole('menuitemradio');
+      expect(items.map((i) => i.textContent)).toEqual(['Online', 'Idle', 'Do Not Disturb']);
+      expect(items.map((i) => i.getAttribute('aria-checked'))).toEqual(['false', 'false', 'true']);
+    });
+
+    it('sends the chosen status and folds the list', async () => {
+      const updateProfile = vi.fn().mockResolvedValue(undefined);
+      useAuthStore.setState({ updateProfile });
+      renderOwnCard({ statusPicker: true });
+
+      await userEvent.click(screen.getByRole('button', { name: 'Online' }));
+      await userEvent.click(screen.getByRole('menuitemradio', { name: 'Idle' }));
+
+      expect(updateProfile).toHaveBeenCalledWith({ status: 'idle' });
+      await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+    });
+
+    it('sends nothing when the current status is picked again', async () => {
+      const updateProfile = vi.fn().mockResolvedValue(undefined);
+      useAuthStore.setState({ updateProfile });
+      renderOwnCard({ statusPicker: true });
+
+      await userEvent.click(screen.getByRole('button', { name: 'Online' }));
+      await userEvent.click(screen.getByRole('menuitemradio', { name: 'Online' }));
+
+      expect(updateProfile).not.toHaveBeenCalled();
+      expect(screen.queryByRole('menu')).toBeNull();
+    });
+
+    it('tells the user why the change failed and keeps the list open', async () => {
+      const addToast = vi.fn();
+      useUIStore.setState({ addToast });
+      useAuthStore.setState({
+        updateProfile: vi.fn().mockRejectedValue(new Error('Your status is kept on nova.example. Connect to nova.example to change it.')),
+      });
+      renderOwnCard({ statusPicker: true });
+
+      await userEvent.click(screen.getByRole('button', { name: 'Online' }));
+      await userEvent.click(screen.getByRole('menuitemradio', { name: 'Do Not Disturb' }));
+
+      await waitFor(() => expect(addToast).toHaveBeenCalledWith(
+        'Could not change your status: Your status is kept on nova.example. Connect to nova.example to change it.',
+        'warning',
+      ));
+      expect(screen.getByRole('menu')).toBeInTheDocument();
+    });
   });
 });

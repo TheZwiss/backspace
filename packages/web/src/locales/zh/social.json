@@ -70,7 +70,11 @@
     "sendMessage": "发送消息",
     "editRoles": "编辑身份组",
     "viewFull": "查看完整个人资料",
-    "addFriend": "添加好友"
+    "addFriend": "添加好友",
+    "status": {
+      "change": "更改状态",
+      "changeFailed": "无法更改状态：{{reason}}"
+    }
   },
   "activity": {
     "title": "当前活跃",

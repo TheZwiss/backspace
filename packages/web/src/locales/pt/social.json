@@ -74,7 +74,11 @@
     "sendMessage": "Enviar mensagem",
     "editRoles": "Editar cargos",
     "viewFull": "Ver perfil completo",
-    "addFriend": "Adicionar amigo"
+    "addFriend": "Adicionar amigo",
+    "status": {
+      "change": "Alterar status",
+      "changeFailed": "Não foi possível alterar seu status: {{reason}}"
+    }
   },
   "activity": {
     "title": "Ativos agora",

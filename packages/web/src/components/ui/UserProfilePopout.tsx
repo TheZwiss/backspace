@@ -23,6 +23,7 @@ import { useShownStatus } from '../../hooks/useShownStatus';
 import { viewerCanEditMemberRoles } from '../../utils/roleHierarchy';
 import { ProfileRoles } from './ProfileRoles';
 import { ProfileSpaceNickname } from './ProfileSpaceNickname';
+import { ProfileStatusPicker } from './ProfileStatusPicker';
 
 /** Gap between the card and the element it was opened from. */
 const ANCHOR_OFFSET = 8;
@@ -37,9 +38,11 @@ interface UserProfilePopoutProps {
   placement?: Placement;
   /** The space member the card was opened for; shows their roles in that space. */
   member?: ProfileMemberContext | null;
+  /** Offer the status picker when the card depicts the signed-in user (`ProfileCardOptions`). */
+  statusPicker?: boolean;
 }
 
-export function UserProfilePopout({ user: propUser, origin, onClose, anchor, placement = 'right', member = null }: UserProfilePopoutProps) {
+export function UserProfilePopout({ user: propUser, origin, onClose, anchor, placement = 'right', member = null, statusPicker = false }: UserProfilePopoutProps) {
   useEmojiShortcodeNames();
   const { t } = useTranslation(['social', 'common']);
   const navigate = useNavigate();
@@ -201,6 +204,13 @@ export function UserProfilePopout({ user: propUser, origin, onClose, anchor, pla
             </div>
           )}
         </div>
+
+        {statusPicker && isYou && (
+          <>
+            <div className="border-t border-white/[0.06] my-3" />
+            <ProfileStatusPicker />
+          </>
+        )}
 
         {/* Bio */}
         {user.bio && (

@@ -11,7 +11,7 @@ import { useInstanceStore } from '../../stores/instanceStore';
 import { VoiceChannel } from '../voice/VoiceChannel';
 import { VoiceControls } from '../voice/VoiceControls';
 import { useVoiceStore } from '../../stores/voiceStore';
-import { ProfileAvatar } from '../ui/ProfileAvatar';
+import { Avatar } from '../ui/Avatar';
 import { Mascot } from '../ui/Mascot';
 import { wsSend } from '../../hooks/useWebSocket';
 import { AudioManager } from '../../audio/AudioManager';
@@ -884,6 +884,16 @@ function UserAreaPanel({
   const setOutputDevice = useVoiceStore((s) => s.setOutputDevice);
   const updateBadge = useInstanceUpdateBadge();
   const shownStatus = useShownStatus(user, '', user.status);
+  const openUserProfile = useUIStore((s) => s.openUserProfile);
+  const avatarAnchorRef = useRef<HTMLDivElement>(null);
+
+  // The whole avatar + name area opens the user's own card, with the status
+  // picker. The card is anchored on the picture wherever the click lands, so
+  // it opens in the same place from the name as from the avatar.
+  const openOwnProfile = (e: React.SyntheticEvent<HTMLElement>) => {
+    const anchor = (avatarAnchorRef.current ?? e.currentTarget).getBoundingClientRect();
+    openUserProfile(user, '', anchor, 'right', undefined, { statusPicker: true });
+  };
 
   // Shared hook drives lists, permission state, and live devicechange refresh.
   const { permState, inputs: inputDevices, outputs: outputDevices, inputLabels, outputLabels, requestPermission } = useAudioDevices();
@@ -1170,8 +1180,21 @@ function UserAreaPanel({
       {/* User area bar */}
       <div className="h-[52px] px-2 flex items-center select-none">
         {/* Avatar + name */}
-        <div className="p-1 hover:bg-interactive-hover rounded-[4px] flex items-center gap-2 flex-1 min-w-0 cursor-pointer transition-colors group">
-          <ProfileAvatar src={user.avatar} name={user.displayName ?? user.username} size={34} status={shownStatus} user={user} origin="" />
+        <div
+          role="button"
+          tabIndex={0}
+          onClick={openOwnProfile}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              openOwnProfile(e);
+            }
+          }}
+          className="p-1 hover:bg-interactive-hover rounded-[4px] flex items-center gap-2 flex-1 min-w-0 cursor-pointer transition-colors group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-primary"
+        >
+          <div ref={avatarAnchorRef} className="flex flex-shrink-0">
+            <Avatar src={user.avatar} name={user.displayName ?? user.username} size={34} status={shownStatus} user={user} />
+          </div>
           <div className="flex-1 min-w-0">
             <div className="text-[13.5px] font-semibold text-txt-primary truncate leading-tight">{user.displayName ?? user.username}</div>
             <div className="text-[11px] text-txt-tertiary truncate leading-tight group-hover:text-txt-secondary">@{user.username}</div>

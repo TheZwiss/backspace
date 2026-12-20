@@ -31,6 +31,7 @@ export function UserProfilePopoutLayer() {
         anchor={popout.anchor}
         placement={popout.placement}
         member={popout.member}
+        statusPicker={popout.statusPicker}
       />
     </>,
     portalContainer,
