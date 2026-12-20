@@ -34,6 +34,21 @@ export type ScreenShareAudioState = 'published' | 'held' | 'acquiring' | 'acquir
 export type VoiceConnectionStatus = 'disconnected' | 'connecting' | 'connected' | 'reconnecting';
 
 /**
+ * Bounds of the click window that tells a single click on a voice channel
+ * (ask for confirmation) from a double click (join at once). The browser does
+ * not expose the OS double-click interval, so the user sets it.
+ */
+export const VOICE_JOIN_CLICK_DELAY_MIN_MS = 100;
+export const VOICE_JOIN_CLICK_DELAY_MAX_MS = 1000;
+export const VOICE_JOIN_CLICK_DELAY_DEFAULT_MS = 250;
+
+/** Clamp a stored or typed click window into its bounds; anything not a finite number falls back to the default. */
+export function clampVoiceJoinClickDelay(ms: unknown): number {
+  if (typeof ms !== 'number' || !Number.isFinite(ms)) return VOICE_JOIN_CLICK_DELAY_DEFAULT_MS;
+  return Math.min(VOICE_JOIN_CLICK_DELAY_MAX_MS, Math.max(VOICE_JOIN_CLICK_DELAY_MIN_MS, Math.round(ms)));
+}
+
+/**
  * How this client names one DM call and reaches it. Every call slot carries
  * its own, so a ring for another call never changes the call the client is
  * in (voice.md, "Client-Side Call Routing").
@@ -156,6 +171,10 @@ export interface VoiceState {
   setMessageSoundAllChannels: (allChannels: boolean) => void;
   pipEnabled: boolean;                       // true (default) = floating window shows while browsing other channels
   setPipEnabled: (enabled: boolean) => void;
+  voiceJoinConfirmEnabled: boolean;          // true (default) = a single click on a voice channel asks before joining; a double click joins at once
+  setVoiceJoinConfirmEnabled: (enabled: boolean) => void;
+  voiceJoinClickDelayMs: number;             // double-click window, VOICE_JOIN_CLICK_DELAY_{MIN,MAX}_MS, default 250
+  setVoiceJoinClickDelayMs: (ms: number) => void;
   streamAttenuationEnabled: boolean;        // global toggle, default true
   streamAttenuationStrength: number;        // 0-100, default 50
   setStreamVolume: (userId: string, volume: number) => void;
@@ -335,6 +354,10 @@ export const useVoiceStore = create<VoiceState>()(
       setMessageSoundAllChannels: (allChannels) => set({ messageSoundAllChannels: allChannels }),
       pipEnabled: true,
       setPipEnabled: (enabled) => set({ pipEnabled: enabled }),
+      voiceJoinConfirmEnabled: true,
+      setVoiceJoinConfirmEnabled: (enabled) => set({ voiceJoinConfirmEnabled: enabled }),
+      voiceJoinClickDelayMs: VOICE_JOIN_CLICK_DELAY_DEFAULT_MS,
+      setVoiceJoinClickDelayMs: (ms) => set({ voiceJoinClickDelayMs: clampVoiceJoinClickDelay(ms) }),
 
       // Stream widget state
       streamVolumes: new Map(),
@@ -951,6 +974,8 @@ export const useVoiceStore = create<VoiceState>()(
         soundEffectVolume: state.soundEffectVolume,
         messageSoundAllChannels: state.messageSoundAllChannels,
         pipEnabled: state.pipEnabled,
+        voiceJoinConfirmEnabled: state.voiceJoinConfirmEnabled,
+        voiceJoinClickDelayMs: state.voiceJoinClickDelayMs,
         streamAttenuationEnabled: state.streamAttenuationEnabled,
         streamAttenuationStrength: state.streamAttenuationStrength,
         // Per-user preferences (Map → plain object for JSON)
@@ -981,6 +1006,14 @@ export const useVoiceStore = create<VoiceState>()(
         merged.streamMutes = currentState.streamMutes;
         merged.watchingStreams = currentState.watchingStreams;
         merged.unwatchedCameras = currentState.unwatchedCameras;
+        // Hand-edited or corrupted storage must not yield a click window the
+        // settings slider cannot represent.
+        merged.voiceJoinConfirmEnabled = typeof persistedState?.voiceJoinConfirmEnabled === 'boolean'
+          ? persistedState.voiceJoinConfirmEnabled
+          : currentState.voiceJoinConfirmEnabled;
+        merged.voiceJoinClickDelayMs = persistedState?.voiceJoinClickDelayMs === undefined
+          ? currentState.voiceJoinClickDelayMs
+          : clampVoiceJoinClickDelay(persistedState.voiceJoinClickDelayMs);
         return merged;
       },
     }

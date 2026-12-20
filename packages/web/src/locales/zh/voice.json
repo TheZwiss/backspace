@@ -246,6 +246,13 @@
     "switchChannel": "切换频道",
     "join": "加入语音"
   },
+  "joinConfirm": {
+    "title": "加入 {{channel}}？",
+    "description": "您将连接到此语音频道。",
+    "leaveCurrentChannel": "您将离开当前语音频道并连接到此频道。",
+    "leaveCall": "您将离开当前通话并连接到此语音频道。",
+    "confirm": "加入"
+  },
   "mobileCall": {
     "collapse": "折叠通话",
     "connectedCount_other": "{{count}} 人已连接",

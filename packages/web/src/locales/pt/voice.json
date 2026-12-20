@@ -248,6 +248,13 @@
     "switchChannel": "Trocar de canal",
     "join": "Entrar na voz"
   },
+  "joinConfirm": {
+    "title": "Entrar em {{channel}}?",
+    "description": "Você será conectado a este canal de voz.",
+    "leaveCurrentChannel": "Você vai sair do seu canal de voz atual e se conectar a este.",
+    "leaveCall": "Você vai sair da sua chamada atual e se conectar a este canal de voz.",
+    "confirm": "Entrar"
+  },
   "mobileCall": {
     "collapse": "Recolher chamada",
     "connectedCount_one": "{{count}} conectado",

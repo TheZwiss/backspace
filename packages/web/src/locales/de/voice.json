@@ -247,6 +247,13 @@
     "switchChannel": "Kanal wechseln",
     "join": "Beitreten"
   },
+  "joinConfirm": {
+    "title": "{{channel}} beitreten?",
+    "description": "Du wirst mit diesem Sprachkanal verbunden.",
+    "leaveCurrentChannel": "Du verlässt deinen aktuellen Sprachkanal und wirst mit diesem verbunden.",
+    "leaveCall": "Du verlässt deinen aktuellen Anruf und wirst mit diesem Sprachkanal verbunden.",
+    "confirm": "Beitreten"
+  },
   "mobileCall": {
     "collapse": "Anruf minimieren",
     "connectedCount_one": "{{count}} verbunden",

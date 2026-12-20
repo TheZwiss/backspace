@@ -102,6 +102,17 @@
         "description": "Wenn du in einem Sprachkanal oder Anruf bist und dir etwas anderes ansiehst, bleibt der Anruf in einem kleinen Fenster sichtbar."
       }
     },
+    "joinConfirm": {
+      "sectionTitle": "Sprachkanäle",
+      "enabled": {
+        "label": "Vor dem Beitreten bestätigen",
+        "description": "Ein einfacher Klick auf einen Sprachkanal fragt vor dem Verbinden nach. Ein Doppelklick tritt sofort bei."
+      },
+      "clickDelay": {
+        "label": "Doppelklick-Zeitfenster",
+        "description": "Wie lange ein erster Klick auf einen zweiten wartet, bevor nachgefragt wird. Erhöhe den Wert, wenn deine Doppelklicks die Bestätigung öffnen."
+      }
+    },
     "processing": {
       "sectionTitle": "Sprachverarbeitung",
       "noiseSuppression": {

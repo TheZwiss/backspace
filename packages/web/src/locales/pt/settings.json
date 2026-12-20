@@ -102,6 +102,17 @@
         "description": "Enquanto você estiver em um canal de voz ou chamada e olhar para outra coisa, uma pequena janela mantém a chamada à vista."
       }
     },
+    "joinConfirm": {
+      "sectionTitle": "Canais de voz",
+      "enabled": {
+        "label": "Confirmar antes de entrar",
+        "description": "Um clique simples em um canal de voz pede confirmação antes de conectar. Um clique duplo entra na hora."
+      },
+      "clickDelay": {
+        "label": "Intervalo do clique duplo",
+        "description": "Quanto tempo um primeiro clique espera por um segundo antes de pedir confirmação. Aumente se seus cliques duplos abrirem a confirmação."
+      }
+    },
     "processing": {
       "sectionTitle": "Processamento de voz",
       "noiseSuppression": {

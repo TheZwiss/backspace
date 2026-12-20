@@ -247,6 +247,13 @@
     "switchChannel": "Switch Channel",
     "join": "Join Voice"
   },
+  "joinConfirm": {
+    "title": "Join {{channel}}?",
+    "description": "You'll be connected to this voice channel.",
+    "leaveCurrentChannel": "You'll leave your current voice channel and connect to this one.",
+    "leaveCall": "You'll leave your current call and connect to this voice channel.",
+    "confirm": "Join"
+  },
   "mobileCall": {
     "collapse": "Collapse call",
     "connectedCount_one": "{{count}} connected",
