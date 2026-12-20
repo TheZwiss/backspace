@@ -24,7 +24,7 @@ const mocks = vi.hoisted(() => ({
   audio: {
     releaseInputStream: vi.fn(), resumeContext: vi.fn(),
     setVoiceProcessing: vi.fn(), setRnnoiseEnabled: vi.fn(),
-    setInputDevice: vi.fn(), setInputVolume: vi.fn(),
+    setInputDevice: vi.fn(), setInputVolume: vi.fn(), setVoiceGate: vi.fn(),
     onResumed: vi.fn(() => vi.fn()), onInputTrackEnded: vi.fn(() => vi.fn()),
     getStreamGeneration: () => 1, getFreshTrack: () => null,
     playSound: vi.fn(),

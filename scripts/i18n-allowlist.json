@@ -19,6 +19,7 @@
   "{{value}} MB/s",
   "{{value}} kbps",
   "{{value}} Mbps",
+  "{{value}} dB",
   "kbps",
   "Alt",
   "Cmd",

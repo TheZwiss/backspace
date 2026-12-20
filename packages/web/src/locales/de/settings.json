@@ -25,6 +25,11 @@
       "volume": {
         "label": "Eingabelautstärke"
       },
+      "gate": {
+        "label": "Sprachaktivierung",
+        "description": "Deine Stimme wird nur gesendet, wenn sie lauter als die Schwelle ist. Zieh die Markierung auf der Anzeige, um sie festzulegen.",
+        "thresholdLabel": "Schwelle der Sprachaktivierung"
+      },
       "meter": {
         "hint": "Die Pegelanzeige wird aktiv, sobald du einem Sprachkanal beitrittst."
       }

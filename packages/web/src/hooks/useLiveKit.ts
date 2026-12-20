@@ -27,6 +27,7 @@ import { consumeIntentionalCameraOff, markIntentionalCameraOff } from '../utils/
 import { dmCallChannelId, dmCallOrigin, dmCallRoomKey, voiceSessionOrigin } from '../utils/dmCall';
 import { AudioManager } from '../audio/AudioManager';
 import { SpeakingDetector } from '../audio/SpeakingDetector';
+import { resolveVoiceGateConfig } from '../audio/voiceGate';
 import {
   CAMERA_OVERDRIVE,
   buildScreenShareOptions,
@@ -332,8 +333,21 @@ export function useLiveKit() {
   const noiseSuppression = useVoiceStore((s) => s.noiseSuppression);
   const autoGainControl = useVoiceStore((s) => s.autoGainControl);
   const rnnoiseEnabled = useVoiceStore((s) => s.rnnoiseEnabled);
+  const voiceGateEnabled = useVoiceStore((s) => s.voiceGateEnabled);
+  const voiceGateThresholdDb = useVoiceStore((s) => s.voiceGateThresholdDb);
+  const pttActive = useVoiceStore((s) => s.pttActive);
 
   const lastMicGenRef = useRef(0);
+
+  // Voice gate configuration. Independent of the room: the gate sits in the
+  // long-lived mic graph, and the settings meter reads it before a call too.
+  useEffect(() => {
+    AudioManager.getInstance().setVoiceGate(resolveVoiceGateConfig({
+      enabled: voiceGateEnabled,
+      thresholdDb: voiceGateThresholdDb,
+      pushToTalk: pttActive,
+    }));
+  }, [voiceGateEnabled, voiceGateThresholdDb, pttActive]);
 
   const updateParticipants = useCallback(() => {
     const r = roomRef.current;

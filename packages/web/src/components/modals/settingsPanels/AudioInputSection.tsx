@@ -4,6 +4,9 @@ import { useVoiceStore } from '../../../stores/voiceStore';
 import { AudioManager } from '../../../audio/AudioManager';
 import { useAudioDevices } from '../../../hooks/useAudioDevices';
 import { SectionShell, DropdownItem } from './_shared/SettingsPickerPrimitives';
+import { Toggle } from '../../ui/Toggle';
+import { useFormatters } from '../../../i18n/formatters';
+import { VoiceLevelMeter } from './VoiceLevelMeter';
 
 export function AudioInputSection() {
   const { t } = useTranslation(['settings', 'common']);
@@ -11,19 +14,22 @@ export function AudioInputSection() {
   const setInputDevice = useVoiceStore((s) => s.setInputDevice);
   const inputVolume = useVoiceStore((s) => s.inputVolume);
   const setInputVolume = useVoiceStore((s) => s.setInputVolume);
+  const voiceGateEnabled = useVoiceStore((s) => s.voiceGateEnabled);
+  const setVoiceGateEnabled = useVoiceStore((s) => s.setVoiceGateEnabled);
+  const voiceGateThresholdDb = useVoiceStore((s) => s.voiceGateThresholdDb);
+  const setVoiceGateThresholdDb = useVoiceStore((s) => s.setVoiceGateThresholdDb);
+  const f = useFormatters();
   const { permState, inputs, inputLabels, requestPermission } = useAudioDevices();
 
   const [listOpen, setListOpen] = useState(false);
-  const [micLevel, setMicLevel] = useState(0);
   const [activeUpstreamId, setActiveUpstreamId] = useState<string | null>(null);
   // Bumped whenever AudioManager's AudioContext transitions to 'running'.
   // Used as a dep on effects that need to re-run once the context exists —
   // the user may open Settings before joining voice (no AudioContext yet),
-  // then join voice and expect the meter / resolved-default hint to come
-  // alive without reopening the panel.
+  // then join voice and expect the resolved-default hint to come alive
+  // without reopening the panel.
   const [audioCtxGen, setAudioCtxGen] = useState(0);
   const dropdownRef = useRef<HTMLDivElement>(null);
-  const animFrameRef = useRef<number>(0);
 
   // Click-outside-to-close. iOS Safari does not synthesize `mousedown` from
   // touch reliably, so we listen for `touchstart` alongside `mousedown` to
@@ -53,33 +59,6 @@ export function AudioInputSection() {
     const unsubscribe = am.onResumed(() => setAudioCtxGen((g) => g + 1));
     return () => { unsubscribe(); };
   }, [permState]);
-
-  // Live mic-level meter. Reuses AudioManager's analyser node, which is part
-  // of the canonical pipeline — no extra getUserMedia required once the user
-  // is in voice. Re-runs on `audioCtxGen` bumps so the meter activates after
-  // the AudioContext appears mid-session.
-  useEffect(() => {
-    if (permState !== 'granted') return;
-    let stopped = false;
-    const am = AudioManager.getInstance();
-    const ctx = am.getContext();
-    if (!ctx) return; // nothing to measure until the user joins voice or hits Test
-    const analyser = am.getAnalyserNode();
-    analyser.fftSize = 256;
-    const data = new Uint8Array(analyser.frequencyBinCount);
-    const tick = () => {
-      if (stopped) return;
-      analyser.getByteFrequencyData(data);
-      const avg = data.reduce((a, b) => a + b, 0) / data.length;
-      setMicLevel(Math.min(avg / 128, 1));
-      animFrameRef.current = requestAnimationFrame(tick);
-    };
-    tick();
-    return () => {
-      stopped = true;
-      if (animFrameRef.current) cancelAnimationFrame(animFrameRef.current);
-    };
-  }, [permState, audioCtxGen]);
 
   // Track the resolved upstream deviceId for the "Currently using: X" hint.
   // Re-runs on `audioCtxGen` because the resolved-default ID is only known
@@ -151,8 +130,7 @@ export function AudioInputSection() {
     setListOpen(false);
   };
 
-  const micBars = 20;
-  const activeBars = Math.round(micLevel * micBars * (inputVolume / 100));
+  const thresholdText = t('common:units.db', { value: f.formatNumber(voiceGateThresholdDb) });
 
   return (
     <SectionShell title={t('voice.input.title')}>
@@ -206,18 +184,36 @@ export function AudioInputSection() {
               background: `linear-gradient(to right, rgb(var(--accent-primary)) 0%, rgb(var(--accent-primary)) ${inputVolume / 2}%, rgb(var(--interactive-muted)) ${inputVolume / 2}%, rgb(var(--interactive-muted)) 100%)`,
             }}
           />
-          <div className="flex items-center gap-[3px] mt-2">
-            {Array.from({ length: micBars }).map((_, i) => (
-              <div
-                key={i}
-                className={`flex-1 h-[6px] rounded-[1px] transition-colors duration-75 ${
-                  i < activeBars ? 'bg-status-online' : 'bg-interactive-muted'
-                }`}
-              />
-            ))}
+        </div>
+
+        <div>
+          <div className="flex items-center justify-between py-1">
+            <div className="flex-1 mr-4">
+              <div className="text-[13px] font-medium text-txt-primary">{t('voice.input.gate.label')}</div>
+              <div className="text-xs text-txt-tertiary">{t('voice.input.gate.description')}</div>
+            </div>
+            <Toggle
+              enabled={voiceGateEnabled}
+              onChange={setVoiceGateEnabled}
+              ariaLabel={t('voice.input.gate.label')}
+            />
           </div>
-          <div className="text-xs text-txt-tertiary mt-1.5">
-            {t('voice.input.meter.hint')}
+          <div className="mt-2">
+            <VoiceLevelMeter
+              gateEnabled={voiceGateEnabled}
+              thresholdDb={voiceGateThresholdDb}
+              onThresholdChange={setVoiceGateThresholdDb}
+              thresholdLabel={t('voice.input.gate.thresholdLabel')}
+              thresholdValueText={thresholdText}
+            />
+          </div>
+          <div className="flex items-start justify-between gap-3 mt-1.5">
+            <div className="text-xs text-txt-tertiary">
+              {t('voice.input.meter.hint')}
+            </div>
+            {voiceGateEnabled && (
+              <div className="text-xs text-txt-tertiary tabular-nums flex-shrink-0">{thresholdText}</div>
+            )}
           </div>
         </div>
       </div>
