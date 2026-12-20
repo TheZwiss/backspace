@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import jwt from 'jsonwebtoken';
+import sharp from 'sharp';
 import { eq } from 'drizzle-orm';
 import { fileURLToPath } from 'node:url';
 import * as schema from '../db/schema.js';
@@ -381,6 +382,58 @@ describe('POST /api/files — tus upload endpoint', () => {
 
     // The committed file should exist in the upload dir.
     expect(fs.existsSync(path.join(tmpDir, json.filename))).toBe(true);
+  });
+
+  it('strips a JPEG\'s EXIF on upload and records the stored size', async () => {
+    const token = signJwt({ userId: USER_A_ID, username: 'user_a' });
+    const body = await sharp({ create: { width: 64, height: 48, channels: 3, background: { r: 10, g: 120, b: 200 } } })
+      .jpeg()
+      .withMetadata({ orientation: 6 })
+      .withExifMerge({
+        IFD0: { Model: 'GPS-PHONE-MODEL' },
+        IFD3: { GPSLatitudeRef: 'N', GPSLatitude: '48/1 51/1 24/1' },
+      })
+      .toBuffer();
+    expect(body.includes('GPS-PHONE-MODEL')).toBe(true);
+
+    const createRes = await app.inject({
+      method: 'POST',
+      url: '/api/files',
+      headers: {
+        'authorization': `Bearer ${token}`,
+        'tus-resumable': '1.0.0',
+        'upload-length': String(body.length),
+        'upload-metadata': tusMetadata({ originalName: 'photo.jpg' }),
+        'content-length': '0',
+      },
+    });
+    expect(createRes.statusCode).toBe(201);
+    const uploadPath = (createRes.headers['location'] as string).replace(/^https?:\/\/[^/]+/, '');
+
+    const patchRes = await app.inject({
+      method: 'PATCH',
+      url: uploadPath,
+      headers: {
+        'authorization': `Bearer ${token}`,
+        'tus-resumable': '1.0.0',
+        'upload-offset': '0',
+        'content-type': 'application/offset+octet-stream',
+        'content-length': String(body.length),
+      },
+      payload: body,
+    });
+    expect([200, 204]).toContain(patchRes.statusCode);
+    const json = JSON.parse(patchRes.body) as { id: string; filename: string; size: number; mimetype: string };
+    expect(json.mimetype).toBe('image/jpeg');
+
+    const stored = fs.readFileSync(path.join(tmpDir, json.filename));
+    expect(stored.includes('GPS-PHONE-MODEL')).toBe(false);
+    const meta = await sharp(stored).metadata();
+    expect(meta.orientation).toBe(6);
+    expect(stored.length).toBeLessThan(body.length);
+    expect(json.size).toBe(stored.length);
+    const row = testDb.select().from(schema.attachments).where(eq(schema.attachments.id, json.id)).get();
+    expect(row?.size).toBe(stored.length);
   });
 
   it('oversize Upload-Length returns 413', async () => {

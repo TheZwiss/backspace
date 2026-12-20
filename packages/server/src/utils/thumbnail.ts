@@ -70,6 +70,12 @@ export function isResizableImage(mimetype: string): boolean {
  * Returns the thumbnail filename on success, or null if:
  * - The image is already ≤ THUMBNAIL_MAX_WIDTH px wide
  * - An error occurs (upload still succeeds without thumbnail)
+ *
+ * Widths and pixels are taken as displayed, after the EXIF `Orientation` tag
+ * is applied. Phone cameras store a portrait photo as landscape pixels plus
+ * that tag; browsers honour it on the original, but sharp drops all metadata
+ * from its output, so a thumbnail resized from the raw pixels would show the
+ * photo on its side.
  */
 export async function generateThumbnail(
   originalPath: string,
@@ -82,8 +88,9 @@ export async function generateThumbnail(
     const image = sharp(originalPath);
     const metadata = await image.metadata();
 
-    // Skip if the original is already small enough
-    if (!metadata.width || metadata.width <= THUMBNAIL_MAX_WIDTH) {
+    // Skip if the original is already small enough (displayed width)
+    const displayedWidth = metadata.autoOrient.width;
+    if (!displayedWidth || displayedWidth <= THUMBNAIL_MAX_WIDTH) {
       return null;
     }
 
@@ -97,6 +104,7 @@ export async function generateThumbnail(
     const thumbPath = path.join(uploadDir, thumbName);
 
     await sharp(originalPath)
+      .autoOrient()
       .resize({ width: THUMBNAIL_MAX_WIDTH, withoutEnlargement: true })
       .webp({ quality: THUMBNAIL_QUALITY })
       .toFile(thumbPath);
@@ -121,12 +129,19 @@ export async function checkFfmpeg(): Promise<boolean> {
   return ffmpegAvailable;
 }
 
-/** Extract width/height from an image file using sharp. Works for all formats including animated GIFs and small images. */
+/**
+ * Extract the displayed width/height of an image file using sharp, i.e. after
+ * the EXIF `Orientation` tag is applied (a portrait phone photo stored as
+ * landscape pixels reports its portrait size). These are the dimensions the
+ * client reserves for the image, and browsers render the original upright.
+ * Works for all formats including animated GIFs and small images.
+ */
 export async function probeImageDimensions(filepath: string): Promise<{ width: number; height: number } | null> {
   try {
     const metadata = await sharp(filepath).metadata();
-    if (metadata.width && metadata.height) {
-      return { width: metadata.width, height: metadata.height };
+    const { width, height } = metadata.autoOrient;
+    if (width && height) {
+      return { width, height };
     }
     return null;
   } catch {

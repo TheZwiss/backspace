@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useUIStore } from '../../stores/uiStore';
 import { saveImage, copyImageToClipboard } from '../../utils/imageActions';
@@ -9,8 +9,22 @@ export function ImagePreview() {
   const imageUrl = useUIStore((s) => s.imagePreviewUrl);
   const closeImagePreview = useUIStore((s) => s.closeImagePreview);
   const activeModal = useUIStore((s) => s.activeModal);
+  const isOpen = activeModal === 'imagePreview' && !!imageUrl;
 
-  if (activeModal !== 'imagePreview' || !imageUrl) return null;
+  // Escape closes the preview, like a modal. A key some open layer above it
+  // (a context menu on the image) already handled is left to that layer.
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      e.preventDefault();
+      closeImagePreview();
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, closeImagePreview]);
+
+  if (!isOpen) return null;
 
   // Fixed positioning escapes App's 32px title bar and 1px divider. Keep the
   // preview below that native-control area without changing browser layout.

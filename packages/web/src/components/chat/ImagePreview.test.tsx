@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { render } from '@testing-library/react';
+import { fireEvent, render } from '@testing-library/react';
 import { useUIStore } from '../../stores/uiStore';
 import { isElectron } from '../../platform/platform';
 import { ImagePreview } from './ImagePreview';
@@ -40,5 +40,44 @@ describe('ImagePreview', () => {
 
     expect(container.firstElementChild).toHaveClass('top-[var(--titlebar-inset)]');
     expect(container.firstElementChild).not.toHaveClass('top-0');
+  });
+
+  it('closes on Escape', () => {
+    const { container } = render(<ImagePreview />);
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+
+    expect(useUIStore.getState().activeModal).toBeNull();
+    expect(useUIStore.getState().imagePreviewUrl).toBeNull();
+    expect(container.firstElementChild).toBeNull();
+  });
+
+  it('ignores other keys', () => {
+    render(<ImagePreview />);
+
+    fireEvent.keyDown(document, { key: 'Enter' });
+
+    expect(useUIStore.getState().activeModal).toBe('imagePreview');
+  });
+
+  it('leaves an Escape already handled by a layer above it (a context menu)', () => {
+    render(<ImagePreview />);
+    const menuHandler = (e: KeyboardEvent) => e.preventDefault();
+    document.body.addEventListener('keydown', menuHandler);
+
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    document.body.removeEventListener('keydown', menuHandler);
+
+    expect(useUIStore.getState().activeModal).toBe('imagePreview');
+  });
+
+  it('stops listening once closed', () => {
+    render(<ImagePreview />);
+    fireEvent.keyDown(document, { key: 'Escape' });
+    useUIStore.setState({ activeModal: 'createSpace' });
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+
+    expect(useUIStore.getState().activeModal).toBe('createSpace');
   });
 });
