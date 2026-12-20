@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { VoiceControlBar } from './VoiceControlBar';
+import { ImagePreview } from '../chat/ImagePreview';
 import { useUIStore } from '../../stores/uiStore';
 import { useVoiceStore } from '../../stores/voiceStore';
 
@@ -83,5 +84,38 @@ describe('VoiceControlBar fullscreen visibility', () => {
 
     // Docked, hover is the right model: the panel has sidebars to leave to.
     expect(screen.getByTestId('voice-control-overlay')).toHaveClass('group-hover/voice:opacity-100');
+  });
+});
+
+describe('VoiceControlBar Escape', () => {
+  it('leaves fullscreen on Escape', () => {
+    render(<VoiceControlBar />);
+
+    fireEvent.keyDown(window, { key: 'Escape' });
+
+    expect(useUIStore.getState().voiceFullscreen).toBe(false);
+  });
+
+  it('stays in fullscreen when a layer above already handled the Escape', () => {
+    render(<VoiceControlBar />);
+    const layerAbove = (e: KeyboardEvent) => e.preventDefault();
+    document.addEventListener('keydown', layerAbove);
+
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    document.removeEventListener('keydown', layerAbove);
+
+    expect(useUIStore.getState().voiceFullscreen).toBe(true);
+  });
+
+  it('closes an image preview opened over the call first, then leaves fullscreen', () => {
+    useUIStore.getState().openImagePreview('/photo.jpg');
+    render(<><VoiceControlBar /><ImagePreview /></>);
+
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(useUIStore.getState().activeModal).toBeNull();
+    expect(useUIStore.getState().voiceFullscreen).toBe(true);
+
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(useUIStore.getState().voiceFullscreen).toBe(false);
   });
 });

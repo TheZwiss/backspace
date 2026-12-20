@@ -8,7 +8,7 @@ import { minimalOrientationExif, stripJpegFileMetadata, stripJpegMetadata } from
 const SECRET = 'SECRET-DESCRIPTION-0042';
 
 /** A gradient, so the compressed data is not trivially uniform. */
-async function pixels(width: number, height: number): Promise<sharp.Sharp> {
+async function pixels(width: number, height: number): Promise<ReturnType<typeof sharp>> {
   const raw = Buffer.alloc(width * height * 3);
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {

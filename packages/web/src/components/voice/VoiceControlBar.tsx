@@ -97,7 +97,10 @@ export function VoiceControlBar({ revealed = false }: { revealed?: boolean }) {
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && voiceFullscreen) {
+      // One Escape closes one layer: a layer above the call (the image
+      // preview, a menu) that took the key marks it handled, and the call
+      // leaves fullscreen only on the next press.
+      if (e.key === 'Escape' && voiceFullscreen && !e.defaultPrevented) {
         useUIStore.getState().setVoiceFullscreen(false);
       }
     };
