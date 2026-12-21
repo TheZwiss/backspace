@@ -2,7 +2,7 @@ import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useLocation } from 'react-router-dom';
 import type { Channel } from '@backspace/shared';
-import { useSpaceStore, getChannelOrigin, getMyUserIdForOrigin } from '../../stores/spaceStore';
+import { useSpaceStore, getChannelOrigin, getMyUserIdForOrigin, channelListedInSidebar } from '../../stores/spaceStore';
 import { useChatStore } from '../../stores/chatStore';
 import { useUIStore } from '../../stores/uiStore';
 import { useAuthStore } from '../../stores/authStore';
@@ -146,10 +146,11 @@ export function ChannelSidebar() {
     });
   }, [collapseKey]);
 
-  // Filter channels by VIEW_CHANNEL (defense-in-depth — server already filters,
-  // but this catches transient races where channels and permissions are briefly out of sync)
+  // Filter channels by VIEW_CHANNEL, or a voice-move access (defense-in-depth —
+  // server already filters, but this catches transient races where channels and
+  // permissions are briefly out of sync): `channelListedInSidebar`
   const visibleChannels = useMemo(() =>
-    channels.filter(ch => hasPermissionBit(channelPermissions.get(ch.id), PermissionBits.VIEW_CHANNEL)),
+    channels.filter(ch => channelListedInSidebar(ch, channelPermissions.get(ch.id))),
     [channels, channelPermissions]);
 
   // Group channels by category

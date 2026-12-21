@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { useVoiceStore } from '../../stores/voiceStore';
 import { useUIStore } from '../../stores/uiStore';
 import { useAuthStore } from '../../stores/authStore';
-import { useSpaceStore, getChannelOrigin, getMyUserIdForOrigin } from '../../stores/spaceStore';
+import { useSpaceStore, getChannelOrigin, getMyUserIdForOrigin, channelPermsOpenText } from '../../stores/spaceStore';
 import { ScreenShareSettingsPopover } from './ScreenShareSettingsPopover';
 import { hasPermissionBit, PermissionBits } from '../../utils/permissions';
 import { handleMuteAction, handleDeafenAction, handleCameraAction, handleScreenShareAction, handleDisconnectAction } from '../../utils/voiceActions';
@@ -42,6 +42,8 @@ export function VoiceControlBar({ revealed = false }: { revealed?: boolean }) {
   const isDmCall = !!activeDmCall;
   const canSpeak = isDmCall || hasPermissionBit(channelPerms, PermissionBits.SPEAK);
   const canStream = isDmCall || hasPermissionBit(channelPerms, PermissionBits.STREAM);
+  // A channel listed for its voice only (a voice-move access) has no chat.
+  const hasChat = isDmCall || channelPermsOpenText(channelPerms);
   // The screen-share button is the single entry point to stream settings:
   // idle → opens the OS/Electron source picker; live → opens the settings
   // popover (quality controls + the red stop action).
@@ -200,18 +202,20 @@ export function VoiceControlBar({ revealed = false }: { revealed?: boolean }) {
         <div className="w-[1px] h-6 bg-white/10 mx-0.5" />
 
         {/* Chat Toggle */}
-        <button
-          onClick={toggleVoiceChat}
-          className={voiceChatOpen
-            ? `${btnBase} bg-surface-channel text-txt-primary`
-            : btnDefault
-          }
-          title={t('voice:controls.toggleChat')}
-        >
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
-            <path d="M20 2H4c-1.1 0-1.99.9-1.99 2L2 22l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zM6 9h12v2H6V9zm8 5H6v-2h8v2zm4-6H6V6h12v2z" />
-          </svg>
-        </button>
+        {hasChat && (
+          <button
+            onClick={toggleVoiceChat}
+            className={voiceChatOpen
+              ? `${btnBase} bg-surface-channel text-txt-primary`
+              : btnDefault
+            }
+            title={t('voice:controls.toggleChat')}
+          >
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+              <path d="M20 2H4c-1.1 0-1.99.9-1.99 2L2 22l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zM6 9h12v2H6V9zm8 5H6v-2h8v2zm4-6H6V6h12v2z" />
+            </svg>
+          </button>
+        )}
 
         {/* Fullscreen Toggle */}
         <button

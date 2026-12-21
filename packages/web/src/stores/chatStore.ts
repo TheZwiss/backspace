@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import type { MessageWithUser, Reaction, ReadState, User } from '@backspace/shared';
 import { wsSend } from '../hooks/useWebSocket';
 import { HttpError } from '../api/client';
-import { isDmChannel, getChannelOrigin, getApiForOrigin, useSpaceStore } from './spaceStore';
+import { isDmChannel, getChannelOrigin, getApiForOrigin, useSpaceStore, hasChannelTextSide } from './spaceStore';
 import { isMe, myRowForOrigin } from './authStore';
 import { normalizeMessageAssets } from '../utils/assetUrls';
 import { updateIsAboutRowId, withUserUpdate, type IdentityFields } from '../utils/identity';
@@ -562,6 +562,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
       }
       return false;
     }
+    // A channel listed for its voice only has no messages to show the user
+    // (`hasChannelTextSide`): asking would only be refused.
+    if (!hasChannelTextSide(channelId)) return false;
 
     // Parallel-call dedup: if a load for this channel is already in flight,
     // return that Promise instead of starting a second fetch. Applies to

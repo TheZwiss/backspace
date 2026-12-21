@@ -3,6 +3,8 @@ import { render, screen } from '@testing-library/react';
 import { VoiceControlBar } from './VoiceControlBar';
 import { useUIStore } from '../../stores/uiStore';
 import { useVoiceStore } from '../../stores/voiceStore';
+import { useSpaceStore } from '../../stores/spaceStore';
+import { PermissionBits, permissionsToString } from '../../utils/permissions';
 
 vi.mock('../../audio/AudioManager', () => ({
   AudioManager: { getInstance: () => ({}) },
@@ -83,5 +85,34 @@ describe('VoiceControlBar fullscreen visibility', () => {
 
     // Docked, hover is the right model: the panel has sidebars to leave to.
     expect(screen.getByTestId('voice-control-overlay')).toHaveClass('group-hover/voice:opacity-100');
+  });
+});
+
+describe('VoiceControlBar chat toggle', () => {
+  // A channel a voice-move access lists for its voice only carries no
+  // VIEW_CHANNEL (permissions.md, "Voice-move access"): it has no chat.
+  function inSpaceChannel(perms: bigint): void {
+    useVoiceStore.setState({ currentVoiceChannelId: 'vc-1', activeDmCall: null });
+    useSpaceStore.setState({ channelPermissions: new Map([['vc-1', permissionsToString(perms)]]) });
+  }
+
+  it('offers the chat in a channel the user can see', () => {
+    inSpaceChannel(PermissionBits.VIEW_CHANNEL | PermissionBits.CONNECT | PermissionBits.READ_MESSAGE_HISTORY);
+    render(<VoiceControlBar />);
+
+    expect(screen.getByTitle('Toggle Chat')).toBeInTheDocument();
+  });
+
+  it('hides the chat in a channel listed for its voice only', () => {
+    inSpaceChannel(PermissionBits.CONNECT | PermissionBits.SPEAK);
+    render(<VoiceControlBar />);
+
+    expect(screen.queryByTitle('Toggle Chat')).toBeNull();
+  });
+
+  it('keeps the chat in a DM call', () => {
+    render(<VoiceControlBar />);
+
+    expect(screen.getByTitle('Toggle Chat')).toBeInTheDocument();
   });
 });

@@ -30,7 +30,7 @@ import { joinVoiceChannel } from '../../utils/voice';
 import { SearchPopover } from '../chat/SearchPopover';
 import { ChannelNotificationButton } from '../notifications/ChannelNotificationButton';
 import { ChannelHeaderTopic } from './ChannelHeaderTopic';
-import { isDmChannel } from '../../stores/spaceStore';
+import { isDmChannel, channelPermsOpenText } from '../../stores/spaceStore';
 import { usePointerReveal, VOICE_CHROME_ATTR } from '../../hooks/usePointerReveal';
 
 /**
@@ -63,6 +63,8 @@ export function MainContent() {
   const channels = useSpaceStore((s) => s.channels);
   const currentChannelId = useChatStore((s) => s.currentChannelId);
   const currentSpaceId = useSpaceStore((s) => s.currentSpaceId);
+  // A channel listed for its voice only (a voice-move access) has no chat panel.
+  const channelHasText = useSpaceStore((s) => channelPermsOpenText(currentChannelId ? s.channelPermissions.get(currentChannelId) : undefined));
   const voiceChatOpen = useUIStore((s) => s.voiceChatOpen);
   const voiceFullscreen = useUIStore((s) => s.voiceFullscreen);
   const setVoiceFullscreen = useUIStore((s) => s.setVoiceFullscreen);
@@ -533,7 +535,7 @@ export function MainContent() {
             />
             <VoiceControlBar revealed={chromeRevealed} />
           </div>
-          {voiceChatOpen && !voiceFullscreen && (
+          {voiceChatOpen && !voiceFullscreen && channelHasText && (
             <VoiceChatPanel channelId={currentChannelId} channelName={channel.name} />
           )}
         </div>

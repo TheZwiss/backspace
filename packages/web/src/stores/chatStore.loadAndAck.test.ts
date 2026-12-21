@@ -29,6 +29,7 @@ vi.mock('../utils/crossStoreResolvers', async (importOriginal) => ({
 
 import { useChatStore } from './chatStore';
 import { useSpaceStore } from './spaceStore';
+import { PermissionBits, permissionsToString } from '../utils/permissions';
 
 const A = 'chan-a';
 const B = 'chan-b';
@@ -54,7 +55,7 @@ function msg(id: string, channelId = A): MessageWithUser {
 beforeEach(() => {
   wsSend.mockReset();
   channelsMessages.mockReset();
-  useSpaceStore.setState({ channelOriginMap: new Map([[A, ''], [B, '']]), dmChannels: [] });
+  useSpaceStore.setState({ channelOriginMap: new Map([[A, ''], [B, '']]), channelPermissions: new Map(), dmChannels: [] });
   useChatStore.setState({
     messages: new Map(),
     hasMore: new Map(),
@@ -173,5 +174,18 @@ describe('read states only move forward', () => {
 
     expect(useChatStore.getState().readStates.get(A)).toBe('160');
     expect(useChatStore.getState().unreadChannels.has(A)).toBe(false);
+  });
+});
+
+describe('a channel listed for its voice only', () => {
+  // A voice-move access lists a channel without VIEW_CHANNEL (permissions.md,
+  // "Voice-move access"): the server would refuse its messages.
+  it('is not asked for messages', async () => {
+    useSpaceStore.setState({ channelPermissions: new Map([[A, permissionsToString(PermissionBits.CONNECT)]]) });
+
+    expect(await useChatStore.getState().loadMessages(A)).toBe(false);
+
+    expect(channelsMessages).not.toHaveBeenCalled();
+    expect(useChatStore.getState().loadStates.has(A)).toBe(false);
   });
 });

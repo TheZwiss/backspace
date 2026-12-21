@@ -150,6 +150,59 @@ views.
 
 ---
 
+## Voice-move access
+
+A moderator's `voice_move` can put a member into a voice channel whose stored
+permissions do not let them both see it (VIEW_CHANNEL) and join it (CONNECT).
+While they sit in that channel's voice room they hold a **voice-move access**
+to it (`packages/server/src/utils/voiceMoveAccess.ts`). It does the
+following:
+
+- The channel is listed for them: in `ready`, `GET /api/spaces/:id`,
+  `GET /api/spaces/:id/channels`, `channel_updated` and
+  `channel_layout_updated`. They also see who is in it (`buildSpaceVoiceState`).
+- It stands in for CONNECT at the voice gates: `voice_join` and
+  `POST /api/livekit/token` (`canConnectToVoice`). A reload or a dropped
+  socket reconnects them to the room they were moved into. SPEAK and STREAM
+  still come from the stored permissions.
+- Its text side stays closed. `computePermissions` does not know about the
+  access, so every message, history, search, unread, poke and notification
+  gate, and `sendToChannel`, still answer from the stored permissions.
+
+The access is in memory, like the rooms, and a user holds at most one.
+`handleVoiceMove` grants it, and only when the stored permissions lack
+VIEW_CHANNEL or CONNECT on the target (`moveNeedsVoiceAccess`). A member's own
+`voice_join` never grants one, even on a channel that leaves them CONNECT but
+not VIEW_CHANNEL. The access ends wherever the member stops being a participant
+of the room: their leave, a move or join elsewhere, a moderator's disconnect,
+the end of the reconnect grace period, or the channel's deletion. All of these
+pass through `ConnectionManager.leaveRoom`/`joinRoom`/`destroyRoom`, which call
+`endVoiceMoveAccess`.
+
+Listing goes through `resolveChannelAccess` (server) and `listedChannelFor`
+(`utils/channelWire.ts`). There are two cases:
+
+| Stored permissions on the channel | Listed as |
+|---|---|
+| No VIEW_CHANNEL | `voiceAccessOnly: true`; `myPermissions` = stored bits minus the text bits (`CHANNEL_TEXT_BITS`) plus CONNECT; `lastMessageId: null` in `ready`; no read state, no unread count |
+| VIEW_CHANNEL, no CONNECT | An ordinary channel whose `myPermissions` has CONNECT added |
+
+Order of events to the moved member: `channel_updated` (the channel as listed
+for them) comes before the `voice_state_update` join, `space_voice_state` and
+`voice_moved`, all on one ordered socket. So when the client reconnects, it
+already knows the channel and its instance. When the access ends they get
+`channel_deleted` if they cannot see the channel, else `channel_updated` with
+the CONNECT taken back.
+
+On the client, the sidebar's own VIEW_CHANNEL filter lets a `voiceAccessOnly`
+channel through (`channelListedInSidebar` in `spaceStore.ts`). A space channel
+whose `myPermissions` lacks VIEW_CHANNEL has no text side
+(`channelPermsOpenText` / `hasChannelTextSide`).
+`loadMessages` does not ask for its messages, and the voice view shows neither
+the chat toggle nor the chat panel.
+
+---
+
 ## Role hierarchy
 
 A role's `position` ranks it: higher is more senior. `@everyone` (id = space

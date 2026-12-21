@@ -27,6 +27,7 @@ import type {
 } from '@backspace/shared';
 import { AVATAR_COLORS } from '@backspace/shared';
 import { sanitizeUser } from '../utils/sanitize.js';
+import { listedChannelFor } from '../utils/channelWire.js';
 import { checkVoicePermissions } from '../ws/events.js';
 import { getLocalInvitePreview } from '../utils/spaceInviteSnapshot.js';
 import { sendError } from '../utils/httpErrors';
@@ -58,19 +59,6 @@ function rowToSpace(row: typeof schema.spaces.$inferSelect): Space {
  * to any of them on a listed space owes a ping.
  */
 const DIRECTORY_SPACE_FIELDS = ['name', 'description', 'icon', 'banner', 'avatarColor', 'visibility'] as const;
-
-function rowToChannel(row: typeof schema.channels.$inferSelect): Channel {
-  return {
-    id: row.id,
-    spaceId: row.spaceId,
-    name: row.name,
-    type: row.type as Channel['type'],
-    topic: row.topic,
-    position: row.position ?? 0,
-    categoryId: row.categoryId ?? null,
-    createdAt: row.createdAt,
-  };
-}
 
 function generateInviteCode(): string {
   return crypto.randomBytes(4).toString('hex');
@@ -488,17 +476,12 @@ export async function spaceRoutes(app: FastifyInstance): Promise<void> {
       .all();
     const privateChannelIds = idsHiddenFromEveryone(everyoneOverrides, (o) => o.channelId, () => id);
 
-    // Filter channels by VIEW_CHANNEL permission and attach per-channel myPermissions
-    const visibleChannels: (Channel & { isPrivate: boolean; myPermissions: string })[] = [];
+    // The channels listed for the user (VIEW_CHANNEL, or a voice-move access:
+    // `listedChannelFor`) with their per-channel myPermissions
+    const visibleChannels: Channel[] = [];
     for (const ch of channels) {
-      const perms = computePermissions(request.userId, id, ch.id);
-      if ((perms & PermissionBits.VIEW_CHANNEL) !== 0n) {
-        visibleChannels.push({
-          ...rowToChannel(ch),
-          isPrivate: privateChannelIds.has(ch.id),
-          myPermissions: permissionsToString(perms),
-        });
-      }
+      const listed = listedChannelFor(request.userId, ch, privateChannelIds.has(ch.id));
+      if (listed) visibleChannels.push(listed);
     }
 
     const result: SpaceWithChannelsAndMembers = {
