@@ -77,6 +77,15 @@ and after the pass.
 
 `computePermissions(userId, spaceId, channelId?)` → bigint
 
+The algorithm is one pure function, `resolvePermissions` in
+`server/src/utils/permissionResolution.ts`, over the facts it needs (owner,
+instance admin, membership, the user's role assignments with their bits, the
+@everyone bits, the category's and the channel's override rows indexed by
+`indexOverrides`). `computePermissions` (`utils/permissions.ts`) reads those
+facts for one user; `computeChannelViewers` reads them for every member of a
+space at once ("Channel viewers"). An assignment whose role row is gone adds
+no bits but its overrides still apply, as before the split.
+
 ### Step 1: Owner/Admin Check
 - Space owner OR instance admin (`isAdmin === 1`) → return ALL_PERMISSIONS
 
@@ -122,6 +131,73 @@ if channelOverride:  base = (base & ~deny) | allow
 ```
 
 **Key rule:** Channel bits always win — applied after category, overwriting conflicting bits. Deny applied first (clears bits), then allow (sets bits).
+
+---
+
+## Channel viewers
+
+A space's member list shows, for the focused channel, only the members who
+can reach it (`MemberSidebar`, `MobileMembersScreen`), and the mention picker
+of a channel offers only them (`useChannelMentionCandidates`):
+
+| Channel type | Bits required (`channelViewerRequirement`) |
+|---|---|
+| text | `VIEW_CHANNEL` |
+| voice | `VIEW_CHANNEL` and `CONNECT` |
+
+The owner, instance admins and `ADMINISTRATOR` holders always qualify (they
+hold every bit). With no channel of the space focused, the list shows every
+member.
+
+**Server.** `GET /api/channels/:id/viewers` (api.md, "Channels") answers the
+ids from `computeChannelViewers(channelId)` in `utils/permissions.ts`. It reads
+the space's members (with their `isAdmin`), role assignments, @everyone bits
+and the channel's and its category's overrides once, then resolves each
+member with `resolvePermissions`, so its answer is the per-member
+`computePermissions` answer by construction
+(`routes/channels.viewers.test.ts` holds it to that). Measured on a desktop
+CPU (Ryzen 9 3900X), local requests: about 3 µs per member, 15 ms of
+resolution for 5,000 members (calling `computePermissions` per member took
+4.5 s), a 37 KB answer; a whole request for 5,000 members about 17 ms, against
+316 ms and 3.3 MB for `GET /api/spaces/:id` of the same space. Not measured on
+a Raspberry Pi.
+
+Only a member who can see the channel is answered: the list says who else
+can, which no outsider needs, and it carries no role bits or override rows, so
+"Who receives role and override data" is unchanged.
+
+**Client.** `stores/channelViewersStore.ts` holds one list per channel, keyed
+by the channel's origin and id; `hooks/useChannelViewers.ts` fetches it from
+the space's host (`getApiForOrigin`) when it is missing or stale and narrows
+the loaded roster to it. The ids are the host's, like the roster's, so no
+identity mapping is needed. While a channel's first list is on its way the
+list of the channel focused before it in the same space stays on screen;
+with none, the member list shows its skeleton (after the usual delay).
+Presence changes need no fetch: the roster is narrowed again on every change.
+
+A list turns stale, and is fetched again while it is on screen, on:
+
+| Event | Lists invalidated |
+|---|---|
+| `channel_updated` (override change, rename, category move by PATCH) | that channel |
+| `category_updated` (a category override change) | the space's |
+| `channel_layout_updated` (a channel moved to another category) | the space's |
+| `space_access_changed` (roles, a member's roles, ownership) | the space's |
+| `member_joined` | the space's |
+| `ready` (a (re)connection to the origin) | the origin's |
+
+`channel_deleted` drops the channel's list; `member_left` needs no fetch (the
+roster loses the member). An answer that was on its way when its list was
+invalidated is shown but fetched again at once.
+
+**Fallback.** A host from before the route answers 404, and a refusal or a
+network failure gives no list either: the member list and the mention picker
+then show the whole roster, as before, until the next invalidation.
+
+**Known limit.** Promoting or demoting an instance admin
+(`PATCH /admin/users/:id/role`) sends `space_access_changed` to that user only
+(websocket.md), so other members' lists show the change after their next
+invalidation of that space or reconnection.
 
 ---
 
@@ -457,7 +533,9 @@ again.") come from `describeError` and the `errors` catalogs
 | `hasPermissionBit(perms, bit)` | Check if bit is set; true if ADMINISTRATOR |
 | `permissionsToString(perms)` | Bigint → decimal string for JSON |
 | `stringToPermissions(str)` | Decimal string → bigint (supports legacy JSON array format) |
-| `computePermissions(userId, spaceId, channelId?)` | Full resolution algorithm |
+| `computePermissions(userId, spaceId, channelId?)` | Full resolution algorithm for one user (reads the facts, resolves with `resolvePermissions`) |
+| `computeChannelViewers(channelId)` | Members a channel's member list shows ("Channel viewers"), resolved in one pass |
+| `channelViewerRequirement(type)` | Bits a member needs to be listed in a channel of that type |
 | `hasPermission(userId, spaceId, permission, channelId?)` | Boolean wrapper |
 | `getMember/isMember/isSpaceOwner` | Membership checks |
 | `isDmMember/isBanned` | DM/ban checks |

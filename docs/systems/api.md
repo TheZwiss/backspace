@@ -166,7 +166,10 @@ POST   /spaces/:id/channels   { name, type?, topic?, categoryId? } → { channel
 PATCH  /channels/:id          { name?, type?, topic?, categoryId? } → { channel }  [MANAGE_CHANNELS]
 DELETE /channels/:id                                     → { success }  [MANAGE_CHANNELS]
 PATCH  /spaces/:id/channels/reorder  { order }           → reordered  [MANAGE_CHANNELS]
+GET    /channels/:id/viewers                             → { channelId, userIds[] }  [VIEW_CHANNEL]
 ```
+
+`GET /channels/:id/viewers` answers the ids, on the space's own instance, of the members the channel's member list shows: for a text channel the members who hold `VIEW_CHANNEL` there, for a voice channel those who hold `VIEW_CHANNEL` and `CONNECT` (permissions.md, "Channel viewers"). The caller must hold `VIEW_CHANNEL` in the channel (`403 missing_permission`, also for a non-member); an unknown channel or a DM id answers `404 channel_not_found`. The type is `ChannelViewersResponse` in `@backspace/shared`.
 
 `topic` is a string of at most `CHANNEL_TOPIC_MAX_LENGTH` (1024) characters after `normalizeChannelTopic`; on PATCH, `null` or a blank string clears it. A non-string answers `400 channel_topic_invalid`, a longer topic `400 channel_topic_length` with `{ max }` (spaces.md, "Create Channel").
 

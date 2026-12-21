@@ -1,4 +1,5 @@
 import { receiveChannelPoke } from '../components/chat/channelPoke';
+import { useChannelViewersStore } from '../stores/channelViewersStore';
 import { useChannelPokeStore } from '../stores/channelPokeStore';
 import { applySpaceMemberUpdate } from '../stores/spaceMemberUpdates';
 import { useUnreadCountStore } from '../stores/unreadCountStore';
@@ -273,6 +274,8 @@ function handleEvent(origin: string, event: ServerEvent, readyAlreadyDelivered =
       break;
     case 'ready':
       useChannelPokeStore.getState().setHost(origin, event.supportsPoke === true);
+      // Who can see each channel may have changed while the socket was down.
+      useChannelViewersStore.getState().invalidateOrigin(origin);
       // This instance names the signed-in user's row there (the home's is the
       // session row itself, set below). The one record of "my ids".
       if (!isHome) useAuthStore.getState().recordMyRow(origin, event.user.id);
@@ -840,6 +843,8 @@ function handleEvent(origin: string, event: ServerEvent, readyAlreadyDelivered =
     }
 
     case 'member_joined':
+      // The member list of a channel lists them only if they can see it.
+      useChannelViewersStore.getState().invalidateSpace(origin, event.spaceId);
       if (!isHome) normalizeUserAssets(event.member.user, origin);
       upsertUserView(event.member.user, origin);
       if (isLoadedRosterSpace(event.spaceId, origin)) addMember(event.spaceId, event.member);
@@ -1302,12 +1307,14 @@ function handleEvent(origin: string, event: ServerEvent, readyAlreadyDelivered =
       // Also how a channel comes back into view after an override change,
       // in whichever space: the index entry is written wherever the space is.
       useSpaceStore.getState().upsertChannel(event.channel, event.spaceId, origin);
+      useChannelViewersStore.getState().invalidateChannel(origin, event.channel.id);
       break;
     }
 
     case 'channel_deleted': {
       // Deleted, or hidden from this user by an override change.
       useSpaceStore.getState().removeChannel(event.channelId);
+      useChannelViewersStore.getState().remove(origin, event.channelId);
       if (useChatStore.getState().currentChannelId === event.channelId) {
         useChatStore.getState().setCurrentChannel(null);
       }
@@ -1342,6 +1349,10 @@ function handleEvent(origin: string, event: ServerEvent, readyAlreadyDelivered =
     case 'category_created':
     case 'category_updated': {
       useSpaceStore.getState().upsertCategory(event.category, origin);
+      // A category's overrides apply to every channel in it.
+      if (event.type === 'category_updated') {
+        useChannelViewersStore.getState().invalidateSpace(origin, event.category.spaceId);
+      }
       break;
     }
 
@@ -1352,6 +1363,8 @@ function handleEvent(origin: string, event: ServerEvent, readyAlreadyDelivered =
 
     case 'channel_layout_updated': {
       useSpaceStore.getState().applyChannelLayout(event.spaceId, origin, event.channels, event.categories);
+      // A channel that moves to another category takes that category's overrides.
+      useChannelViewersStore.getState().invalidateSpace(origin, event.spaceId);
       break;
     }
 
@@ -1400,6 +1413,7 @@ function handleEvent(origin: string, event: ServerEvent, readyAlreadyDelivered =
       break;
 
     case 'space_access_changed':
+      useChannelViewersStore.getState().invalidateSpace(origin, event.spaceId);
       void refreshSpaceAccess(origin, event.spaceId);
       break;
 

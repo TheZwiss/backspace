@@ -5,6 +5,8 @@ import { useSpaceStore, type TaggedSpace } from '../stores/spaceStore';
 import { isMine, selfIdentityOf, type SelfIdentity } from './identity';
 import { locateDmChannel } from './dmChannelLookup';
 import { canonicalUserViewIn, getCanonicalUserView, useCanonicalUserView } from './userViewLookup';
+import { useChannelViewersStore, channelViewersKey } from '../stores/channelViewersStore';
+import { useChannelViewerIds } from '../hooks/useChannelViewerIds';
 
 /**
  * A user as seen in one channel.
@@ -133,18 +135,25 @@ function userInRoster(roster: ChannelRoster, userId: string): ChannelUser | null
   return null;
 }
 
+/**
+ * `viewerIds` narrows a space channel's candidates to the members who can see
+ * it (`hooks/useChannelViewers.ts`); null or undefined (no list known) leaves
+ * the whole roster.
+ */
 function channelCandidates(
   sources: ChannelUserSources,
   facts: ChannelFacts,
   channelId: string,
   self: SelfIdentity | null,
+  viewerIds: ReadonlySet<string> | null | undefined,
 ): ChannelUser[] {
   const roster = rosterOf(sources, facts, channelId);
   if (roster.kind === 'dm') {
     return roster.people.filter((u) => !isMine(u, roster.origin, self)).map((u) => fromDmUser(u, roster.origin));
   }
   if (roster.kind === 'space') {
-    return roster.members.map((m) => fromSpaceMember(m, roster.ownerId, roster.origin));
+    const members = viewerIds ? roster.members.filter((m) => viewerIds.has(m.userId)) : roster.members;
+    return members.map((m) => fromSpaceMember(m, roster.ownerId, roster.origin));
   }
   return [];
 }
@@ -206,11 +215,15 @@ export function resolveChannelUser(channelId: string, userId: string): ChannelUs
 
 /**
  * Who can be mentioned in a channel: a DM's members except the signed-in
- * user, or the channel's space roster. Ids are the channel origin's, which is
- * what a mention token in this channel must carry.
+ * user, or the members of the channel's space roster who can see the channel
+ * (the whole roster while no list is held). Ids are the channel origin's,
+ * which is what a mention token in this channel must carry.
  */
 export function getChannelMentionCandidates(channelId: string): ChannelUser[] {
-  return channelCandidates(currentSources(), currentFacts(channelId), channelId, currentSelf());
+  const facts = currentFacts(channelId);
+  const entry = useChannelViewersStore.getState().entries[channelViewersKey(facts.origin, channelId)];
+  const viewerIds = entry?.status === 'ready' ? entry.userIds : null;
+  return channelCandidates(currentSources(), facts, channelId, currentSelf(), viewerIds);
 }
 
 /** The signed-in user's id on the origin that issued `channelId`'s ids. */
@@ -305,9 +318,10 @@ export function useChannelMentionCandidates(channelId: string): ChannelUser[] {
   const sources = useSources();
   const facts = useFacts(channelId);
   const self = useSelfIdentity();
+  const viewerIds = useChannelViewerIds(channelId);
   return useMemo(
-    () => channelCandidates(sources, facts, channelId, self),
-    [sources, facts, channelId, self],
+    () => channelCandidates(sources, facts, channelId, self, viewerIds),
+    [sources, facts, channelId, self, viewerIds],
   );
 }
 

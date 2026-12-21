@@ -13,6 +13,7 @@ import type {
   SpaceWithChannelsAndMembers,
   Channel,
   ChannelCategory,
+  ChannelViewersResponse,
   MessageWithUser,
   MemberWithUser,
   DmChannel,
@@ -280,6 +281,7 @@ export class BackspaceApiClient {
     messagesAround: (id: string, messageId: string, limit?: number) => Promise<MessageWithUser[]>;
     messagesAfter: (id: string, after: string, limit?: number) => Promise<HistoryPageAfter<MessageWithUser>>;
     sendMessage: (channelId: string, data: CreateMessageRequest) => Promise<MessageWithUser>;
+    viewers: (channelId: string) => Promise<ChannelViewersResponse>;
     getOverrides: (channelId: string) => Promise<{ channelId: string; targetType: string; targetId: string; allow: string; deny: string; version?: string }[]>;
     putOverride: (channelId: string, data: OverrideWriteBody) => Promise<{ success: boolean; version?: string }>;
     deleteOverride: (channelId: string, targetType: string, targetId: string, version?: string) => Promise<{ success: boolean }>;
@@ -647,6 +649,8 @@ export class BackspaceApiClient {
       },
       sendMessage: (channelId: string, data: CreateMessageRequest) =>
         request<MessageWithUser>('POST', `/channels/${channelId}/messages`, data),
+      viewers: (channelId: string) =>
+        request<ChannelViewersResponse>('GET', `/channels/${channelId}/viewers`),
       getOverrides: (channelId: string) =>
         request<{ channelId: string; targetType: string; targetId: string; allow: string; deny: string; version?: string }[]>(
           'GET', `/channels/${channelId}/overrides`

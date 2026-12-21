@@ -3,7 +3,7 @@ import { eq, and, inArray } from 'drizzle-orm';
 import { getDb, schema } from '../db/index.js';
 import { authenticate } from '../utils/auth.js';
 import { generateSnowflake } from '../utils/snowflake.js';
-import { isMember, hasPermission, getChannelSpaceId, PermissionBits, computePermissions } from '../utils/permissions.js';
+import { isMember, hasPermission, getChannelSpaceId, PermissionBits, computePermissions, computeChannelViewers } from '../utils/permissions.js';
 import {
   permissionsToString,
   stringToPermissions,
@@ -35,6 +35,7 @@ import type {
   UpdateChannelRequest,
   Channel,
   ChannelCategory,
+  ChannelViewersResponse,
 } from '@backspace/shared';
 
 function rowToChannel(row: typeof schema.channels.$inferSelect): Channel {
@@ -533,6 +534,28 @@ export async function channelRoutes(app: FastifyInstance): Promise<void> {
     }
 
     return reply.code(200).send({ success: true });
+  });
+
+  // GET /api/channels/:id/viewers - The members listed in the channel's member
+  // list (permissions.md, "Channel viewers"). Only for a member who can see
+  // the channel: the list says who else can, which nobody outside needs.
+  app.get<{ Params: { id: string } }>('/api/channels/:id/viewers', {
+    preHandler: authenticate,
+  }, async (request, reply) => {
+    const { id } = request.params;
+    const spaceId = getChannelSpaceId(id);
+    if (!spaceId) {
+      return sendError(reply, 404, 'channel_not_found');
+    }
+    if (!hasPermission(request.userId, spaceId, PermissionBits.VIEW_CHANNEL, id)) {
+      return sendError(reply, 403, 'missing_permission', { permission: 'VIEW_CHANNEL' });
+    }
+    const userIds = computeChannelViewers(id);
+    if (!userIds) {
+      return sendError(reply, 404, 'channel_not_found');
+    }
+    const body: ChannelViewersResponse = { channelId: id, userIds };
+    return reply.code(200).send(body);
   });
 
   // ─── Channel Override Endpoints ───────────────────────────────────────────

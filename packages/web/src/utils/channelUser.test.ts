@@ -9,6 +9,7 @@ vi.mock('../audio/AudioManager', () => ({
 
 import { useAuthStore } from '../stores/authStore';
 import { useSpaceStore, type TaggedSpace } from '../stores/spaceStore';
+import { useChannelViewersStore, channelViewersKey } from '../stores/channelViewersStore';
 import {
   filterMentionCandidates,
   getChannelMentionCandidates,
@@ -68,6 +69,7 @@ afterEach(() => {
     userViews: new Map(),
   });
   useAuthStore.setState({ myRowIds: new Map() });
+  useChannelViewersStore.getState().reset();
 });
 
 describe('resolveChannelUser', () => {
@@ -178,6 +180,24 @@ describe('getChannelMentionCandidates', () => {
       dmAlternatives: new Map([['fed-1', new Map([['', homeDm.id], [ORBIT, 'dm-alt']])]]),
     });
     expect(getChannelMentionCandidates('dm-alt')).toEqual([]);
+  });
+
+  it('narrows a space channel to the members who can see it once its list is held', () => {
+    useSpaceStore.setState({
+      channelToSpaceMap: new Map([['chan-1', 'space-1']]),
+      channelOriginMap: new Map([['chan-1', ORBIT]]),
+      members: [member('space-1', kai), member('space-1', zed)],
+    });
+    expect(getChannelMentionCandidates('chan-1').map((c) => c.userId)).toEqual([kai.id, zed.id]);
+    useChannelViewersStore.setState({
+      entries: { [channelViewersKey(ORBIT, 'chan-1')]: { spaceId: 'space-1', status: 'ready', userIds: new Set([zed.id]), stale: false } },
+    });
+    expect(getChannelMentionCandidates('chan-1').map((c) => c.userId)).toEqual([zed.id]);
+    // A host that gave no list leaves the whole roster.
+    useChannelViewersStore.setState({
+      entries: { [channelViewersKey(ORBIT, 'chan-1')]: { spaceId: 'space-1', status: 'unavailable', userIds: null, stale: false } },
+    });
+    expect(getChannelMentionCandidates('chan-1').map((c) => c.userId)).toEqual([kai.id, zed.id]);
   });
 
   it('is empty for a space channel whose roster is not loaded', () => {

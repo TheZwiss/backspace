@@ -6,151 +6,169 @@ import {
   stringToPermissions,
   permissionsToString,
 } from '@backspace/shared/src/permissions.js';
+import {
+  resolvePermissions,
+  indexOverrides,
+  type AssignedRole,
+  type ChannelOverrides,
+  type UserPermissionFacts,
+} from './permissionResolution.js';
 
 // Re-export for convenience
 export { PermissionBits, ALL_PERMISSIONS, permissionsToString, stringToPermissions };
 
 // ─── Core Resolution Engine ─────────────────────────────────────────────────
 
+// The algorithm itself is `resolvePermissions` (utils/permissionResolution.ts);
+// this module reads the facts it needs from the database.
+
+type Db = ReturnType<typeof getDb>;
+
+function readEveryonePermissions(db: Db, spaceId: string): bigint {
+  const everyoneRole = db.select({ permissions: schema.roles.permissions }).from(schema.roles)
+    .where(and(eq(schema.roles.id, spaceId), eq(schema.roles.spaceId, spaceId)))
+    .get();
+  return everyoneRole ? stringToPermissions(everyoneRole.permissions) : 0n;
+}
+
+/**
+ * The overrides that apply in `channelId`, or null when the channel does not
+ * exist (the user's space-level permissions then apply).
+ */
+function readChannelOverrides(db: Db, channelId: string): ChannelOverrides | null {
+  const channel = db.select({ categoryId: schema.channels.categoryId }).from(schema.channels)
+    .where(eq(schema.channels.id, channelId)).get();
+  if (!channel) return null;
+  const category = channel.categoryId
+    ? indexOverrides(db.select().from(schema.categoryOverrides)
+      .where(eq(schema.categoryOverrides.categoryId, channel.categoryId))
+      .all())
+    : null;
+  const own = indexOverrides(db.select().from(schema.channelOverrides)
+    .where(eq(schema.channelOverrides.channelId, channelId))
+    .all());
+  return { category, channel: own };
+}
+
+/**
+ * The role assignments in `spaceId`, with each role's bits, grouped by user;
+ * only `userId`'s when given. An assignment whose role row is gone keeps its
+ * id (its overrides still apply) with null bits.
+ */
+function readAssignedRoles(db: Db, spaceId: string, userId?: string): Map<string, AssignedRole[]> {
+  const rows = db.select({
+    userId: schema.memberRoles.userId,
+    roleId: schema.memberRoles.roleId,
+    permissions: schema.roles.permissions,
+    roleExists: schema.roles.id,
+  }).from(schema.memberRoles)
+    .leftJoin(schema.roles, eq(schema.roles.id, schema.memberRoles.roleId))
+    .where(userId === undefined
+      ? eq(schema.memberRoles.spaceId, spaceId)
+      : and(eq(schema.memberRoles.spaceId, spaceId), eq(schema.memberRoles.userId, userId)))
+    .all();
+  const byUser = new Map<string, AssignedRole[]>();
+  for (const row of rows) {
+    const assigned = byUser.get(row.userId) ?? [];
+    assigned.push({ id: row.roleId, permissions: row.roleExists === null ? null : stringToPermissions(row.permissions) });
+    byUser.set(row.userId, assigned);
+  }
+  return byUser;
+}
+
 /**
  * Compute the effective permissions for a user in a space, optionally scoped
- * to a specific channel. Follows Discord's resolution order:
+ * to a specific channel (docs/systems/permissions.md, "Resolution Algorithm"):
  *
- * 1. Owner → ALL_PERMISSIONS
- * 2. Base = @everyone.permissions | union of all assigned role permissions
- * 3. ADMINISTRATOR in base → ALL_PERMISSIONS
- * 4. If channelId provided, apply channel overrides in order:
- *    a. @everyone role override
- *    b. Role overrides (combined)
- *    c. Member-specific override
+ * 1. Owner, instance admin → ALL_PERMISSIONS
+ * 2. Not a member → 0
+ * 3. Base = @everyone.permissions | union of all assigned role permissions;
+ *    ADMINISTRATOR in base → ALL_PERMISSIONS
+ * 4. If channelId provided, apply the category's then the channel's overrides
+ *    for @everyone, the user's roles combined, then the user.
  */
 export function computePermissions(userId: string, spaceId: string, channelId?: string): bigint {
   const db = getDb();
 
-  // 1. Owner check
-  const space = db.select().from(schema.spaces).where(eq(schema.spaces.id, spaceId)).get();
+  const space = db.select({ ownerId: schema.spaces.ownerId }).from(schema.spaces)
+    .where(eq(schema.spaces.id, spaceId)).get();
   if (!space) return 0n;
-  if (space.ownerId === userId) return ALL_PERMISSIONS;
 
-  // 1b. Instance admin — full access across all spaces
-  const userRow = db.select().from(schema.users).where(eq(schema.users.id, userId)).get();
-  if (userRow?.isAdmin === 1) return ALL_PERMISSIONS;
+  const userRow = db.select({ isAdmin: schema.users.isAdmin }).from(schema.users)
+    .where(eq(schema.users.id, userId)).get();
+  const isOwner = space.ownerId === userId;
+  const isInstanceAdmin = userRow?.isAdmin === 1;
+  // Owner and instance admin hold everything: nothing more to read.
+  if (isOwner || isInstanceAdmin) return ALL_PERMISSIONS;
 
-  // 1c. Membership gate — a user who has not joined the space has NO permissions
-  // in it. Without this, the @everyone role below leaks default member rights
-  // (VIEW_CHANNEL, READ_MESSAGE_HISTORY, CREATE_INVITE, …) to any authenticated
-  // non-member, which allowed reading channels and minting invite codes for
-  // spaces the caller never joined. Owner and instance admin are handled above.
+  // A user who has not joined the space has NO permissions in it. Without
+  // this, the @everyone role leaks default member rights (VIEW_CHANNEL,
+  // READ_MESSAGE_HISTORY, CREATE_INVITE, …) to any authenticated non-member.
   if (!getMember(spaceId, userId)) return 0n;
 
-  // 2. Base permissions from @everyone role (id === spaceId)
-  const everyoneRole = db.select().from(schema.roles)
-    .where(and(eq(schema.roles.id, spaceId), eq(schema.roles.spaceId, spaceId)))
-    .get();
-  let base = everyoneRole ? stringToPermissions(everyoneRole.permissions) : 0n;
+  const facts: UserPermissionFacts = {
+    userId,
+    isOwner,
+    isInstanceAdmin,
+    isMember: true,
+    roles: readAssignedRoles(db, spaceId, userId).get(userId) ?? [],
+  };
+  const overrides = channelId ? readChannelOverrides(db, channelId) : null;
+  return resolvePermissions(facts, readEveryonePermissions(db, spaceId), overrides, spaceId);
+}
 
-  // Get user's assigned roles via member_roles
-  const memberRoleRows = db.select().from(schema.memberRoles)
-    .where(and(
-      eq(schema.memberRoles.spaceId, spaceId),
-      eq(schema.memberRoles.userId, userId),
-    ))
+/**
+ * The bits a member must hold in a channel to be listed in its member list
+ * (`GET /api/channels/:id/viewers`): seeing a text channel; seeing a voice
+ * channel and being allowed to join it.
+ */
+export function channelViewerRequirement(channelType: string): bigint {
+  return channelType === 'voice'
+    ? PermissionBits.VIEW_CHANNEL | PermissionBits.CONNECT
+    : PermissionBits.VIEW_CHANNEL;
+}
+
+/**
+ * The ids of the members of the channel's space who hold every bit of
+ * `channelViewerRequirement` in it, or null when the channel is not a space
+ * channel. Reads the space's roles, members and overrides once and resolves
+ * each member with `resolvePermissions`, the same algorithm as
+ * `computePermissions` (calling that once per member costs about 1 ms per
+ * member; this about 3 µs, docs/systems/permissions.md, "Channel viewers").
+ */
+export function computeChannelViewers(channelId: string): string[] | null {
+  const db = getDb();
+  const channel = db.select({ spaceId: schema.channels.spaceId, type: schema.channels.type })
+    .from(schema.channels).where(eq(schema.channels.id, channelId)).get();
+  if (!channel) return null;
+  const { spaceId } = channel;
+
+  const space = db.select({ ownerId: schema.spaces.ownerId }).from(schema.spaces)
+    .where(eq(schema.spaces.id, spaceId)).get();
+  if (!space) return null;
+
+  const members = db.select({ userId: schema.spaceMembers.userId, isAdmin: schema.users.isAdmin })
+    .from(schema.spaceMembers)
+    .leftJoin(schema.users, eq(schema.users.id, schema.spaceMembers.userId))
+    .where(eq(schema.spaceMembers.spaceId, spaceId))
     .all();
+  const assignedRoles = readAssignedRoles(db, spaceId);
+  const everyonePermissions = readEveryonePermissions(db, spaceId);
+  const overrides = readChannelOverrides(db, channelId);
+  const required = channelViewerRequirement(channel.type);
 
-  const assignedRoleIds = memberRoleRows.map(mr => mr.roleId);
-
-  if (assignedRoleIds.length > 0) {
-    // Fetch all assigned roles and OR their permissions into base
-    for (const roleId of assignedRoleIds) {
-      const role = db.select().from(schema.roles).where(eq(schema.roles.id, roleId)).get();
-      if (role) {
-        base |= stringToPermissions(role.permissions);
-      }
-    }
+  const viewers: string[] = [];
+  for (const member of members) {
+    const perms = resolvePermissions({
+      userId: member.userId,
+      isOwner: member.userId === space.ownerId,
+      isInstanceAdmin: member.isAdmin === 1,
+      isMember: true,
+      roles: assignedRoles.get(member.userId) ?? [],
+    }, everyonePermissions, overrides, spaceId);
+    if ((perms & required) === required) viewers.push(member.userId);
   }
-
-  // 3. Admin shortcut
-  if ((base & PermissionBits.ADMINISTRATOR) !== 0n) return ALL_PERMISSIONS;
-
-  // If no channel, return space-level perms
-  if (!channelId) return base;
-
-  // Look up the channel to get its categoryId
-  const channel = db.select().from(schema.channels).where(eq(schema.channels.id, channelId)).get();
-  if (!channel) return base;
-
-  // Fetch category overrides (if channel is in a category)
-  let catOverrides: typeof schema.categoryOverrides.$inferSelect[] = [];
-  if (channel.categoryId) {
-    catOverrides = db.select().from(schema.categoryOverrides)
-      .where(eq(schema.categoryOverrides.categoryId, channel.categoryId))
-      .all();
-  }
-
-  // Fetch channel overrides
-  const chanOverrides = db.select().from(schema.channelOverrides)
-    .where(eq(schema.channelOverrides.channelId, channelId))
-    .all();
-
-  // If neither has overrides, return base
-  if (catOverrides.length === 0 && chanOverrides.length === 0) return base;
-
-  // ─── Interleaved Resolution ──────────────────────────────────────────
-  // Within each tier (@everyone, roles, member), apply category first,
-  // then channel. Channel bits win for any bit they explicitly set.
-
-  // Tier 1: @everyone override (targetType='role', targetId=spaceId)
-  const catEveryoneOverride = catOverrides.find(o => o.targetType === 'role' && o.targetId === spaceId);
-  if (catEveryoneOverride) {
-    const deny = stringToPermissions(catEveryoneOverride.deny);
-    const allow = stringToPermissions(catEveryoneOverride.allow);
-    base = (base & ~deny) | allow;
-  }
-  const chanEveryoneOverride = chanOverrides.find(o => o.targetType === 'role' && o.targetId === spaceId);
-  if (chanEveryoneOverride) {
-    const deny = stringToPermissions(chanEveryoneOverride.deny);
-    const allow = stringToPermissions(chanEveryoneOverride.allow);
-    base = (base & ~deny) | allow;
-  }
-
-  // Tier 2: Role overrides (combined for all assigned roles)
-  let catCombinedAllow = 0n;
-  let catCombinedDeny = 0n;
-  for (const roleId of assignedRoleIds) {
-    const roleOverride = catOverrides.find(o => o.targetType === 'role' && o.targetId === roleId);
-    if (roleOverride) {
-      catCombinedAllow |= stringToPermissions(roleOverride.allow);
-      catCombinedDeny |= stringToPermissions(roleOverride.deny);
-    }
-  }
-  base = (base & ~catCombinedDeny) | catCombinedAllow;
-
-  let chanCombinedAllow = 0n;
-  let chanCombinedDeny = 0n;
-  for (const roleId of assignedRoleIds) {
-    const roleOverride = chanOverrides.find(o => o.targetType === 'role' && o.targetId === roleId);
-    if (roleOverride) {
-      chanCombinedAllow |= stringToPermissions(roleOverride.allow);
-      chanCombinedDeny |= stringToPermissions(roleOverride.deny);
-    }
-  }
-  base = (base & ~chanCombinedDeny) | chanCombinedAllow;
-
-  // Tier 3: Member-specific override
-  const catMemberOverride = catOverrides.find(o => o.targetType === 'member' && o.targetId === userId);
-  if (catMemberOverride) {
-    const deny = stringToPermissions(catMemberOverride.deny);
-    const allow = stringToPermissions(catMemberOverride.allow);
-    base = (base & ~deny) | allow;
-  }
-  const chanMemberOverride = chanOverrides.find(o => o.targetType === 'member' && o.targetId === userId);
-  if (chanMemberOverride) {
-    const deny = stringToPermissions(chanMemberOverride.deny);
-    const allow = stringToPermissions(chanMemberOverride.allow);
-    base = (base & ~deny) | allow;
-  }
-
-  return base;
+  return viewers;
 }
 
 /**
