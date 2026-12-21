@@ -161,7 +161,7 @@ A role in any answer carries `permissions` only for a viewer who holds `MANAGE_R
 
 ## Channels (`routes/channels.ts`) — auth required
 ```
-GET    /spaces/:id/channels                              → { channels[] }  [VIEW_CHANNEL]
+GET    /spaces/:id/channels                              → { channels[] }  [VIEW_CHANNEL, or a voice-move access]
 POST   /spaces/:id/channels   { name, type?, topic?, categoryId? } → { channel }  [MANAGE_CHANNELS]
 PATCH  /channels/:id          { name?, type?, topic?, categoryId? } → { channel }  [MANAGE_CHANNELS]
 DELETE /channels/:id                                     → { success }  [MANAGE_CHANNELS]
@@ -362,7 +362,7 @@ Backend: Klipy API (requires `gifApiKey` in instance_settings)
 ```
 POST /livekit/token  { channelId | dmChannelId } → { token, url }
 ```
-Permissions checked: CONNECT, SPEAK, STREAM (space channels). DM calls: always full grants.
+Permissions checked: CONNECT, SPEAK, STREAM (space channels). A voice-move access stands in for CONNECT (permissions.md, "Voice-move access"). DM calls: always full grants.
 
 ## Instance (`routes/instance.ts`) — public
 ```

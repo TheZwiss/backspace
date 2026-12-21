@@ -30,6 +30,8 @@ import type { ErrorCode, ErrorDetails } from '@backspace/shared/src/errors';
 import { checkDmMessageCreate, checkDmMessageDelete, checkDmMessageEdit } from '../utils/dmMessageRules.js';
 import { consumeWsDmMessageCreate } from '../utils/dmMessageRateLimit.js';
 import { socketAddressOf } from './socketAddress.js';
+import { canConnectToVoice, grantVoiceMoveAccess, moveNeedsVoiceAccess } from '../utils/voiceMoveAccess.js';
+import { channelStandingEvent } from '../utils/channelWire.js';
 
 /**
  * Re-evaluate SPEAK permission for all participants in voice channels
@@ -557,7 +559,9 @@ function handleVoiceJoin(event: Record<string, unknown>, userId: string, ws: Web
     return;
   }
 
-  if (!hasPermission(userId, spaceId, PermissionBits.CONNECT, channelId)) {
+  // A voice-move access stands in for CONNECT (utils/voiceMoveAccess.ts):
+  // the moved member's client re-joins the room it was moved into.
+  if (!canConnectToVoice(userId, spaceId, channelId)) {
     connectionManager.sendToUser(userId, { type: 'error', message: 'Missing CONNECT permission' });
     rejectVoiceJoin(userId, channelId);
     return;
@@ -2407,7 +2411,8 @@ function handleVoiceMove(event: Record<string, unknown>, userId: string): void {
 
   const oldChannelId = currentRoom.roomId;
 
-  // Leave current room
+  // Leave current room. A voice-move access to it ends here, and the moved
+  // member is told how that channel stands for them without it.
   connectionManager.leaveRoom(oldChannelId, targetUserId);
 
   // Broadcast leave from old channel
@@ -2418,9 +2423,23 @@ function handleVoiceMove(event: Record<string, unknown>, userId: string): void {
     action: 'leave',
   });
 
+  // A member moved into a channel they could not see or join keeps an access
+  // to it while they sit in its room (utils/voiceMoveAccess.ts): it is listed
+  // for them, voice only, and they can (re)connect to it.
+  const grantsAccess = moveNeedsVoiceAccess(targetUserId, meta.spaceId, targetChannelId);
+  if (grantsAccess) grantVoiceMoveAccess(targetUserId, targetChannelId);
+
   // Lazy-create target room and join
   connectionManager.createRoom(targetChannelId, 'space', { type: 'space', spaceId: meta.spaceId });
   connectionManager.joinRoom(targetChannelId, targetUserId);
+
+  // The moved member gets the channel before anything that refers to it (the
+  // join below, the voice state, `voice_moved`), on the same ordered socket,
+  // so their client knows the channel and its instance when it reconnects.
+  if (grantsAccess) {
+    const standing = channelStandingEvent(targetUserId, targetChannelId);
+    if (standing) connectionManager.sendToUser(targetUserId, standing);
+  }
 
   // Read the room after the join: an empty voice channel has no room at all
   // (leaveRoom tears space rooms down when the last participant leaves), so
@@ -2436,6 +2455,9 @@ function handleVoiceMove(event: Record<string, unknown>, userId: string): void {
     action: 'join',
     channelElapsedSeconds: targetRoom ? getVoiceRoomElapsedSeconds(targetRoom) : undefined,
   });
+
+  // Who else is in a channel the moved member could not see until now.
+  if (grantsAccess) connectionManager.pushSpaceVoiceState(targetUserId, meta.spaceId);
 
   // Notify the moved user so they reconnect to LiveKit
   connectionManager.sendToUser(targetUserId, {

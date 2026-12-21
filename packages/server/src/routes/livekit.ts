@@ -3,7 +3,8 @@ import { AccessToken, TrackSource } from 'livekit-server-sdk';
 import { authenticate } from '../utils/auth.js';
 import { sendError } from '../utils/httpErrors.js';
 import { config } from '../config.js';
-import { getChannelSpaceId, hasPermission, computePermissions, isDmMember, PermissionBits } from '../utils/permissions.js';
+import { getChannelSpaceId, computePermissions, isDmMember, PermissionBits } from '../utils/permissions.js';
+import { canConnectToVoice } from '../utils/voiceMoveAccess.js';
 import type { LiveKitTokenRequest, LiveKitTokenResponse } from '@backspace/shared';
 import { getDb, schema } from '../db/index.js';
 import { eq } from 'drizzle-orm';
@@ -78,7 +79,9 @@ export async function livekitRoutes(app: FastifyInstance): Promise<void> {
       if (!spaceId) {
         return sendError(reply, 404, 'channel_not_found');
       }
-      if (!hasPermission(request.userId, spaceId, PermissionBits.CONNECT, channelId)) {
+      // CONNECT, or the voice-move access of a member a moderator moved here
+      // (utils/voiceMoveAccess.ts).
+      if (!canConnectToVoice(request.userId, spaceId, channelId)) {
         return sendError(reply, 403, 'voice_connect_forbidden');
       }
       // Check SPEAK and STREAM permissions for granular token grants

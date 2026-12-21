@@ -388,7 +388,7 @@ takes the client out of it (`teardownDmCall`).
 | `voice_space_muted` | userId, channelId, spaceId, muted | space |
 | `voice_space_deafened` | userId, channelId, spaceId, deafened | space |
 | `voice_permission_muted` | userId, spaceId, muted | space |
-| `voice_moved` | userId, oldChannelId, newChannelId | user (target) |
+| `voice_moved` | userId, oldChannelId, newChannelId | user (target). When the move grants a voice-move access (permissions.md, "Voice-move access"), the target first gets `channel_updated` with the channel as listed for them (`voiceAccessOnly: true` when they cannot see it) and `space_voice_state`. When the access ends they get `channel_deleted`, or `channel_updated` without the added CONNECT |
 | `voice_disconnected` | userId, channelId, reason? | user (target) |
 reason: `'displaced'` (new tab) | `'session_closed'`
 
@@ -459,11 +459,11 @@ reason: `'displaced'` (new tab) | `'session_closed'`
 }
 ```
 
-**Roles:** each space's `roles` carry their display fields for every member and their `permissions` only when the user holds `MANAGE_ROLES` there; `members[].roles` carry display fields only. The payload has no override rows; the user's own permissions are `myPermissions` on the space and on each channel. The same shaping applies to the `space` in `join_request_accepted` (permissions.md, "Who receives role and override data").
+**Roles:** each space's `roles` carry their display fields for every member and their `permissions` only when the user holds `MANAGE_ROLES` there; `members[].roles` carry display fields only. The payload has no override rows; the user's own permissions are `myPermissions` on the space and on each channel. A channel listed only through a voice-move access carries `voiceAccessOnly: true`, no text bits and `lastMessageId: null` (permissions.md, "Voice-move access"). The same shaping applies to the `space` in `join_request_accepted` (permissions.md, "Who receives role and override data").
 
 **Federated users:** When the connecting user is federated (`homeInstance` is set), the ready payload carries their DMs on this instance like anyone else's: `dmChannels` (this instance's copies, each with its `federatedId`, which is how the client shows a conversation it also gets from the user's home once) and `activeCalls` for those memberships. `readStates` is filtered to the space channels and DMs in the payload, and a DM with messages but no read state yet gets one at its newest message, so conversations mirrored here before the user first connected do not show as unread.
 
-**Voice-state assembly:** `voiceStates` / `voiceChannelElapsedSeconds` / `voiceUserStates` / `spaceVoiceStates` for each of the user's spaces are produced by `ConnectionManager.buildSpaceVoiceState(spaceId, userId)` — the single source of truth shared with the mid-session join push (see below). `voiceChannelElapsedSeconds` is a whole-second duration computed from the in-memory `VoiceRoom.startedAt`; clients advance that duration from receipt time, so server/client clock skew cannot change the value. It disappears when the room becomes empty. Because rooms are intentionally in-memory, a server restart clears both occupancy and its duration until participants reconnect; this is not persisted to the database. Voice presence is VIEW_CHANNEL-filtered per `computePermissions`: a user is never told who occupies a voice channel they cannot see.
+**Voice-state assembly:** `voiceStates` / `voiceChannelElapsedSeconds` / `voiceUserStates` / `spaceVoiceStates` for each of the user's spaces are produced by `ConnectionManager.buildSpaceVoiceState(spaceId, userId)` — the single source of truth shared with the mid-session join push (see below). `voiceChannelElapsedSeconds` is a whole-second duration computed from the in-memory `VoiceRoom.startedAt`; clients advance that duration from receipt time, so server/client clock skew cannot change the value. It disappears when the room becomes empty. Because rooms are intentionally in-memory, a server restart clears both occupancy and its duration until participants reconnect; this is not persisted to the database. Voice presence is VIEW_CHANNEL-filtered per `computePermissions`: a user is never told who occupies a voice channel they cannot see. The one exception is the channel a voice-move access lists for them (`resolveChannelAccess`).
 
 ### Mid-session space join — `space_voice_state` push
 

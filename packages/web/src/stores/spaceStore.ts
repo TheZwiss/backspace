@@ -43,6 +43,7 @@ import {
   resolveOriginFromHostname,
 } from '../utils/crossStoreResolvers';
 import { useAuthStore, getMyUserIdForOrigin, isMe } from './authStore';
+import { hasPermissionBit, PermissionBits } from '../utils/permissions';
 import { useChatStore } from './chatStore';
 import { useNotificationSettingsStore } from './notificationSettingsStore';
 
@@ -1536,6 +1537,33 @@ export function selectMyRoleIdsInChannel(
   if (spaceId === undefined) return undefined;
   const origin = state.channelOriginMap.get(channelId) ?? '';
   return state.spaces.find((s) => s.id === spaceId && (s._instanceOrigin ?? '') === origin)?.myRoleIds;
+}
+
+/**
+ * Whether a channel with these `myPermissions` has a text side (history,
+ * composer, voice chat panel) for the user. A space channel listed without
+ * VIEW_CHANNEL is one a voice-move access lists for its voice only
+ * (`Channel.voiceAccessOnly`, permissions.md "Voice-move access"): the server
+ * refuses its messages, so the client neither asks for them nor offers them.
+ * No permission entry (a DM, a channel not listed yet) keeps it open.
+ */
+export function channelPermsOpenText(perms: string | undefined): boolean {
+  return perms === undefined || hasPermissionBit(perms, PermissionBits.VIEW_CHANNEL);
+}
+
+/**
+ * Whether the sidebar shows a channel the server listed: VIEW_CHANNEL in its
+ * `myPermissions`, or a voice-move access that lists it for its voice only
+ * (`voiceAccessOnly`), which has no VIEW_CHANNEL by design. The VIEW_CHANNEL
+ * check catches the brief races where channels and permissions disagree.
+ */
+export function channelListedInSidebar(channel: Pick<Channel, 'voiceAccessOnly'>, perms: string | undefined): boolean {
+  return channel.voiceAccessOnly === true || hasPermissionBit(perms, PermissionBits.VIEW_CHANNEL);
+}
+
+/** `channelPermsOpenText` for `channelId`, from the store as it stands. */
+export function hasChannelTextSide(channelId: string): boolean {
+  return channelPermsOpenText(useSpaceStore.getState().channelPermissions.get(channelId));
 }
 
 export function getChannelOrigin(channelId: string): string {

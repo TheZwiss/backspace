@@ -37,6 +37,8 @@ import { normalizeOriginForCompare } from '../utils/federationAuth.js';
 import { utcDay } from '../telemetry/day.js';
 import { memberRolesView, rolesForViewer } from '../utils/permissionDataView.js';
 import { canCountUnread, readyUnreadCounts, unreadCountFollowUp } from './channelUnreadCounts.js';
+import { listedChannelFor, channelStandingEvent } from '../utils/channelWire.js';
+import { releaseVoiceMoveAccess, resolveChannelAccess } from '../utils/voiceMoveAccess.js';
 import { userWrittenMessages } from '../db/userWrittenMessages.js';
 
 // ─── Heartbeat State ──────────────────────────────────────────────────────────
@@ -542,15 +544,14 @@ class ConnectionManager implements ReplicaSessionHost {
     const voiceUserStates: Record<string, { isMuted: boolean; isDeafened: boolean; isCameraOn: boolean; isScreenSharing: boolean }> = {};
     const spaceVoiceStates: Record<string, { spaceMuted: boolean; spaceDeafened: boolean; permissionMuted: boolean }> = {};
 
-    // Who is currently in each of this space's voice channels the user can VIEW.
+    // Who is currently in each of this space's voice channels listed for the
+    // user: those they can VIEW, and the one a voice-move access lists.
     const voiceChannels = db.select({ id: schema.channels.id })
       .from(schema.channels)
       .where(and(eq(schema.channels.spaceId, spaceId), eq(schema.channels.type, 'voice')))
       .all();
     for (const ch of voiceChannels) {
-      const chPerms = computePermissions(userId, spaceId, ch.id);
-      const hasView = (chPerms & PermissionBits.VIEW_CHANNEL) !== 0n || (chPerms & PermissionBits.ADMINISTRATOR) !== 0n;
-      if (!hasView) continue;
+      if (!resolveChannelAccess(userId, spaceId, ch.id).visible) continue;
       const room = this.getRoom(ch.id);
       if (room && room.participants.size > 0) {
         const ids = Array.from(room.participants);
@@ -1055,6 +1056,7 @@ class ConnectionManager implements ReplicaSessionHost {
           this.voiceRooms.delete(currentRoomId);
         }
       }
+      this.endVoiceMoveAccess(userId, currentRoomId);
     }
 
     room.participants.add(userId);
@@ -1080,7 +1082,23 @@ class ConnectionManager implements ReplicaSessionHost {
       this.voiceRooms.delete(roomId);
     }
 
+    this.endVoiceMoveAccess(userId, roomId);
+
     return room;
+  }
+
+  /**
+   * `userId` stopped being a participant of `roomId`: a voice-move access they
+   * held to it ends (utils/voiceMoveAccess.ts), and they are told how the
+   * channel stands for them without it. `channel_deleted` when they cannot see
+   * it, which takes it out of their sidebar, else `channel_updated` with their
+   * permissions without the CONNECT the access added. Every way out of a room
+   * comes through here: `leaveRoom`, a `joinRoom` elsewhere, `destroyRoom`.
+   */
+  private endVoiceMoveAccess(userId: string, roomId: string): void {
+    if (!releaseVoiceMoveAccess(userId, roomId)) return;
+    const standing = channelStandingEvent(userId, roomId);
+    if (standing) this.sendToUser(userId, standing);
   }
 
   /** Leave whatever room the user is in. Returns { roomId, room } or null. */
@@ -1105,6 +1123,7 @@ class ConnectionManager implements ReplicaSessionHost {
       this.cancelVoiceDisconnect(userId);
       displaced.push(userId);
     }
+    for (const userId of displaced) this.endVoiceMoveAccess(userId, roomId);
 
     if (room.roomType === 'dm') {
       this.cancelVoiceDisconnect((room.metadata as DmRoomMeta).callerId);
@@ -1698,28 +1717,21 @@ export function buildReadyPayload(userId: string): {
       // Compute space-level permissions for this user
       const spacePerms = computePermissions(userId, spaceRow.id);
 
-      // Filter channels by VIEW_CHANNEL and attach per-channel permissions
+      // The channels listed for the user (VIEW_CHANNEL, or a voice-move
+      // access: `listedChannelFor`) with their per-channel permissions. One
+      // listed only for its voice gets no message id, read state or count.
       const visibleChannels: Channel[] = [];
       for (const ch of channels) {
         const chPerms = computePermissions(userId, spaceRow.id, ch.id);
-        const hasView = (chPerms & PermissionBits.VIEW_CHANNEL) !== 0n || (chPerms & PermissionBits.ADMINISTRATOR) !== 0n;
-        if (hasView) {
-          visibleChannelIdSet.add(ch.id);
-          if (canCountUnread(chPerms)) countableChannelIds.push(ch.id);
-          visibleChannels.push({
-            id: ch.id,
-            spaceId: ch.spaceId,
-            name: ch.name,
-            type: ch.type as Channel['type'],
-            topic: ch.topic,
-            position: ch.position ?? 0,
-            categoryId: ch.categoryId ?? null,
-            isPrivate: privateChannelIds.has(ch.id),
-            createdAt: ch.createdAt,
-            lastMessageId: lastMsgMap.get(ch.id) ?? null,
-            myPermissions: permissionsToString(chPerms),
-          });
+        const listed = listedChannelFor(userId, ch, privateChannelIds.has(ch.id), chPerms);
+        if (!listed) continue;
+        if (listed.voiceAccessOnly) {
+          visibleChannels.push({ ...listed, lastMessageId: null });
+          continue;
         }
+        visibleChannelIdSet.add(ch.id);
+        if (canCountUnread(chPerms)) countableChannelIds.push(ch.id);
+        visibleChannels.push({ ...listed, lastMessageId: lastMsgMap.get(ch.id) ?? null });
       }
 
       spaces.push({

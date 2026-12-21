@@ -340,7 +340,7 @@ Three independent muting mechanisms:
 **Effective state:** `effectiveMuted = isMuted || spaceMuted || permissionMuted`
 
 ### Move & Disconnect
-- `voice_move`: Requires MOVE_MEMBERS. Same space only. Preserves voice status.
+- `voice_move`: Requires MOVE_MEMBERS. Same space only. Preserves voice status. A member moved into a channel they cannot see or join keeps a voice-move access to it while they stay in its room: the channel is listed for them, voice only (no chat), and they can reconnect to it (permissions.md, "Voice-move access").
 - `voice_disconnect`: Requires DISCONNECT_MEMBERS. Full teardown.
 - Space mute/deafen, move and disconnect of another member also require outranking them in the role hierarchy (permissions.md, "Role hierarchy"); a refusal is a WS `error` with `code: 'role_hierarchy'`.
 

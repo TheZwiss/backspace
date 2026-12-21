@@ -30,25 +30,14 @@ import { sendError } from '../utils/httpErrors.js';
 import { checkChannelTopic } from '../utils/channelTopic.js';
 import { canActOnMemberInSpace, canManageRoleInSpace } from '../utils/roleHierarchy.js';
 import { viewerReadsPermissionData } from '../utils/permissionDataView.js';
+import { channelRowToWire, isChannelPrivate, listedChannelFor } from '../utils/channelWire.js';
+import { voiceMoveAccessHolders } from '../utils/voiceMoveAccess.js';
 import type {
   CreateChannelRequest,
   UpdateChannelRequest,
   Channel,
   ChannelCategory,
 } from '@backspace/shared';
-
-function rowToChannel(row: typeof schema.channels.$inferSelect): Channel {
-  return {
-    id: row.id,
-    spaceId: row.spaceId,
-    name: row.name,
-    type: row.type as Channel['type'],
-    topic: row.topic,
-    position: row.position ?? 0,
-    categoryId: row.categoryId ?? null,
-    createdAt: row.createdAt,
-  };
-}
 
 function rowToCategory(row: typeof schema.channelCategories.$inferSelect): ChannelCategory {
   return {
@@ -99,11 +88,12 @@ function broadcastChannelVisibility(spaceId: string, channelIds: readonly string
     let seesVoiceChannel = false;
     for (const channel of channels) {
       const perms = computePermissions(userId, spaceId, channel.id);
-      if ((perms & PermissionBits.VIEW_CHANNEL) !== 0n) {
+      const listed = listedChannelFor(userId, channel, privateIds.has(channel.id), perms);
+      if (listed) {
         if (channel.type === 'voice') seesVoiceChannel = true;
         connectionManager.sendToUser(userId, {
           type: 'channel_updated',
-          channel: { ...rowToChannel(channel), isPrivate: privateIds.has(channel.id), myPermissions: permissionsToString(perms) },
+          channel: listed,
           spaceId,
         }, perms);
       } else {
@@ -254,16 +244,13 @@ export async function channelRoutes(app: FastifyInstance): Promise<void> {
       .where(eq(schema.channels.spaceId, id))
       .all();
 
-    // Filter by VIEW_CHANNEL permission per channel
-    const visibleChannels = allChannels.filter(ch => {
-      const perms = computePermissions(request.userId, id, ch.id);
-      return (perms & PermissionBits.VIEW_CHANNEL) !== 0n || (perms & PermissionBits.ADMINISTRATOR) !== 0n;
-    });
+    // The channels listed for the user: VIEW_CHANNEL, or a voice-move access
+    const visibleChannels = allChannels.filter(ch => listedChannelFor(request.userId, ch, false) !== null);
 
     // Sort by position
     visibleChannels.sort((a, b) => (a.position ?? 0) - (b.position ?? 0));
 
-    return reply.code(200).send(visibleChannels.map(rowToChannel));
+    return reply.code(200).send(visibleChannels.map(channelRowToWire));
   });
 
   // POST /api/spaces/:id/channels - Create a channel (admin+)
@@ -344,7 +331,7 @@ export async function channelRoutes(app: FastifyInstance): Promise<void> {
       return sendError(reply, 500, 'internal_error');
     }
 
-    const channelData = rowToChannel(channel);
+    const channelData = channelRowToWire(channel);
 
     // Broadcast channel_created with per-user permissions
     // (same pattern as broadcastOverrideChange — permissions are per-user
@@ -443,7 +430,7 @@ export async function channelRoutes(app: FastifyInstance): Promise<void> {
       return sendError(reply, 500, 'internal_error');
     }
 
-    const channelData = rowToChannel(updated);
+    const channelData = channelRowToWire(updated);
 
     // If categoryId changed, permissions may have changed due to different category overrides
     if (categoryId !== undefined) {
@@ -458,6 +445,16 @@ export async function channelRoutes(app: FastifyInstance): Promise<void> {
         channel: channelData,
         spaceId,
       });
+      // A member who sees the channel only through a voice-move access is not
+      // a VIEW_CHANNEL holder: they get it as it is listed for them.
+      const holderIds = voiceMoveAccessHolders(id);
+      const isPrivate = holderIds.length > 0 && isChannelPrivate(id, spaceId);
+      for (const holderId of holderIds) {
+        const listed = listedChannelFor(holderId, updated, isPrivate);
+        if (listed?.voiceAccessOnly) {
+          connectionManager.sendToUser(holderId, { type: 'channel_updated', channel: listed, spaceId });
+        }
+      }
     }
 
     return reply.code(200).send(channelData);
@@ -1209,14 +1206,10 @@ function broadcastChannelLayout(spaceId: string, movedChannelIds: readonly strin
     const visibleChannels: Channel[] = [];
     let seesMovedVoiceChannel = false;
     for (const ch of allChannels) {
-      const perms = computePermissions(userId, spaceId, ch.id);
-      if ((perms & PermissionBits.VIEW_CHANNEL) !== 0n) {
+      const listed = listedChannelFor(userId, ch, channelPrivateIds.has(ch.id));
+      if (listed) {
         if (ch.type === 'voice' && moved.has(ch.id)) seesMovedVoiceChannel = true;
-        visibleChannels.push({
-          ...rowToChannel(ch),
-          isPrivate: channelPrivateIds.has(ch.id),
-          myPermissions: permissionsToString(perms),
-        });
+        visibleChannels.push(listed);
       }
     }
 
