@@ -4,6 +4,7 @@ import { useSpaceStore } from '../../stores/spaceStore';
 import { PermissionBits, permissionsToString, stringToPermissions, isHiddenFromEveryone, overrideVersion } from '../../utils/permissions';
 import { OverrideEntry, type PermissionDef } from './OverrideEntry';
 import { LOCK_ICON } from './LockNote';
+import { CategorySyncNote, type CategorySync } from './CategorySyncNote';
 import { describeError } from '../../i18n/errors';
 import { HttpError } from '../../api/client';
 import { userDisplayName } from '../../utils/identity';
@@ -42,6 +43,12 @@ export interface PermissionsEditorProps {
   onSaved: () => Promise<void> | void;
   /** Shown above Save while the staged edit would stop hiding this channel or category from @everyone. */
   unhideNote: string;
+  /**
+   * Set for a channel in a category whose overrides could be read: whether
+   * the channel is synced with it, and the sync (permissions.md, "Channels
+   * synced with their category").
+   */
+  categorySync?: CategorySync;
 }
 
 export function PermissionsEditor({
@@ -54,6 +61,7 @@ export function PermissionsEditor({
   deleteOverride,
   onSaved,
   unhideNote,
+  categorySync,
 }: PermissionsEditorProps) {
   const { t } = useTranslation(['spaces', 'common']);
   const roles = useSpaceStore((s) => s.roles);
@@ -266,6 +274,18 @@ export function PermissionsEditor({
 
   const hasChanges = draftOverrides.size > 0 || newOverrides.size > 0 || pendingRemovals.size > 0;
 
+  // The sync replaces every saved override of the channel, so it waits until
+  // no edit is staged; its refusal shows where a save's would.
+  const handleSync = useCallback(async () => {
+    if (!categorySync) return;
+    setSaveError('');
+    try {
+      await categorySync.sync();
+    } catch (err) {
+      setSaveError(describeError(err));
+    }
+  }, [categorySync]);
+
   const handleDiscard = useCallback(() => {
     setDraftOverrides(new Map());
     setNewOverrides(new Map());
@@ -452,6 +472,15 @@ export function PermissionsEditor({
         <div className="p-2 bg-accent-rose/10 border border-accent-rose/30 rounded text-txt-danger text-sm">
           {loadError}
         </div>
+      )}
+
+      {categorySync && (
+        <CategorySyncNote
+          categoryName={categorySync.categoryName}
+          synced={categorySync.synced}
+          blocked={hasChanges}
+          onSync={handleSync}
+        />
       )}
 
       {/* Role Overrides */}

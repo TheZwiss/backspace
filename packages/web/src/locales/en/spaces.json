@@ -485,7 +485,17 @@
     "removeUnheldShort": "Only someone with these permissions can remove it",
     "aboveYouRole": "This role ranks at or above your highest role. You can view its override but not change or remove it.",
     "aboveYouMember": "This member ranks at or above you. You can view their override but not change or remove it.",
-    "aboveYouShort": "Ranks at or above your highest role"
+    "aboveYouShort": "Ranks at or above your highest role",
+    "categorySync": {
+      "synced": "Synced with <strong>{{name}}</strong>: these overrides are a copy of the category's.",
+      "notSynced": "Not synced with <strong>{{name}}</strong>: these overrides differ from the category's.",
+      "syncNow": "Sync now",
+      "syncing": "Syncing…",
+      "saveFirst": "Save or discard your changes first.",
+      "confirmTitle": "Sync with {{name}}?",
+      "confirmDescription": "This channel's overrides will be replaced by a copy of <strong>{{name}}</strong>'s. Any change made on this channel alone is lost.",
+      "confirm": "Sync"
+    }
   },
   "sidebar": {
     "directMessages": "Direct Messages",

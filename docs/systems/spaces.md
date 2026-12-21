@@ -583,7 +583,9 @@ Both single-role routes apply the same checks as the replace route (not own role
 
 Position: `max(existing positions) + 1`.
 
-**Response (201):** the created channel including the creator's computed `myPermissions` and `isPrivate: false` — same shape as the `channel_created` event payload — so the creating client can render it immediately without waiting for the broadcast to round-trip.
+**Overrides:** a channel created in a category starts with a copy of the category's overrides, in the same transaction, so it starts synced with the category (permissions.md, "Channels synced with their category"). The copy changes no one's permissions. A channel created outside a category starts with none.
+
+**Response (201):** the created channel including the creator's computed `myPermissions` and `isPrivate` (true when the copied @everyone override denies View Channels, as in a private category) — same shape as the `channel_created` event payload — so the creating client can render it immediately without waiting for the broadcast to round-trip.
 
 **Broadcast:** `channel_created` sent per-user (only to users with VIEW_CHANNEL on the new channel). Each user's event includes their computed `myPermissions`.
 

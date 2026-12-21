@@ -150,6 +150,71 @@ views.
 
 ---
 
+## Channels synced with their category
+
+A channel in a category starts with a copy of the category's overrides, so
+its Permissions tab shows what it got from the category and an editor
+changes the channel from there. The channel is **synced** while its own
+overrides set exactly the bits the category's set, on the same targets.
+Nothing is stored for it: the state is read from the two override lists.
+
+**The rule** is written once, in `packages/shared/src/permissions.ts`:
+
+| Function | Purpose |
+|----------|---------|
+| `canonicalOverrideSet(rows)` | The rows keyed by `targetType:targetId`, bits in canonical form; a row that sets no bit is left out (it changes no check) |
+| `overrideSetsMatch(a, b)` | Whether two lists are the same set: the synced state |
+| `overrideSetVersion(rows)` | The version of a channel's whole override list (FNV-1a of the sorted set), for the sync's conflict check |
+
+**At creation.** `POST /spaces/:id/channels` with a `categoryId` inserts the
+channel and a copy of each category row that sets a bit, in one
+transaction. The resolution applies the category then the channel within
+each tier (above), and applying the same `allow`/`deny` twice in a row gives
+the same result, so the copy changes no one's permissions. That is why it
+needs only `MANAGE_CHANNELS`, not the override routes' checks. A copy of a
+private category's @everyone deny makes the channel private: the answer and
+`channel_created` carry `isPrivate: true`. A channel made outside a category
+starts with no overrides, as before.
+
+**After creation** the copy is the channel's own. A later change to the
+category's overrides still applies under the channel's (resolution order),
+but the channel's copied rows are not rewritten, so the channel reads "not
+synced". Moving a channel into another category (`PATCH /channels/:id`,
+`PATCH /spaces/:id/channel-layout`) copies nothing either; the channel then
+reads "not synced" against its new category.
+
+**Syncing again.** `POST /channels/:id/overrides/sync { version }` replaces
+every override of the channel with a copy of its category's current ones.
+It is an override edit and is checked as one:
+
+| Check | Refusal |
+|-------|---------|
+| `MANAGE_ROLES` space-wide (`viewerReadsPermissionData`) | `403 missing_permission` |
+| the channel is in a category | `400 channel_not_in_category` |
+| `version` is `overrideSetVersion` of the channel's overrides now | `409 overrides_conflict`; a missing or empty one `400 validation_failed` |
+| each target whose row the sync adds, changes or removes: role hierarchy, then the held-bits rule, as the override `PUT` (or `DELETE`, for a row it removes) checks it | `400 role_not_in_space`, `403 role_hierarchy`, `403 cannot_grant_unowned_permissions` / `cannot_deny_unowned_permissions` / `cannot_change_unowned_permissions` |
+
+A target whose row stays the same is not checked, so a sync never needs
+more than the edits it stands for. The checks, the delete and the inserts
+run with no `await` between them, in one transaction. On success the route
+sends `channel_updated` / `channel_deleted` per member as any override write
+does (`broadcastOverrideChange`), re-checks voice permissions, and answers
+`{ success, version }` with the version of the new list.
+
+**Client.** The channel settings dialog lists the category's overrides next
+to the channel's (`useEntityOverrides('category', …)`, the same
+`MANAGE_ROLES` gate) and passes `categorySync` to `ui/PermissionsEditor.tsx`,
+which shows `ui/CategorySyncNote.tsx` above the rows once both lists have
+loaded: "Synced with <category>", or "Not synced" with **Sync now**. The
+button is disabled while the editor holds staged changes (a sync would throw
+them away) and asks for confirmation. Landed or refused, both lists are read
+again; a refusal shows where a save's would. Covered by
+`utils/categorySyncRule.test.ts`, `routes/channels.categorySync.test.ts`,
+`ui/CategorySyncNote.test.tsx` and
+`modals/ChannelSettingsModal.categorySync.test.tsx`.
+
+---
+
 ## Role hierarchy
 
 A role's `position` ranks it: higher is more senior. `@everyone` (id = space

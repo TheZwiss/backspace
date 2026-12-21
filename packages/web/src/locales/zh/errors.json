@@ -195,6 +195,7 @@
   "channel_type_invalid": "频道类型必须是文字频道或语音频道。",
   "category_not_in_space": "该分类不属于此空间。",
   "channel_not_in_space": "该频道不属于此空间。",
+  "channel_not_in_category": "该频道不在任何分类中。",
   "position_invalid": "位置序号必须为零或正数。",
   "override_target_invalid": "权限覆盖只能应用于身份组或成员。",
   "override_target_required": "请选择权限覆盖的身份组或成员。",

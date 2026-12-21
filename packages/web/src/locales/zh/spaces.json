@@ -480,7 +480,17 @@
     "removeUnheldShort": "只有拥有这些权限的人才能移除它",
     "aboveYouRole": "此身份组与您的最高身份组同级或更高。您可以查看其权限覆盖，但无法更改或移除。",
     "aboveYouMember": "此成员与您同级或更高。您可以查看其权限覆盖，但无法更改或移除。",
-    "aboveYouShort": "与您的最高身份组同级或更高"
+    "aboveYouShort": "与您的最高身份组同级或更高",
+    "categorySync": {
+      "synced": "已与 <strong>{{name}}</strong> 同步：这些权限覆盖是该分类的副本。",
+      "notSynced": "未与 <strong>{{name}}</strong> 同步：这些权限覆盖与该分类不同。",
+      "syncNow": "立即同步",
+      "syncing": "正在同步…",
+      "saveFirst": "请先保存或放弃您的更改。",
+      "confirmTitle": "与 {{name}} 同步？",
+      "confirmDescription": "此频道的权限覆盖将被替换为 <strong>{{name}}</strong> 的副本。仅在此频道上所做的更改将会丢失。",
+      "confirm": "同步"
+    }
   },
   "sidebar": {
     "directMessages": "私信列表",

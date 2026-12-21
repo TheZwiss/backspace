@@ -322,3 +322,60 @@ export function overrideVersion(row: { allow: string; deny: string } | null | un
   if (!row) return NO_OVERRIDE_VERSION;
   return fnv1a64(`override:${canonicalPermissionString(row.allow)}:${canonicalPermissionString(row.deny)}`);
 }
+
+// ─── Category Sync ──────────────────────────────────────────────────────────
+// A channel in a category starts with a copy of the category's overrides, and
+// stays "synced" while its own overrides say exactly what the category's say.
+// The server copies them when the channel is created in a category and when
+// `POST /channels/:id/overrides/sync` is asked to; the client shows whether a
+// channel is synced. Both compare the same way, from here. See
+// docs/systems/permissions.md, "Channels synced with their category".
+
+/** An override row as the sync reads it: its target and its bits. */
+export interface OverrideSetRow {
+  targetType: string;
+  targetId: string;
+  allow: string;
+  deny: string;
+}
+
+/**
+ * The overrides of one channel or category as the sync compares them: keyed
+ * by `targetType:targetId`, bits in canonical form (`canonicalPermissionString`).
+ * A row that sets no bit has no effect on any check, so it is left out.
+ */
+export function canonicalOverrideSet(rows: readonly OverrideSetRow[]): Map<string, { allow: string; deny: string }> {
+  const set = new Map<string, { allow: string; deny: string }>();
+  for (const row of rows) {
+    const allow = canonicalPermissionString(row.allow);
+    const deny = canonicalPermissionString(row.deny);
+    if (allow === '0' && deny === '0') continue;
+    set.set(`${row.targetType}:${row.targetId}`, { allow, deny });
+  }
+  return set;
+}
+
+/** Whether two lists of overrides set the same bits on the same targets (`canonicalOverrideSet`). */
+export function overrideSetsMatch(a: readonly OverrideSetRow[], b: readonly OverrideSetRow[]): boolean {
+  const left = canonicalOverrideSet(a);
+  const right = canonicalOverrideSet(b);
+  if (left.size !== right.size) return false;
+  for (const [key, bits] of left) {
+    const other = right.get(key);
+    if (!other || other.allow !== bits.allow || other.deny !== bits.deny) return false;
+  }
+  return true;
+}
+
+/**
+ * The version of all the overrides of one channel, as
+ * `POST /channels/:id/overrides/sync` compares `version` with it: derived
+ * from `canonicalOverrideSet`, in target order, so equal sets always give the
+ * same version whatever order the rows were listed in.
+ */
+export function overrideSetVersion(rows: readonly OverrideSetRow[]): string {
+  const lines = [...canonicalOverrideSet(rows)]
+    .map(([key, bits]) => `${key}=${bits.allow}/${bits.deny}`)
+    .sort();
+  return fnv1a64(`overrides:${lines.join(';')}`);
+}

@@ -231,6 +231,7 @@ export const ERROR_CODES = [
   'channel_type_invalid',
   'category_not_in_space',
   'channel_not_in_space',
+  'channel_not_in_category',
   'position_invalid',
   'override_target_invalid',
   'override_target_required',
