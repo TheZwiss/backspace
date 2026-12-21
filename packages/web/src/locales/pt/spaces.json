@@ -490,7 +490,17 @@
     "removeUnheldShort": "Somente quem tem estas permissões pode removê-la",
     "aboveYouRole": "Este cargo tem hierarquia igual ou superior ao seu cargo mais alto. Você pode ver a substituição dele, mas não alterá-la nem removê-la.",
     "aboveYouMember": "Este membro tem hierarquia igual ou superior à sua. Você pode ver a substituição dele, mas não alterá-la nem removê-la.",
-    "aboveYouShort": "Hierarquia igual ou superior ao seu cargo mais alto"
+    "aboveYouShort": "Hierarquia igual ou superior ao seu cargo mais alto",
+    "categorySync": {
+      "synced": "Sincronizado com <strong>{{name}}</strong>: estas substituições são uma cópia das da categoria.",
+      "notSynced": "Não sincronizado com <strong>{{name}}</strong>: estas substituições diferem das da categoria.",
+      "syncNow": "Sincronizar agora",
+      "syncing": "Sincronizando…",
+      "saveFirst": "Salve ou descarte suas alterações primeiro.",
+      "confirmTitle": "Sincronizar com {{name}}?",
+      "confirmDescription": "As substituições deste canal serão trocadas por uma cópia das de <strong>{{name}}</strong>. Qualquer alteração feita só neste canal será perdida.",
+      "confirm": "Sincronizar"
+    }
   },
   "sidebar": {
     "directMessages": "Mensagens diretas",

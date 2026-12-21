@@ -195,6 +195,7 @@
   "channel_type_invalid": "Ein Kanal ist entweder ein Textkanal oder ein Sprachkanal.",
   "category_not_in_space": "Diese Kategorie gehört nicht zu diesem Space.",
   "channel_not_in_space": "Dieser Kanal gehört nicht zu diesem Space.",
+  "channel_not_in_category": "Dieser Kanal ist in keiner Kategorie.",
   "position_invalid": "Die Position muss null oder eine positive Zahl sein.",
   "override_target_invalid": "Eine Berechtigungsüberschreibung gilt für eine Rolle oder ein Mitglied.",
   "override_target_required": "Wähle eine Rolle oder ein Mitglied für die Überschreibung.",

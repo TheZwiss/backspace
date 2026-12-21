@@ -11,4 +11,6 @@ export {
   isHiddenFromEveryone,
   overrideVersion,
   rolePermissionsVersion,
+  overrideSetsMatch,
+  overrideSetVersion,
 } from '@backspace/shared/src/permissions';

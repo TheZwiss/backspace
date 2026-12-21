@@ -1,13 +1,14 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { Modal } from '../ui/Modal';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { useUIStore } from '../../stores/uiStore';
 import { useSpaceStore, getApiForOrigin } from '../../stores/spaceStore';
-import { PermissionBits, hasPermissionBit, isHiddenFromEveryone } from '../../utils/permissions';
+import { PermissionBits, hasPermissionBit, isHiddenFromEveryone, overrideSetsMatch, overrideSetVersion } from '../../utils/permissions';
 import { InlineNameEditor } from '../ui/InlineNameEditor';
 import { PermissionsEditor } from '../ui/PermissionsEditor';
 import type { PermissionDef } from '../ui/OverrideEntry';
+import type { CategorySync } from '../ui/CategorySyncNote';
 import { describeError } from '../../i18n/errors';
 import { useEntityOverrides } from '../../hooks/useEntityOverrides';
 import { PrivacySetting } from './PrivacySetting';
@@ -145,6 +146,7 @@ export function ChannelSettingsModal() {
   const closeModal = useUIStore((s) => s.closeModal);
   const currentSpaceId = useSpaceStore((s) => s.currentSpaceId);
   const channels = useSpaceStore((s) => s.channels);
+  const categories = useSpaceStore((s) => s.categories);
   const spaces = useSpaceStore((s) => s.spaces);
   const spacePermissions = useSpaceStore((s) => s.spacePermissions);
   const channelPermissions = useSpaceStore((s) => s.channelPermissions);
@@ -182,6 +184,35 @@ export function ChannelSettingsModal() {
   const isPrivate = currentSpaceId ? isHiddenFromEveryone(entityOverrides.overrides, currentSpaceId) : false;
   const isFetching = !entityOverrides.loaded;
   const shownError = error || entityOverrides.error;
+
+  // A channel in a category is synced with it while its overrides say what
+  // the category's say (permissions.md, "Channels synced with their
+  // category"). Both lists come from the space's instance; the note shows
+  // only once both have loaded.
+  const category = channel?.categoryId ? categories.find((c) => c.id === channel.categoryId) : undefined;
+  const categoryOverrides = useEntityOverrides('category', isOpen ? category?.id : undefined, space, canManageRoles);
+  const reloadChannelOverrides = entityOverrides.reload;
+  const reloadCategoryOverrides = categoryOverrides.reload;
+  const channelOverrideRows = entityOverrides.overrides;
+  const syncWithCategory = useCallback(async (): Promise<void> => {
+    if (!channelId) return;
+    try {
+      await getApiForOrigin(space?._instanceOrigin ?? '').channels.syncOverrides(channelId, overrideSetVersion(channelOverrideRows));
+    } finally {
+      // Landed or refused (a conflict included), both lists are read again
+      // so the note and the rows show what the server holds now.
+      await Promise.all([reloadChannelOverrides(), reloadCategoryOverrides()]);
+    }
+  }, [channelId, space?._instanceOrigin, channelOverrideRows, reloadChannelOverrides, reloadCategoryOverrides]);
+  const categorySync = useMemo((): CategorySync | undefined => {
+    if (!category || !entityOverrides.loaded || !categoryOverrides.loaded) return undefined;
+    if (entityOverrides.error || categoryOverrides.error) return undefined;
+    return {
+      categoryName: category.name,
+      synced: overrideSetsMatch(entityOverrides.overrides, categoryOverrides.overrides),
+      sync: syncWithCategory,
+    };
+  }, [category, entityOverrides.loaded, entityOverrides.error, entityOverrides.overrides, categoryOverrides.loaded, categoryOverrides.error, categoryOverrides.overrides, syncWithCategory]);
 
   if (!isOpen || !channel || !channelId || !currentSpaceId) return null;
 
@@ -287,6 +318,7 @@ export function ChannelSettingsModal() {
                   deleteOverride={entityOverrides.remove}
                   onSaved={entityOverrides.reload}
                   unhideNote={t('spaces:channel.settings.private.unhideOnSave')}
+                  categorySync={categorySync}
                 />
               )}
             </div>

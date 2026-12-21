@@ -283,6 +283,8 @@ export class BackspaceApiClient {
     getOverrides: (channelId: string) => Promise<{ channelId: string; targetType: string; targetId: string; allow: string; deny: string; version?: string }[]>;
     putOverride: (channelId: string, data: OverrideWriteBody) => Promise<{ success: boolean; version?: string }>;
     deleteOverride: (channelId: string, targetType: string, targetId: string, version?: string) => Promise<{ success: boolean }>;
+    /** Make the channel's overrides a copy of its category's; `version` is `overrideSetVersion` of the overrides the edit was made from. */
+    syncOverrides: (channelId: string, version: string) => Promise<{ success: boolean; version: string }>;
     updateLayout: (spaceId: string, data: { channels: Array<{ id: string; position: number; categoryId: string | null }>; categories: Array<{ id: string; position: number }> }) => Promise<{ success: boolean }>;
   };
 
@@ -655,6 +657,8 @@ export class BackspaceApiClient {
         request<{ success: boolean; version?: string }>('PUT', `/channels/${channelId}/overrides`, data),
       deleteOverride: (channelId: string, targetType: string, targetId: string, version?: string) =>
         request<{ success: boolean }>('DELETE', `/channels/${channelId}/overrides/${targetType}/${targetId}${versionQuery(version)}`),
+      syncOverrides: (channelId: string, version: string) =>
+        request<{ success: boolean; version: string }>('POST', `/channels/${channelId}/overrides/sync`, { version }),
       updateLayout: (spaceId: string, data: { channels: Array<{ id: string; position: number; categoryId: string | null }>; categories: Array<{ id: string; position: number }> }) =>
         request<{ success: boolean }>('PATCH', `/spaces/${spaceId}/channel-layout`, data),
     };

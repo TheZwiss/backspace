@@ -195,6 +195,7 @@
   "channel_type_invalid": "Um canal pode ser de texto ou de voz.",
   "category_not_in_space": "Essa categoria não pertence a este espaço.",
   "channel_not_in_space": "Esse canal não pertence a este espaço.",
+  "channel_not_in_category": "Este canal não está em nenhuma categoria.",
   "position_invalid": "A posição deve ser zero ou um número positivo.",
   "override_target_invalid": "Uma substituição de permissão se aplica a um cargo ou a um membro.",
   "override_target_required": "Escolha um cargo ou um membro para a substituição.",

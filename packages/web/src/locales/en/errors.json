@@ -195,6 +195,7 @@
   "channel_type_invalid": "A channel is either a text channel or a voice channel.",
   "category_not_in_space": "That category does not belong to this space.",
   "channel_not_in_space": "That channel does not belong to this space.",
+  "channel_not_in_category": "This channel is not in a category.",
   "position_invalid": "The position must be zero or a positive number.",
   "override_target_invalid": "A permission override applies to a role or to a member.",
   "override_target_required": "Choose a role or a member for the override.",

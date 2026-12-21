@@ -225,6 +225,7 @@ export const ERROR_MESSAGES: Record<ErrorCode, string> = {
   channel_type_invalid: 'Channel type must be "text" or "voice"',
   category_not_in_space: 'Category {{id}} does not belong to this space',
   channel_not_in_space: 'Channel {{id}} does not belong to this space',
+  channel_not_in_category: 'This channel is not in a category',
   position_invalid: 'Position must be a non-negative number',
   override_target_invalid: 'targetType must be "role" or "member"',
   override_target_required: 'targetId is required',
