@@ -14,6 +14,7 @@ import { useCanonicalUserView } from '../../utils/userViewLookup';
 import { MobileScreenHeader } from './MobileScreenHeader';
 import { OwnerTitleHeading } from './OwnerTitleHeading';
 import { useDelayedLoading } from '../../hooks/useDelayedLoading';
+import { useChannelMemberList } from '../../hooks/useChannelViewers';
 import { groupMembers, memberNameColor, type MemberGroupKind } from '../../utils/memberGroups';
 
 function MobileMemberRow({
@@ -82,7 +83,6 @@ interface MobileMembersScreenProps {
 export function MobileMembersScreen({ params }: MobileMembersScreenProps) {
   const { t } = useTranslation(['spaces', 'common']);
   const { formatNumber } = useFormatters();
-  const members = useSpaceStore((s) => s.members);
   const spaces = useSpaceStore((s) => s.spaces);
   const currentSpaceId = useSpaceStore((s) => s.currentSpaceId);
   const loadingSpaceId = useSpaceStore((s) => s.loadingSpaceId);
@@ -93,11 +93,13 @@ export function MobileMembersScreen({ params }: MobileMembersScreenProps) {
   const space = spaces.find(s => s.id === spaceId);
   const spaceOrigin = space?._instanceOrigin ?? '';
   const ownerId = space?.ownerId;
+  // The members who can see the focused channel (hooks/useChannelViewers.ts).
+  const { members, pending: viewersPending } = useChannelMemberList(spaceId);
 
   // Mirror desktop MemberSidebar's `showMemberSkeleton`: gate the skeleton
   // behind useDelayedLoading so cached / fast loads don't flash the placeholder.
   const isLoadingSpace = !!loadingSpaceId && loadingSpaceId === spaceId;
-  const showMemberSkeleton = useDelayedLoading(isLoadingSpace);
+  const showMemberSkeleton = useDelayedLoading(isLoadingSpace || viewersPending);
 
   const { groups: roleGroups, offline: offlineMembers } = useMemo(() => groupMembers(members, ownerId), [members, ownerId]);
 

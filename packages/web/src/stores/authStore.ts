@@ -1,3 +1,4 @@
+import { useChannelViewersStore } from './channelViewersStore';
 import { useChannelPokeStore } from './channelPokeStore';
 import { useUnreadCountStore } from './unreadCountStore';
 import { useMemo } from 'react';
@@ -79,6 +80,7 @@ function resetUserStores() {
   useChatStore.getState().clearAllMessages();
   useSpaceStore.getState().reset();
   useChannelPokeStore.getState().reset();
+  useChannelViewersStore.getState().reset();
   useUnreadCountStore.getState().reset();
   useSocialStore.getState().reset();
   useVoiceStore.getState().resetSession();

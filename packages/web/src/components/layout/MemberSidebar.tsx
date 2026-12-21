@@ -15,6 +15,7 @@ import { parseFederatedUsername, isFederationGlobeApplicable, spaceMemberName } 
 import { useSpaceOrigin } from '../../hooks/useSpaceOrigin';
 import { useCanonicalUserView } from '../../utils/userViewLookup';
 import { useDelayedLoading } from '../../hooks/useDelayedLoading';
+import { useChannelMemberList } from '../../hooks/useChannelViewers';
 import { groupMembers, memberNameColor, type MemberGroupKind } from '../../utils/memberGroups';
 
 /** Keyboard focus ring for a member row (the rows are focusable controls). */
@@ -104,10 +105,11 @@ function MemberSidebarRow({
 export function MemberSidebar() {
   const { t } = useTranslation(['spaces', 'common']);
   const { formatNumber } = useFormatters();
-  const members = useSpaceStore((s) => s.members);
   const spaces = useSpaceStore((s) => s.spaces);
   const currentSpaceId = useSpaceStore((s) => s.currentSpaceId);
   const loadingSpaceId = useSpaceStore((s) => s.loadingSpaceId);
+  // The members who can see the focused channel (hooks/useChannelViewers.ts).
+  const { members, pending: viewersPending } = useChannelMemberList(currentSpaceId);
   const memberListOpen = useUIStore((s) => s.memberListOpen);
   const openUserProfile = useUIStore((s) => s.openUserProfile);
   const userActivities = useActivityStore((s) => s.userActivities);
@@ -120,7 +122,7 @@ export function MemberSidebar() {
   const { groups: roleGroups, offline: offlineMembers } = useMemo(() => groupMembers(members, ownerId), [members, ownerId]);
 
   const isLoadingSpace = !!loadingSpaceId && loadingSpaceId === currentSpaceId;
-  const showMemberSkeleton = useDelayedLoading(isLoadingSpace);
+  const showMemberSkeleton = useDelayedLoading(isLoadingSpace || viewersPending);
 
   if (!memberListOpen) return null;
 
