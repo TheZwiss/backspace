@@ -7,6 +7,7 @@ Source files:
 - `packages/desktop/src/updateStatus.ts` — Update status union, store, and the shared prompt predicate
 - `packages/desktop/src/updateDismissal.ts` — Per-version dismissal persisted to userData
 - `packages/desktop/src/updaterCache.ts` — Reclaims the updater download cache on manual-mode builds
+- `packages/desktop/src/windowVisibility.ts` — Hide (fullscreen-safe on macOS) and reveal (restores from the Dock) the main window
 - `packages/desktop/src/notificationRetention.ts` — Holds each shown native notification until it is clicked, closed or fails (see Notifications)
 - `packages/desktop/src/activityDetector.ts` — Process polling, game dictionary loading/sync, activity change detection
 - `packages/desktop/src/keybindManager.ts` — Global keybinds via uIOhook, native keycode mapping, press/release tracking
@@ -71,7 +72,13 @@ Bounds validation (`validateWindowBounds`): Uses `screen.getDisplayMatching()` t
 
 ### Close Behavior
 
-Close does **not** quit the app. The `close` event is intercepted; the window is hidden instead. The `isQuitting` flag gates actual destruction. True quit only happens via:
+Close does **not** quit the app. The `close` event is intercepted; the window is hidden instead, so voice and the WebSocket stay connected. The `isQuitting` flag gates actual destruction.
+
+Hiding and showing go through `windowVisibility.ts`, shared by the close handler, the tray and the macOS `activate` event:
+- `hideWindow()`: on macOS a window in native fullscreen first leaves fullscreen and hides on `leave-full-screen`. Hiding it while fullscreen would leave its Space black.
+- `revealWindow()`: restores a minimized window before `show()` + `focus()`, since `show()` alone does not bring a window back from the Dock.
+
+True quit only happens via:
 - Tray menu "Quit"
 - `app.quit()` (Cmd+Q on macOS)
 - `before-quit` lifecycle event
@@ -784,10 +791,14 @@ Badge count: `set-badge-count` IPC calls `app.setBadgeCount()` (macOS dock badge
 
 ### macOS
 
-Full menu bar with:
-- App menu: About, Change Instance, Hide/Unhide, Quit
+Full menu bar (`buildAppMenuTemplate` in `recovery.ts`), in the usual macOS order:
+- App menu: About, Source code, update items, Change Instance, Hide/Unhide, Quit
+- File: Close Window (Cmd+W, `role: 'close'`; goes through the `close` event, so it hides)
 - Edit: Undo, Redo, Cut, Copy, Paste, Select All
-- Window: Minimize, Zoom, Front
+- View: Enter Full Screen (Ctrl+Cmd+F, `role: 'togglefullscreen'`). Electron disables AppKit's automatic fullscreen item, so it must be explicit.
+- Window: Minimize, Zoom, Bring All to Front. The top-level item carries `role: 'window'`, which makes it `NSApp.windowsMenu`. Only that menu receives the system window-management items and their shortcuts (Fill, Center, Move & Resize, halves and quarters, move to another display, the window list). Without the role, keyboard tiling does nothing.
+
+Menu titles come from the desktop catalog (`menu.file`, `menu.edit`, `menu.view`, `menu.window`), using the macOS names for each language (e.g. German `Ablage`/`Darstellung`).
 
 ### Windows/Linux
 

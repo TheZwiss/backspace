@@ -230,13 +230,29 @@ describe('buildTrayMenuTemplate', () => {
 });
 
 describe('buildAppMenuTemplate', () => {
-  it('returns top-level menu with App, Edit, Window submenus', () => {
+  it('returns top-level menu with App, File, Edit, View, Window submenus in macOS order', () => {
     const template = buildAppMenuTemplate('Backspace', defaultState());
-    const [appMenu, editMenu, windowMenu] = template;
-    expect(template.length).toBeGreaterThanOrEqual(3);
-    expect(appMenu!.label).toBe('Backspace');
-    expect(editMenu!.label).toBe('Edit');
-    expect(windowMenu!.label).toBe('Window');
+    expect(template.map((m) => m.label)).toEqual(['Backspace', 'File', 'Edit', 'View', 'Window']);
+  });
+
+  it('declares the Window menu with role window so macOS adds its tiling items and shortcuts', () => {
+    const windowMenu = buildAppMenuTemplate('Backspace', defaultState()).find((m) => m.label === 'Window');
+    expect(windowMenu!.role).toBe('window');
+    const roles = (windowMenu!.submenu as MenuItemConstructorOptions[]).map((i) => i.role);
+    expect(roles).toEqual(expect.arrayContaining(['minimize', 'zoom', 'front']));
+  });
+
+  it('keeps the role on a translated Window menu', () => {
+    const windowMenu = buildAppMenuTemplate('Backspace', defaultState(), undefined, 'de').find((m) => m.role === 'window');
+    expect(windowMenu!.label).toBe('Fenster');
+  });
+
+  it('offers Close Window (Cmd+W) in File and Enter Full Screen in View', () => {
+    const template = buildAppMenuTemplate('Backspace', defaultState());
+    const fileMenu = template.find((m) => m.label === 'File');
+    const viewMenu = template.find((m) => m.label === 'View');
+    expect((fileMenu!.submenu as MenuItemConstructorOptions[]).map((i) => i.role)).toEqual(['close']);
+    expect((viewMenu!.submenu as MenuItemConstructorOptions[]).map((i) => i.role)).toEqual(['togglefullscreen']);
   });
 
   it('App submenu includes About and Change Instance', () => {

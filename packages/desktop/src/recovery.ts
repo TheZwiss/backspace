@@ -235,6 +235,12 @@ export function buildAppMenuTemplate(
 
   return [
     { label: appName, submenu: appSubmenu },
+    // Close Window (Cmd+W) lives in File, where macOS apps put it. It goes
+    // through the window's 'close' event, so it hides like the red button.
+    {
+      label: t('menu.file'),
+      submenu: [{ role: 'close' }],
+    },
     {
       label: t('menu.edit'),
       submenu: [
@@ -247,8 +253,19 @@ export function buildAppMenuTemplate(
         { role: 'selectAll' },
       ],
     },
+    // Electron turns off AppKit's automatic "Enter Full Screen" item, so the
+    // View menu has to carry it for Ctrl+Cmd+F to work.
+    {
+      label: t('menu.view'),
+      submenu: [{ role: 'togglefullscreen' }],
+    },
+    // role 'window' registers this submenu as NSApp.windowsMenu. Only that
+    // menu receives the system window-management items (Fill, Center, Move &
+    // Resize, halves, move to another display, the window list) together with
+    // their keyboard shortcuts; a plain labelled submenu gets none of them.
     {
       label: t('menu.window'),
+      role: 'window',
       submenu: [
         { role: 'minimize' },
         { role: 'zoom' },
