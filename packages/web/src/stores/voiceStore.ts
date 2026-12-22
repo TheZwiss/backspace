@@ -5,6 +5,7 @@ import { AudioManager } from '../audio/AudioManager';
 import { useSpaceStore, getChannelOrigin, getMyUserIdForOrigin } from './spaceStore';
 import { useAuthStore } from './authStore';
 import { isElectron } from '../platform/platform';
+import { EMPTY_ARRANGEMENT, type TileArrangement, type VoiceLayout } from '../utils/tileArrangement';
 
 export interface ScreenShareConfig {
   height: number | 'native';
@@ -121,6 +122,10 @@ export interface VoiceState {
   outputDeviceId: string;
   cameraDeviceId: string | null; // null = auto-select on next camera enable
   focusedParticipantId: string | null;
+  /** How the call surface lays out its tiles on desktop. Persisted. */
+  voiceLayout: VoiceLayout;
+  /** Where the user put the tiles in this call; forgotten when the call ends. */
+  tileArrangement: TileArrangement;
   screenShareConfig: ScreenShareConfig;
   /**
    * The source shared last time, so the setup screen can stage it again
@@ -198,6 +203,8 @@ export interface VoiceState {
   toggleScreenShare: () => void;
   toggleDeafen: () => void;
   setFocusedParticipant: (id: string | null) => void;
+  setVoiceLayout: (layout: VoiceLayout) => void;
+  setTileArrangement: (arrangement: Partial<TileArrangement>) => void;
   setScreenShareConfig: (config: Partial<ScreenShareConfig>) => void;
   setLastScreenShareSourceId: (sourceId: string | null) => void;
   noiseSuppression: boolean;
@@ -308,6 +315,8 @@ export const useVoiceStore = create<VoiceState>()(
       outputDeviceId: 'default',
       cameraDeviceId: null,
       focusedParticipantId: null,
+      voiceLayout: 'stage',
+      tileArrangement: EMPTY_ARRANGEMENT,
       screenShareConfig: { height: 720, fps: 60, mode: 'gaming', customBitrateKbps: null, shareAudio: !isElectron(), codec: 'vp9' },
       lastScreenShareSourceId: null,
       participantVolumes: new Map(),
@@ -458,7 +467,11 @@ export const useVoiceStore = create<VoiceState>()(
 
       setIncomingCall: (call) => set({ incomingCall: call }),
       setOutgoingCall: (call) => set({ outgoingCall: call }),
-      setActiveDmCall: (call) => set({ activeDmCall: call }),
+      setActiveDmCall: (call) => set((state) => ({
+        activeDmCall: call,
+        // Tile keys belong to one room; another call starts unarranged.
+        ...(call?.dmChannelId !== state.activeDmCall?.dmChannelId && { tileArrangement: EMPTY_ARRANGEMENT }),
+      })),
 
       setVoiceUsers: (channelId, userIds) => {
         set((state) => {
@@ -508,10 +521,12 @@ export const useVoiceStore = create<VoiceState>()(
         });
       },
 
-      setCurrentVoiceChannel: (channelId) => set({ 
+      setCurrentVoiceChannel: (channelId) => set((state) => ({
         currentVoiceChannelId: channelId,
-        activeDmCall: null // Clear active DM call when joining a server channel
-      }),
+        activeDmCall: null, // Clear active DM call when joining a server channel
+        // Tile keys belong to one room; another channel starts unarranged.
+        ...(channelId !== state.currentVoiceChannelId && { tileArrangement: EMPTY_ARRANGEMENT }),
+      })),
 
       setParticipants: (participants) => set({ participants }),
       setSpeakingParticipants: (ids) => {
@@ -603,6 +618,10 @@ export const useVoiceStore = create<VoiceState>()(
       toggleScreenShare: () => set((state) => ({ isScreenSharing: !state.isScreenSharing })),
 
       setFocusedParticipant: (id) => set({ focusedParticipantId: id }),
+      setVoiceLayout: (layout) => set({ voiceLayout: layout }),
+      setTileArrangement: (arrangement) => set((state) => ({
+        tileArrangement: { ...state.tileArrangement, ...arrangement },
+      })),
       setLastScreenShareSourceId: (sourceId) => set({ lastScreenShareSourceId: sourceId }),
       setScreenShareConfig: (config) => set((state) => ({
         screenShareConfig: { ...state.screenShareConfig, ...config },
@@ -692,6 +711,7 @@ export const useVoiceStore = create<VoiceState>()(
         connectionQuality: 'unknown',
         connectionQualities: new Map(),
         focusedParticipantId: null,
+        tileArrangement: EMPTY_ARRANGEMENT,
         // Call state
         incomingCall: null,
         outgoingCall: null,
@@ -760,6 +780,7 @@ export const useVoiceStore = create<VoiceState>()(
             connectionQuality: 'unknown',
             connectionQualities: new Map(),
             focusedParticipantId: null,
+            tileArrangement: EMPTY_ARRANGEMENT,
             activeDmCall: null,
             outgoingCall: null,
             deafenedUserIds: new Set(),
@@ -805,6 +826,7 @@ export const useVoiceStore = create<VoiceState>()(
           connectionQuality: 'unknown',
           connectionQualities: new Map(),
           focusedParticipantId: null,
+          tileArrangement: EMPTY_ARRANGEMENT,
           activeDmCall: null,
           outgoingCall: null,
           deafenedUserIds: new Set(),
@@ -840,6 +862,7 @@ export const useVoiceStore = create<VoiceState>()(
         outputDeviceId: 'default',
         cameraDeviceId: null,
         focusedParticipantId: null,
+        tileArrangement: EMPTY_ARRANGEMENT,
         participantVolumes: new Map(),
         participantMutes: new Map(),
         incomingCall: null,
@@ -951,6 +974,7 @@ export const useVoiceStore = create<VoiceState>()(
         soundEffectVolume: state.soundEffectVolume,
         messageSoundAllChannels: state.messageSoundAllChannels,
         pipEnabled: state.pipEnabled,
+        voiceLayout: state.voiceLayout,
         streamAttenuationEnabled: state.streamAttenuationEnabled,
         streamAttenuationStrength: state.streamAttenuationStrength,
         // Per-user preferences (Map → plain object for JSON)

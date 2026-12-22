@@ -14,9 +14,11 @@ interface VoiceUserProps {
   large?: boolean;
   edgeToEdge?: boolean;
   chromeVisible?: boolean;
+  /** Offered at the top of the tile's context menu by a layout that can move it. */
+  layoutMenuItem?: ContextMenuItem;
 }
 
-export function VoiceUser({ tile, large, edgeToEdge = false, chromeVisible = true }: VoiceUserProps) {
+export function VoiceUser({ tile, large, edgeToEdge = false, chromeVisible = true, layoutMenuItem }: VoiceUserProps) {
   const { t } = useTranslation(['voice', 'common']);
   const videoRef = useRef<HTMLVideoElement>(null);
 
@@ -69,9 +71,19 @@ export function VoiceUser({ tile, large, edgeToEdge = false, chromeVisible = tru
   // Context Menu
   const handleContextMenu = useCallback(
     (e: React.MouseEvent) => {
-      if (isLocal || !currentVoiceChannelId) return;
+      const hasParticipantMenu = !isLocal && currentVoiceChannelId !== null;
+      if (!hasParticipantMenu && !layoutMenuItem) return;
       e.preventDefault();
       e.stopPropagation();
+
+      const position = { x: e.clientX, y: e.clientY };
+      const layoutItems: ContextMenuItem[] = layoutMenuItem
+        ? [layoutMenuItem, { key: 'layout-sep', type: 'separator' }]
+        : [];
+      if (!hasParticipantMenu) {
+        openContextMenu(position, layoutItems);
+        return;
+      }
 
       const targetUserId = participant.userId;
       const channelId = currentVoiceChannelId;
@@ -79,7 +91,7 @@ export function VoiceUser({ tile, large, edgeToEdge = false, chromeVisible = tru
       // Build moderation items
       const modItems = buildVoiceModMenuItems(targetUserId, channelId);
 
-      const items: ContextMenuItem[] = [...modItems];
+      const items: ContextMenuItem[] = [...layoutItems, ...modItems];
 
       // Separator after mod items
       if (modItems.length > 0) {
@@ -138,9 +150,9 @@ export function VoiceUser({ tile, large, edgeToEdge = false, chromeVisible = tru
         render: () => React.createElement(VolumeSliderItem, { userId: targetUserId }),
       });
 
-      openContextMenu({ x: e.clientX, y: e.clientY }, items);
+      openContextMenu(position, items);
     },
-    [isLocal, currentVoiceChannelId, participant.userId, openContextMenu, t],
+    [isLocal, currentVoiceChannelId, participant.userId, openContextMenu, t, layoutMenuItem],
   );
 
   return (

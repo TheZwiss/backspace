@@ -39,6 +39,17 @@
     "showMembers": "Show Members",
     "hideMembers": "Hide Members"
   },
+  "layout": {
+    "title": "Call layout",
+    "grid": "Grid",
+    "stage": "Stage",
+    "stageSide": "Stage, strip on the right",
+    "moveToStage": "Show large",
+    "moveToStrip": "Move to the strip",
+    "emptyStage": "Drag a tile here to show it large",
+    "backToStage": "Back to stage view",
+    "returnToStageHint": "Click to return to stage view"
+  },
   "connectionInfo": {
     "title": "Connection Info",
     "notConnected": "Not connected",

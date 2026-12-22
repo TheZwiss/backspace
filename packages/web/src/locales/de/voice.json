@@ -39,6 +39,17 @@
     "showMembers": "Mitglieder anzeigen",
     "hideMembers": "Mitglieder ausblenden"
   },
+  "layout": {
+    "title": "Anrufansicht",
+    "grid": "Raster",
+    "stage": "Bühne",
+    "stageSide": "Bühne, Leiste rechts",
+    "moveToStage": "Groß anzeigen",
+    "moveToStrip": "In die Leiste verschieben",
+    "emptyStage": "Ziehe eine Kachel hierher, um sie groß anzuzeigen",
+    "backToStage": "Zurück zur Bühnenansicht",
+    "returnToStageHint": "Klicken, um zur Bühnenansicht zurückzukehren"
+  },
   "connectionInfo": {
     "title": "Verbindungsinfo",
     "notConnected": "Nicht verbunden",
