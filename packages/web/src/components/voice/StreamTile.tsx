@@ -25,6 +25,8 @@ interface StreamTileProps {
   large?: boolean;
   edgeToEdge?: boolean;
   chromeVisible?: boolean;
+  /** Offered at the top of the tile's context menu by a layout that can move it. */
+  layoutMenuItem?: ContextMenuItem;
   stats: TrackStatsSnapshot | null;
 }
 
@@ -203,7 +205,7 @@ function handleViewerWatchToggle(sharer: StreamWatchTarget, watching: boolean): 
   void room.localParticipant.publishData(payload, { reliable: true });
 }
 
-export function StreamTile({ tile, large, edgeToEdge = false, chromeVisible = true, stats }: StreamTileProps) {
+export function StreamTile({ tile, large, edgeToEdge = false, chromeVisible = true, stats, layoutMenuItem }: StreamTileProps) {
   const { t } = useTranslation(['voice', 'common']);
   const videoRef = useRef<HTMLVideoElement>(null);
 
@@ -300,7 +302,9 @@ export function StreamTile({ tile, large, edgeToEdge = false, chromeVisible = tr
       e.preventDefault();
       e.stopPropagation();
 
-      const items: ContextMenuItem[] = [];
+      const items: ContextMenuItem[] = layoutMenuItem
+        ? [layoutMenuItem, { key: 'layout-sep', type: 'separator' }]
+        : [];
 
       if (isLocal) {
         // Local stream: stop, change, quality
@@ -408,7 +412,7 @@ export function StreamTile({ tile, large, edgeToEdge = false, chromeVisible = tr
 
       openContextMenu({ x: e.clientX, y: e.clientY }, items);
     },
-    [isLocal, userId, participant.identity, openContextMenu, t],
+    [isLocal, userId, participant.identity, openContextMenu, t, layoutMenuItem],
   );
 
   const handleWatch = useCallback(() => {

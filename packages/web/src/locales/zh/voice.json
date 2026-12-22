@@ -39,6 +39,17 @@
     "showMembers": "显示成员",
     "hideMembers": "隐藏成员"
   },
+  "layout": {
+    "title": "通话布局",
+    "grid": "网格",
+    "stage": "舞台",
+    "stageSide": "舞台（右侧列表）",
+    "moveToStage": "放大显示",
+    "moveToStrip": "移到列表",
+    "emptyStage": "将画面拖到此处以放大显示",
+    "backToStage": "返回舞台视图",
+    "returnToStageHint": "点击返回舞台视图"
+  },
   "connectionInfo": {
     "title": "连接信息",
     "notConnected": "未连接",

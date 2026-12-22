@@ -589,6 +589,30 @@ See `docs/systems/mobile-ui.md` → "MobileVoiceFullScreen" for the auto-focus s
 
 ---
 
+## Call Layouts and Tile Arrangement
+
+On desktop the user picks how the tiles are laid out (`VoiceLayoutButton`, in the voice header of a channel and of a DM call) and moves them by drag and drop. All of it is local to their own screen: nothing is sent, and nobody else's view changes.
+
+| `voiceStore.voiceLayout` | Layout |
+|---|---|
+| `stage` (default) | The tiles on the stage large, the others in a strip below (`VoiceStage` + `MembersStrip`) |
+| `stage-side` | The same with the strip on the right |
+| `grid` | Every tile the same size (`TileGrid`) |
+
+Clicking a tile still focuses it (`focusedParticipantId`), which covers whichever layout is chosen; leaving the focused view returns to it. On a stage layout a button inside a tile ("Watch Stream") does not focus the tile, so several streams can be watched side by side. The focused view keeps its strip at the bottom in every layout.
+
+**State.** `voiceLayout` is persisted. `tileArrangement` (`tileOrder`, `stagedTiles`) is not: tile keys are built on LiveKit identities and only mean something inside one room, so it is cleared wherever `focusedParticipantId` is, and when the channel or DM call changes. `utils/tileArrangement.ts` holds the rules, as pure functions over the derived tiles:
+
+- With no order recorded, tiles keep the room's order. A tile the order does not name goes last, or beside its participant's other tile when that one is placed, so a share that starts stays with its sharer.
+- `stagedTiles: null` means the user has not picked: the stage holds the first three of screen shares, then cameras, then everyone else. After the first move, newcomers go to the strip. `[]` is a stage the user emptied, which shows a hint; a pick whose tiles have all left falls back to the default.
+- A participant whose picked share ends keeps the spot with their own tile.
+
+**Drag and drop** (`hooks/useTileDrag.ts`) is native HTML5 with a private data type, so the composer and the file drop zones ignore a dragged tile. Dropping a tile on another swaps their places; between the stage and the strip, or with the focused tile, they trade sizes too. Dropping on the stage or the strip itself moves the tile there. On a stage layout every tile's context menu offers the same move, the local user's included.
+
+`VoiceGrid` does all this only with `arrangeable`, which the desktop hosts pass. `MobileVoiceFullScreen` does not: it has no layout button, and native drag and drop does not work by touch.
+
+---
+
 ## Voice Fullscreen
 
 The fullscreen toggle in `VoiceControlBar` flips the `voiceFullscreen` flag in `uiStore`; an effect in `MainContent.tsx` enters/exits the browser's Fullscreen API on `voiceContainerRef`. A second effect listens to `fullscreenchange` and reflects the actual document fullscreen element back into the store, so pressing Esc or system-level fullscreen-exit keeps state in sync. `voiceChatOpen && !voiceFullscreen` hides the side chat panel while fullscreen is active.
