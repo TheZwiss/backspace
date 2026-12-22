@@ -7,6 +7,8 @@ import { useChatStore } from '../../stores/chatStore';
 import { useUIStore } from '../../stores/uiStore';
 import { useSpaceStore } from '../../stores/spaceStore';
 import type { DmChannel } from '@backspace/shared';
+import type { ParticipantInfo } from '../../hooks/useLiveKit';
+import { NOTHING_HIDDEN } from '../../utils/ownView';
 
 // AudioManager loads an AudioWorklet module that jsdom cannot evaluate.
 vi.mock('../../audio/AudioManager', () => ({
@@ -32,6 +34,7 @@ beforeEach(() => {
     watchingStreams: new Set(),
     speakingParticipantIds: new Set(),
     pipEnabled: true,
+    ownViewHidden: NOTHING_HIDDEN,
   });
   useChatStore.setState({ currentChannelId: 'text-1' });
   useUIStore.setState({ voiceFullscreen: false, pipCollapsed: false });
@@ -81,5 +84,25 @@ describe('PictureInPicture and the floating window setting', () => {
     // Viewing the key as if it were a conversation is viewing something else.
     useChatStore.setState({ currentChannelId: 'key-1' });
     expect(renderPip().container).not.toBeEmptyDOMElement();
+  });
+});
+
+describe('PictureInPicture and the own view setting', () => {
+  const me = {
+    identity: 'ada', userId: 'ada', username: 'ada', homeUserId: null,
+    isMuted: false, isDeafened: false, isCameraOn: true, isScreenSharing: false,
+    isLocal: true, audioTrack: null, videoTrack: { readyState: 'live' }, screenTrack: null,
+    screenAudioTrack: null, lkVideoTrack: null, lkScreenTrack: null, cachedUser: null,
+  } as unknown as ParticipantInfo;
+
+  it('falls back to the own camera only while it is not hidden', () => {
+    useVoiceStore.setState({ participants: [me] });
+    expect(renderPip().container.querySelector('video')).not.toBeNull();
+    cleanup();
+
+    useVoiceStore.setState({ ownViewHidden: { tile: true, screen: false } });
+    const { container } = renderPip();
+    expect(container).not.toBeEmptyDOMElement();
+    expect(container.querySelector('video')).toBeNull();
   });
 });

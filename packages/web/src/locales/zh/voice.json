@@ -201,6 +201,14 @@
     "noiseSuppressionOff": "停用 AI 噪声抑制",
     "noiseSuppressionOn": "启用 AI 噪声抑制"
   },
+  "ownView": {
+    "title": "我的画面",
+    "localOnly": "仅你能看到此更改，其他人仍能看到你。",
+    "hideTile": "隐藏我的方块",
+    "hideScreen": "隐藏我的屏幕共享方块",
+    "remember": "下次记住此设置",
+    "notSharing": "你没有在共享屏幕"
+  },
   "status": {
     "dmCall": "私信通话",
     "voiceChannel": "语音频道",

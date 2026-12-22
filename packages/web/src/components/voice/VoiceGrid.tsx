@@ -8,21 +8,33 @@ import { useGridLayout } from '../../hooks/useGridLayout';
 import type { ParticipantInfo, GridTile } from '../../hooks/useLiveKit';
 import { useTrackStats } from '../../hooks/useTrackStats';
 import { VOICE_CHROME_ATTR } from '../../hooks/usePointerReveal';
+import { NOTHING_HIDDEN, isHiddenOwnTile } from '../../utils/ownView';
 
 interface VoiceGridProps {
   participants: ParticipantInfo[];
   fullscreen?: boolean;
   chromeRevealed?: boolean;
+  /**
+   * Leave out the user's own tiles they hid (`voiceStore.ownViewHidden`).
+   * Off by default: only a layout that also shows `OwnViewControl` may turn it
+   * on, or the user would have no way to bring their tile back.
+   */
+  applyOwnView?: boolean;
 }
 
-export function VoiceGrid({ participants, fullscreen = false, chromeRevealed = true }: VoiceGridProps) {
+export function VoiceGrid({ participants, fullscreen = false, chromeRevealed = true, applyOwnView = false }: VoiceGridProps) {
   const { t } = useTranslation(['voice', 'common']);
   const focusedParticipantId = useVoiceStore((s) => s.focusedParticipantId);
   const setFocusedParticipant = useVoiceStore((s) => s.setFocusedParticipant);
   const watchingStreams = useVoiceStore((s) => s.watchingStreams);
   const [stripHidden, setStripHidden] = useState(fullscreen);
 
-  const tiles = useMemo(() => deriveGridTiles(participants), [participants]);
+  const ownViewHidden = useVoiceStore((s) => (applyOwnView ? s.ownViewHidden : NOTHING_HIDDEN));
+
+  const tiles = useMemo(
+    () => deriveGridTiles(participants).filter((tile) => !isHiddenOwnTile(tile, ownViewHidden)),
+    [participants, ownViewHidden],
+  );
   const shouldCollectStreamStats = tiles.some((tile) =>
     tile.kind === 'stream'
     && (tile.participant.isLocal || watchingStreams.has(tile.participant.userId)),
@@ -59,6 +71,15 @@ export function VoiceGrid({ participants, fullscreen = false, chromeRevealed = t
       setFocusedParticipant(null);
     }
   }, [tiles, focusedParticipantId, setFocusedParticipant]);
+
+  // Hiding the user's own tile while it is focused returns to the grid, so
+  // that showing it again later does not bring the focused view back.
+  useEffect(() => {
+    if (!ownViewHidden.tile || !focusedParticipantId) return;
+    if (participants.some((p) => p.isLocal && p.identity === focusedParticipantId)) {
+      setFocusedParticipant(null);
+    }
+  }, [ownViewHidden, participants, focusedParticipantId, setFocusedParticipant]);
 
   if (tiles.length === 0) {
     return (
