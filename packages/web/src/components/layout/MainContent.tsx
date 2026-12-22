@@ -282,6 +282,7 @@ export function MainContent() {
                 participants={participants}
                 fullscreen={voiceFullscreen}
                 chromeRevealed={chromeRevealed}
+                applyOwnView
               />
               <VoiceControlBar revealed={chromeRevealed} />
             </div>
@@ -530,6 +531,7 @@ export function MainContent() {
               participants={participants}
               fullscreen={voiceFullscreen}
               chromeRevealed={chromeRevealed}
+              applyOwnView
             />
             <VoiceControlBar revealed={chromeRevealed} />
           </div>

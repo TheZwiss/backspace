@@ -572,6 +572,24 @@ Viewers: `TrackPublished` subscribes a `ScreenShareAudio` publication when the v
 
 ---
 
+## Own View (hiding yourself)
+
+The eye button in `VoiceControlBar` (`OwnViewControl`) opens a menu that hides the user's own tiles from **their own** screen. A hidden tile leaves the grid; it is never replaced by a placeholder. Nothing is unpublished, muted or sent: the other participants see no difference, on any instance.
+
+| Choice | Effect | Greyed out when |
+|--------|--------|-----------------|
+| Hide my tile | The tile with the user's avatar or camera goes. Their screen share keeps its tile | never |
+| Hide my screen share tile | The tile of the user's own share goes | not sharing |
+| Remember for next time | Keeps the choices for the next calls | never |
+
+**State.** `voiceStore.ownViewHidden` (`{ tile, screen }`) and `ownViewRemembered` (default `false`). Without "remember", leaving voice clears the choices: `leaveVoice`, `handleForceDisconnect`, `resetSession`, and `setActiveDmCall(null)` while a DM call is active, since hanging up a DM call does not go through `leaveVoice`. Moving between channels keeps them, including a moderator move, which passes through `setCurrentVoiceChannel(null)`. With it, they are persisted on the device; `partialize` writes the choices only while "remember" is on.
+
+**Rendering.** `VoiceGrid` drops the tiles `utils/ownView.isHiddenOwnTile` names (matched on `isLocal`, never on a user id), only with `applyOwnView`, which `MainContent` sets. The mobile call screen has no control for it, so it does not set the prop and always shows everything. `PictureInPicture` picks media, not tiles, so it takes the media of the hidden tiles out of the local participant first (`maskOwnMedia`): a hidden camera does not come back in the floating window.
+
+**While the own share is hidden**, what only its tile offers is out of reach until it is shown again: "Change stream" and the stream health warning. Stopping the share and its quality settings stay in the control bar.
+
+---
+
 ## Mobile Voice Rendering
 
 Mobile (`MobileVoiceFullScreen`) renders the **same** `VoiceGrid` component as desktop. There is no mobile-specific tile component — the rendering, attach/detach, adaptive-stream subscription, focused-publisher layout, and context menus all come from the shared `VoiceGrid` / `VoiceUser` / `StreamTile` pipeline. The only mobile-specific addition is auto-focus on the first live screen-share publication (so phone users don't have to discover tap-to-focus).
@@ -599,7 +617,7 @@ Both overlays are revealed by **pointer movement** and hidden again after `POINT
 
 This deliberately is **not** `group-hover/voice`, which is what it was until the idle behaviour was added. Hover is geometric: it asks whether the pointer is inside the box. Fullscreen makes `group/voice` the whole viewport, so hover is true wherever the pointer is, both overlays sat at `opacity-100` permanently, and the header band covered the top of the stream with no way to dismiss it short of moving the pointer out of the window. Idle is a question about time and needs a timer.
 
-An overlay carrying `data-voice-chrome` (the `VOICE_CHROME_ATTR` export) holds the reveal open while the pointer rests on it, so stopping on a button to aim does not pull it away. Because the bands are `pointer-events: none`, this only ever matches through the buttons that opt back in — resting over the transparent part of a band still times out, which is correct. An open screen-share menu pins the control bar for the same reason, since its popover hangs off it.
+An overlay carrying `data-voice-chrome` (the `VOICE_CHROME_ATTR` export) holds the reveal open while the pointer rests on it, so stopping on a button to aim does not pull it away. Because the bands are `pointer-events: none`, this only ever matches through the buttons that opt back in — resting over the transparent part of a band still times out, which is correct. An open screen-share or own-view menu pins the control bar for the same reason, since its popover hangs off it.
 
 The docked (non-fullscreen) layout keeps plain `group-hover/voice` and ignores `revealed`. There hover is the right model: the voice surface is a panel with sidebars beside it, so leaving it is something the pointer can actually do. Devices without hover or with any coarse pointer (including hybrid touch laptops) keep both overlays visible in either layout, and `focus-within` keeps them reachable by keyboard.
 
@@ -611,7 +629,7 @@ The docked (non-fullscreen) layout keeps plain `group-hover/voice` and ignores `
 
 When neither native API is available the effect returns without throwing; the `voiceFullscreen` flag still applies `h-screen` to `voiceContainerRef`, which acts as the in-page maximize fallback (chat panel hides, header fades, control bar stays). The exit path mirrors this with `document.exitFullscreen()` → `document.webkitExitFullscreen()` → no-op. Both paths are wrapped in try/catch so a Promise rejection (e.g. user cancels via Esc mid-transition) does not surface as an unhandled error. The `fullscreenchange` listener is registered for both `fullscreenchange` and `webkitfullscreenchange`. Before this fallback, calling the missing API directly threw `TypeError: requestFullscreen is not a function` on iPhone Safari, which surfaced as a full-screen error overlay when an iPhone user crossed the 768 px desktop breakpoint in landscape mode.
 
-**Overlay portals:** While fullscreen is active the browser's Fullscreen API renders only descendants of `voiceContainerRef`. Every overlay reachable during a call (context menus on `StreamTile`/`VoiceUser`/`VoiceChannel`, tooltips on the control bar, `ConnectionInfoPopover`, `ScreenShareSettingsPopover`, `ConfirmDialog` invoked from voice context-menu actions, and `ScreenShareSetup`) portals through `usePortalContainer()` so it lands inside the fullscreen element. Adding new overlays that can be opened from inside the call must follow the same contract — see `docs/systems/design-system.md` Surface Material Tiers.
+**Overlay portals:** While fullscreen is active the browser's Fullscreen API renders only descendants of `voiceContainerRef`. Every overlay reachable during a call (context menus on `StreamTile`/`VoiceUser`/`VoiceChannel`, tooltips on the control bar, `ConnectionInfoPopover`, `ScreenShareSettingsPopover`, `OwnViewControl`, `ConfirmDialog` invoked from voice context-menu actions, and `ScreenShareSetup`) portals through `usePortalContainer()` so it lands inside the fullscreen element. Adding new overlays that can be opened from inside the call must follow the same contract — see `docs/systems/design-system.md` Surface Material Tiers.
 
 ---
 

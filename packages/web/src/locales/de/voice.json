@@ -201,6 +201,14 @@
     "noiseSuppressionOff": "KI-Rauschunterdrückung ausschalten",
     "noiseSuppressionOn": "KI-Rauschunterdrückung einschalten"
   },
+  "ownView": {
+    "title": "Eigene Ansicht",
+    "localOnly": "Nur du siehst diese Änderung. Andere sehen dich weiterhin.",
+    "hideTile": "Meine Kachel ausblenden",
+    "hideScreen": "Kachel meiner Bildschirmfreigabe ausblenden",
+    "remember": "Für das nächste Mal merken",
+    "notSharing": "Du teilst deinen Bildschirm nicht"
+  },
   "status": {
     "dmCall": "Direktanruf",
     "voiceChannel": "Sprachkanal",

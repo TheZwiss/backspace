@@ -201,6 +201,14 @@
     "noiseSuppressionOff": "Disable AI Noise Suppression",
     "noiseSuppressionOn": "Enable AI Noise Suppression"
   },
+  "ownView": {
+    "title": "My View",
+    "localOnly": "Only you see this change. Others still see you.",
+    "hideTile": "Hide my tile",
+    "hideScreen": "Hide my screen share tile",
+    "remember": "Remember for next time",
+    "notSharing": "You are not sharing your screen"
+  },
   "status": {
     "dmCall": "DM Call",
     "voiceChannel": "Voice Channel",
