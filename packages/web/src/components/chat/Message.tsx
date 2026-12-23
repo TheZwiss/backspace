@@ -444,6 +444,7 @@ export function Message({ message, isCompact, isFirstInGroup, previousMessageId 
   const handleAuthorMenu = useAuthorMenu({
     channelId: channelKey,
     authorId: message.userId,
+    author: message.user ?? null,
     origin: messageOrigin,
     isDm: isDmMessage,
     canSend: canSendMessages && !isDeadDmThread && !pending,

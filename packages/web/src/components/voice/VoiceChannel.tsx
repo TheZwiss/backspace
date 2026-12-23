@@ -4,6 +4,7 @@ import { useSpaceStore } from '../../stores/spaceStore';
 import { useSelfIdInChannel } from '../../utils/channelUser';
 import { useContextMenuStore, type ContextMenuItem } from '../../stores/contextMenuStore';
 import { buildVoiceModMenuItems, VolumeSliderItem } from './voiceMenuItems';
+import { resolveChannelPerson, usePersonMenu } from '../ui/usePersonMenu';
 import { VoiceUserRow } from './VoiceUserRow';
 import { useTranslation } from 'react-i18next';
 import { useFormatters } from '../../i18n/formatters';
@@ -102,6 +103,7 @@ export function VoiceChannel({ channelId, channelName, onClick, locked, canManag
   const isActive = currentVoiceChannel === channelId;
 
   const openContextMenu = useContextMenuStore((s) => s.open);
+  const buildPersonItems = usePersonMenu();
 
   const handleContextMenu = useCallback(
     (e: React.MouseEvent, userId: string) => {
@@ -112,7 +114,10 @@ export function VoiceChannel({ channelId, channelName, onClick, locked, canManag
       // Build moderation items
       const modItems = buildVoiceModMenuItems(userId, channelId);
 
-      const items: ContextMenuItem[] = [...modItems];
+      const items: ContextMenuItem[] = [
+        ...buildPersonItems(resolveChannelPerson(channelId, userId), e.currentTarget.getBoundingClientRect()),
+        ...modItems,
+      ];
 
       // Separator after mod items
       if (modItems.length > 0) {
@@ -123,7 +128,7 @@ export function VoiceChannel({ channelId, channelName, onClick, locked, canManag
       items.push({
         key: 'mute-user',
         type: 'checkbox',
-        label: 'Mute User',
+        label: t('participantMenu.muteUser'),
         subscribe: useVoiceStore.subscribe,
         getChecked: () => useVoiceStore.getState().participantMutes.get(userId) ?? false,
         onChange: (checked) => useVoiceStore.getState().setParticipantMute(userId, checked),
@@ -140,7 +145,7 @@ export function VoiceChannel({ channelId, channelName, onClick, locked, canManag
 
       openContextMenu({ x: e.clientX, y: e.clientY }, items);
     },
-    [myIdHere, channelId, openContextMenu],
+    [myIdHere, channelId, openContextMenu, buildPersonItems, t],
   );
 
   return (

@@ -1,4 +1,6 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render as renderBare, screen } from '@testing-library/react';
+import type React from 'react';
+import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DmChannel, MemberWithUser, MessageWithUser, User } from '@backspace/shared';
 import { useAuthStore } from '../../stores/authStore';
@@ -11,6 +13,9 @@ import { PermissionBits } from '../../utils/permissions';
 import { ContextMenuRenderer } from '../ui/ContextMenuRenderer';
 import { Message } from './Message';
 import { MessageInput } from './MessageInput';
+
+// The author menu navigates, so every message needs a router.
+const render = (ui: React.ReactElement) => renderBare(ui, { wrapper: MemoryRouter });
 
 vi.mock('../../hooks/useWebSocket', () => ({ wsSend: vi.fn().mockReturnValue(true) }));
 vi.mock('../../audio/AudioManager', () => ({
@@ -109,7 +114,7 @@ describe('Message author context menu', () => {
     const { container } = renderChannel(dm.id, makeMessage(dm.id, true));
 
     rightClickAvatar(container, bob.id);
-    expect(menuLabels()).toEqual(['@Bob']);
+    expect(menuLabels()).toEqual(['View profile', '@Bob']);
     fireEvent.click(screen.getByRole('menuitem', { name: '@Bob' }));
     await nextFrame();
 
@@ -127,7 +132,7 @@ describe('Message author context menu', () => {
     renderChannel('space-ch-1', makeMessage('space-ch-1', false));
 
     fireEvent.contextMenu(screen.getAllByText('Bobby')[0]!, { clientX: 20, clientY: 30 });
-    expect(menuLabels()).toEqual(['@Bobby', 'Poke']);
+    expect(menuLabels()).toEqual(['View profile', 'Send Message', '@Bobby', 'Poke']);
     fireEvent.click(screen.getByRole('menuitem', { name: '@Bobby' }));
     await nextFrame();
 
@@ -135,16 +140,17 @@ describe('Message author context menu', () => {
     expect(screen.getByRole('textbox')).toHaveValue('@Bobby ');
   });
 
-  it('opens the message menu instead where the viewer cannot send', () => {
+  it('offers the profile and a message alone where the viewer cannot send', () => {
     useSpaceStore.setState({ channelPermissions: new Map([['space-ch-1', 0n]]) });
     useChannelPokeStore.getState().setHost(HOST, true);
     const { container } = renderChannel('space-ch-1', makeMessage('space-ch-1', false));
 
     rightClickAvatar(container, bob.id);
-    const labels = menuLabels();
-    expect(labels.length).toBeGreaterThan(0);
-    expect(labels).not.toContain('@Bobby');
-    expect(labels).not.toContain('Poke');
+    expect(menuLabels()).toEqual(['View profile', 'Send Message']);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'View profile' }));
+    expect(useUIStore.getState().userProfilePopout).toMatchObject({
+      user: { id: bob.id }, origin: HOST, member: { spaceId: 'space-1', userId: bob.id },
+    });
   });
 
   it("opens the message menu on the viewer's own DM message", () => {
@@ -165,13 +171,13 @@ describe('Message author context menu', () => {
     expect(name).toHaveFocus();
 
     fireEvent.keyDown(name, { key: 'F10', shiftKey: true });
-    expect(menuLabels()).toEqual(['@Bobby', 'Poke']);
+    expect(menuLabels()).toEqual(['View profile', 'Send Message', '@Bobby', 'Poke']);
     expect(useContextMenuStore.getState().menu?.position).toEqual({ x: 116, y: 60 });
     expect(screen.getByRole('menuitem', { name: '@Bobby' }).closest('[role="menu"]')).toHaveFocus();
 
     act(() => useContextMenuStore.getState().close());
     fireEvent.keyDown(name, { key: 'ContextMenu' });
-    expect(menuLabels()).toEqual(['@Bobby', 'Poke']);
+    expect(menuLabels()).toEqual(['View profile', 'Send Message', '@Bobby', 'Poke']);
 
     act(() => useContextMenuStore.getState().close());
     fireEvent.keyDown(name, { key: 'F10' });

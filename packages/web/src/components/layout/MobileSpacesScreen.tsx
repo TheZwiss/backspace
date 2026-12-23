@@ -21,6 +21,7 @@ import { useInstanceStore } from '../../stores/instanceStore';
 import { VoiceUserRow } from '../voice/VoiceUserRow';
 import { MobileVoiceJoinSheet } from '../voice/MobileVoiceJoinSheet';
 import { buildVoiceModMenuItems, VolumeSliderItem } from '../voice/voiceMenuItems';
+import { resolveChannelPerson, usePersonMenu } from '../ui/usePersonMenu';
 import { joinVoiceChannel } from '../../utils/voice';
 import { useDelayedLoading } from '../../hooks/useDelayedLoading';
 import { getSpaceChannelLocation } from '../../hooks/useNotificationSettings';
@@ -68,6 +69,7 @@ export function MobileSpacesScreen() {
   const addToast = useUIStore((s) => s.addToast);
 
   const openContextMenu = useContextMenuStore((s) => s.open);
+  const buildPersonItems = usePersonMenu();
 
   const navigate = useNavigate();
   const user = useAuthStore((s) => s.user);
@@ -560,7 +562,10 @@ export function MobileSpacesScreen() {
       e.stopPropagation();
 
       const modItems = buildVoiceModMenuItems(userId, channelId);
-      const items: ContextMenuItem[] = [...modItems];
+      const items: ContextMenuItem[] = [
+        ...buildPersonItems(resolveChannelPerson(channelId, userId), e.currentTarget.getBoundingClientRect()),
+        ...modItems,
+      ];
 
       if (modItems.length > 0) {
         items.push({ key: 'mod-end-sep', type: 'separator' });
@@ -585,7 +590,7 @@ export function MobileSpacesScreen() {
 
       openContextMenu({ x: e.clientX, y: e.clientY }, items);
     },
-    [user?.id, openContextMenu, t],
+    [user?.id, openContextMenu, buildPersonItems, t],
   );
 
   const renderChannelItem = (channel: Channel) => {

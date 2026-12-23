@@ -129,9 +129,10 @@ to a peer, and DMs have none.
 and offers Poke only for messages from an origin that said so. A 1.10.0 or
 older instance sends no flag, so its messages get no Poke. On any instance,
 the author menu also has no Poke in DMs, without SEND_MESSAGES, on a message
-still sending, or on the viewer's own message. It may still offer Mention, which only writes into the composer and
-sends nothing; with neither item, right-clicking the author opens the message
-menu (permissions.md, the author right-click row).
+still sending, or on the viewer's own message. The menu's other items (View
+profile, Send message, Mention) do not depend on the capability; with no item,
+right-clicking the author opens the message menu (permissions.md, the author
+right-click row).
 
 **Checks**, in order, each refused with an `error` and its code on the
 sending socket only, storing and sending nothing:

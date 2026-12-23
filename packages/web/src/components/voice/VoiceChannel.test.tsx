@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import { VoiceChannel } from './VoiceChannel';
 import { useAuthStore } from '../../stores/authStore';
 import { useSpaceStore } from '../../stores/spaceStore';
@@ -74,6 +75,7 @@ function renderChannel(canManage = false, onSettingsClick = () => {}) {
       canManage={canManage}
       onSettingsClick={onSettingsClick}
     />,
+    { wrapper: MemoryRouter },
   );
 }
 
@@ -160,6 +162,7 @@ describe('VoiceChannel occupancy timer', () => {
         canManage
         onSettingsClick={onSettingsClick}
       />,
+      { wrapper: MemoryRouter },
     );
 
     fireEvent.click(screen.getByTestId('voice-channel-settings'));
@@ -190,6 +193,7 @@ describe('VoiceChannel own row', () => {
   function renderWithDrag() {
     return render(
       <VoiceChannel channelId="voice-1" channelName="Voice" onClick={() => {}} voiceUserHandlers={dragHandlers} />,
+      { wrapper: MemoryRouter },
     );
   }
 

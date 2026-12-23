@@ -6,6 +6,8 @@ import { useContextMenuStore, type ContextMenuItem } from '../../stores/contextM
 import { buildVoiceModMenuItems, VolumeSliderItem } from './voiceMenuItems';
 import { useSpaceStore } from '../../stores/spaceStore';
 import { useVoiceParticipantMeta } from '../../hooks/useVoiceParticipantMeta';
+import { pointAnchor } from '../../hooks/useFloatingPosition';
+import { resolveChannelPerson, usePersonMenu } from '../ui/usePersonMenu';
 import { getActiveRoom, setCameraSubscription } from '../../hooks/useLiveKit';
 import type { UserTile } from '../../hooks/useLiveKit';
 
@@ -32,6 +34,7 @@ export function VoiceUser({ tile, large, edgeToEdge = false, chromeVisible = tru
   const spaceId = useSpaceStore((s) => currentVoiceChannelId ? s.channelToSpaceMap.get(currentVoiceChannelId) : null);
 
   const openContextMenu = useContextMenuStore((s) => s.open);
+  const buildPersonItems = usePersonMenu();
 
   const [, forceUpdate] = useState(0);
 
@@ -69,17 +72,27 @@ export function VoiceUser({ tile, large, edgeToEdge = false, chromeVisible = tru
   // Context Menu
   const handleContextMenu = useCallback(
     (e: React.MouseEvent) => {
-      if (isLocal || !currentVoiceChannelId) return;
-      e.preventDefault();
-      e.stopPropagation();
+      if (isLocal) return;
 
       const targetUserId = participant.userId;
       const channelId = currentVoiceChannelId;
+      const personItems = buildPersonItems(
+        resolveChannelPerson(channelId, targetUserId, { user, origin: userOrigin }),
+        pointAnchor(e.clientX, e.clientY),
+      );
+      // In a DM call the menu is about the person only.
+      if (!channelId && personItems.length === 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (!channelId) {
+        openContextMenu({ x: e.clientX, y: e.clientY }, personItems);
+        return;
+      }
 
       // Build moderation items
       const modItems = buildVoiceModMenuItems(targetUserId, channelId);
 
-      const items: ContextMenuItem[] = [...modItems];
+      const items: ContextMenuItem[] = [...personItems, ...modItems];
 
       // Separator after mod items
       if (modItems.length > 0) {
@@ -140,7 +153,7 @@ export function VoiceUser({ tile, large, edgeToEdge = false, chromeVisible = tru
 
       openContextMenu({ x: e.clientX, y: e.clientY }, items);
     },
-    [isLocal, currentVoiceChannelId, participant.userId, openContextMenu, t],
+    [isLocal, currentVoiceChannelId, participant.userId, user, userOrigin, openContextMenu, buildPersonItems, t],
   );
 
   return (

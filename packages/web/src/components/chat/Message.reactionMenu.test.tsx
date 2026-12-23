@@ -1,4 +1,6 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render as renderBare, screen } from '@testing-library/react';
+import type React from 'react';
+import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DmChannel, MessageWithUser, Reaction, User } from '@backspace/shared';
 import { useAuthStore } from '../../stores/authStore';
@@ -28,6 +30,9 @@ vi.mock('../../audio/AudioManager', () => ({
 }));
 
 import { wsSend } from '../../hooks/useWebSocket';
+
+// The author menu navigates, so every message needs a router.
+const render = (ui: React.ReactElement) => renderBare(ui, { wrapper: MemoryRouter });
 
 /**
  * #393, the menu path: a reaction picked in the message menu (the long-press

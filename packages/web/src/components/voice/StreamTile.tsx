@@ -13,6 +13,8 @@ import { AudioManager } from '../../audio/AudioManager';
 import { getSfxVolume } from '../../utils/sfx';
 import { ScreenShareSettingsPopover } from './ScreenShareSettingsPopover';
 import { useVoiceParticipantMeta } from '../../hooks/useVoiceParticipantMeta';
+import { pointAnchor } from '../../hooks/useFloatingPosition';
+import { resolveChannelPerson, usePersonMenu } from '../ui/usePersonMenu';
 import type { StreamTile as StreamTileType } from '../../hooks/useLiveKit';
 import type { TrackStatsSnapshot } from '../../hooks/useTrackStats';
 import {
@@ -213,7 +215,8 @@ export function StreamTile({ tile, large, edgeToEdge = false, chromeVisible = tr
   const isLocal = participant.isLocal;
   const userId = participant.userId;
   const avatarUserId = participant.homeUserId ?? userId;
-  const { displayName, avatar, user } = useVoiceParticipantMeta(participant);
+  const { displayName, avatar, user, origin: userOrigin } = useVoiceParticipantMeta(participant);
+  const currentVoiceChannelId = useVoiceStore((s) => s.currentVoiceChannelId);
 
   const isWatching = watchingStreams.has(userId);
   const voiceConnectionStatus = useVoiceStore((s) => s.voiceConnectionStatus);
@@ -227,6 +230,7 @@ export function StreamTile({ tile, large, edgeToEdge = false, chromeVisible = tr
   const [qualityBadge, setQualityBadge] = useState<{ height: number; fps: number | null } | null>(null);
 
   const openContextMenu = useContextMenuStore((s) => s.open);
+  const buildPersonItems = usePersonMenu();
 
   const screenStat = stats?.videoTracks.find((track) =>
     track.source === 'screen_share'
@@ -341,7 +345,12 @@ export function StreamTile({ tile, large, edgeToEdge = false, chromeVisible = tr
           render: () => React.createElement(StreamQualityItem),
         });
       } else {
-        // Remote stream: watch/unwatch, mute, volume, attenuation
+        // Remote stream: the sharer, watch/unwatch, mute, volume, attenuation
+        items.push(...buildPersonItems(
+          resolveChannelPerson(currentVoiceChannelId, userId, { user, origin: userOrigin }),
+          pointAnchor(e.clientX, e.clientY),
+        ));
+
         const currentIsWatching = useVoiceStore.getState().watchingStreams.has(userId);
         const identity = participant.identity;
 
@@ -408,7 +417,7 @@ export function StreamTile({ tile, large, edgeToEdge = false, chromeVisible = tr
 
       openContextMenu({ x: e.clientX, y: e.clientY }, items);
     },
-    [isLocal, userId, participant.identity, openContextMenu, t],
+    [isLocal, userId, user, userOrigin, currentVoiceChannelId, participant.identity, openContextMenu, buildPersonItems, t],
   );
 
   const handleWatch = useCallback(() => {

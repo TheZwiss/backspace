@@ -1,6 +1,8 @@
 import { useContextMenuStore } from '../../stores/contextMenuStore';
 import { api } from '../../api/client';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render as renderBare, screen, waitFor } from '@testing-library/react';
+import type React from 'react';
+import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MessageWithUser, User } from '@backspace/shared';
 import { useAuthStore } from '../../stores/authStore';
@@ -21,6 +23,9 @@ vi.mock('../../audio/AudioManager', () => ({
     }),
   },
 }));
+
+// A message's author menu navigates, so every message needs a router.
+const render = (ui: React.ReactElement) => renderBare(ui, { wrapper: MemoryRouter });
 
 const me: User = {
   id: 'me',
