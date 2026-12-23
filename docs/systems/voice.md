@@ -613,6 +613,11 @@ When neither native API is available the effect returns without throwing; the `v
 
 **Overlay portals:** While fullscreen is active the browser's Fullscreen API renders only descendants of `voiceContainerRef`. Every overlay reachable during a call (context menus on `StreamTile`/`VoiceUser`/`VoiceChannel`, tooltips on the control bar, `ConnectionInfoPopover`, `ScreenShareSettingsPopover`, `ConfirmDialog` invoked from voice context-menu actions, and `ScreenShareSetup`) portals through `usePortalContainer()` so it lands inside the fullscreen element. Adding new overlays that can be opened from inside the call must follow the same contract — see `docs/systems/design-system.md` Surface Material Tiers.
 
+**Person items in the voice context menus.** A right click (long press on mobile) on someone in voice opens a menu that starts with "View profile" and "Send message", from `usePersonMenu` (`components/ui/usePersonMenu.ts`, shared with the message author menu, permissions.md): the sidebar row (`VoiceChannel`), the participant tile, camera on or off (`VoiceUser`), a remote stream (`StreamTile`), and the mobile channel list (`MobileSpacesScreen`). In a DM call the participant tile's menu holds only these two; a remote stream keeps its stream items too.
+
+- The person is resolved in the voice channel (`resolveChannelUser`), or from the participant's own metadata in a DM call, always with the origin that issued the row. Someone the client cannot identify, and the user themselves, get neither item.
+- "Send message" opens the 1-on-1 DM through `openDirectMessage` and keeps the voice session. It leaves fullscreen first, and opens the chat panel when the conversation is the DM call's own, whose page is the call.
+
 ---
 
 ## Audio Processing
