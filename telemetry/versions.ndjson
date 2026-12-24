@@ -440,3 +440,7 @@
 {"snapshot_date":"2026-12-22","dimension":"1.11.0","title":"","count":30,"uniques":30}
 {"snapshot_date":"2026-12-22","dimension":"other","title":"","count":5,"uniques":5}
 {"snapshot_date":"2026-12-22","dimension":"1.7.0","title":"","count":3,"uniques":3}
+{"snapshot_date":"2026-12-23","dimension":"1.12.0","title":"","count":31,"uniques":31}
+{"snapshot_date":"2026-12-23","dimension":"1.11.0","title":"","count":30,"uniques":30}
+{"snapshot_date":"2026-12-23","dimension":"other","title":"","count":6,"uniques":6}
+{"snapshot_date":"2026-12-23","dimension":"1.7.0","title":"","count":3,"uniques":3}
