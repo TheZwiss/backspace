@@ -452,3 +452,6 @@
 {"snapshot_date":"2026-12-25","dimension":"1.11.0","title":"","count":29,"uniques":29}
 {"snapshot_date":"2026-12-25","dimension":"other","title":"","count":5,"uniques":5}
 {"snapshot_date":"2026-12-25","dimension":"1.7.0","title":"","count":3,"uniques":3}
+{"snapshot_date":"2026-12-26","dimension":"1.12.0","title":"","count":33,"uniques":33}
+{"snapshot_date":"2026-12-26","dimension":"1.11.0","title":"","count":28,"uniques":28}
+{"snapshot_date":"2026-12-26","dimension":"other","title":"","count":6,"uniques":6}

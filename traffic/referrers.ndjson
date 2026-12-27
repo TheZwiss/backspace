@@ -1115,3 +1115,13 @@
 {"snapshot_date":"2026-12-26","dimension":"yandex.ru","title":"","count":2,"uniques":2}
 {"snapshot_date":"2026-12-26","dimension":"Bing","title":"","count":1,"uniques":1}
 {"snapshot_date":"2026-12-26","dimension":"DuckDuckGo","title":"","count":1,"uniques":1}
+{"snapshot_date":"2026-12-27","dimension":"Google","title":"","count":78,"uniques":44}
+{"snapshot_date":"2026-12-27","dimension":"selfh.st","title":"","count":72,"uniques":64}
+{"snapshot_date":"2026-12-27","dimension":"backspacechat.com","title":"","count":39,"uniques":31}
+{"snapshot_date":"2026-12-27","dimension":"github.com","title":"","count":36,"uniques":23}
+{"snapshot_date":"2026-12-27","dimension":"search.brave.com","title":"","count":18,"uniques":10}
+{"snapshot_date":"2026-12-27","dimension":"chatgpt.com","title":"","count":15,"uniques":14}
+{"snapshot_date":"2026-12-27","dimension":"l.meta.ai","title":"","count":2,"uniques":1}
+{"snapshot_date":"2026-12-27","dimension":"yandex.ru","title":"","count":2,"uniques":2}
+{"snapshot_date":"2026-12-27","dimension":"Bing","title":"","count":1,"uniques":1}
+{"snapshot_date":"2026-12-27","dimension":"DuckDuckGo","title":"","count":1,"uniques":1}
