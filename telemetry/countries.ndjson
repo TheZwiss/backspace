@@ -642,3 +642,17 @@
 {"snapshot_date":"2026-12-26","dimension":"FR","title":"","count":7,"uniques":7}
 {"snapshot_date":"2026-12-26","dimension":"US","title":"","count":6,"uniques":6}
 {"snapshot_date":"2026-12-26","dimension":"AT","title":"","count":3,"uniques":3}
+{"snapshot_date":"2026-12-27","dimension":"RU","title":"","count":20,"uniques":20}
+{"snapshot_date":"2026-12-27","dimension":"other","title":"","count":15,"uniques":15}
+{"snapshot_date":"2026-12-27","dimension":"BR","title":"","count":9,"uniques":9}
+{"snapshot_date":"2026-12-27","dimension":"DE","title":"","count":7,"uniques":7}
+{"snapshot_date":"2026-12-27","dimension":"FR","title":"","count":7,"uniques":7}
+{"snapshot_date":"2026-12-27","dimension":"US","title":"","count":6,"uniques":6}
+{"snapshot_date":"2026-12-27","dimension":"AT","title":"","count":3,"uniques":3}
+{"snapshot_date":"2026-12-28","dimension":"RU","title":"","count":20,"uniques":20}
+{"snapshot_date":"2026-12-28","dimension":"other","title":"","count":15,"uniques":15}
+{"snapshot_date":"2026-12-28","dimension":"BR","title":"","count":9,"uniques":9}
+{"snapshot_date":"2026-12-28","dimension":"DE","title":"","count":7,"uniques":7}
+{"snapshot_date":"2026-12-28","dimension":"FR","title":"","count":7,"uniques":7}
+{"snapshot_date":"2026-12-28","dimension":"US","title":"","count":6,"uniques":6}
+{"snapshot_date":"2026-12-28","dimension":"AT","title":"","count":3,"uniques":3}
