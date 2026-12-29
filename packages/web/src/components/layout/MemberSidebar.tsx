@@ -1,5 +1,6 @@
 import { OwnerTitleHeading } from './OwnerTitleHeading';
 import { useMemberContextMenu } from './memberMenu/useMemberContextMenu';
+import { RightPanelResizeHandle } from './RightPanelResizeHandle';
 import { useContextMenuStore } from '../../stores/contextMenuStore';
 import React, { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -7,6 +8,7 @@ import type { MemberWithUser, Activity } from '@backspace/shared';
 import { useFormatters } from '../../i18n/formatters';
 import { useSpaceStore } from '../../stores/spaceStore';
 import { useUIStore } from '../../stores/uiStore';
+import { usePanelBudget } from '../../hooks/usePanelBudget';
 import { useActivityStore, activitiesFor } from '../../stores/activityStore';
 import { Avatar } from '../ui/Avatar';
 import { ActivityCard, hasRichActivity, getActivityAccentClass } from '../ui/ActivityCard';
@@ -109,6 +111,9 @@ export function MemberSidebar() {
   const currentSpaceId = useSpaceStore((s) => s.currentSpaceId);
   const loadingSpaceId = useSpaceStore((s) => s.loadingSpaceId);
   const memberListOpen = useUIStore((s) => s.memberListOpen);
+  // The width the column renders at: the saved preference, shrunk to the
+  // window's shared budget so the chat keeps its minimum (hooks/usePanelBudget).
+  const { effectiveRightWidth: rightPanelWidth } = usePanelBudget();
   const openUserProfile = useUIStore((s) => s.openUserProfile);
   const userActivities = useActivityStore((s) => s.userActivities);
 
@@ -169,7 +174,14 @@ export function MemberSidebar() {
   return (
     <>
     {memberMenu.dialogs}
-    <div className="w-60 bg-surface-members flex-shrink-0 overflow-y-auto select-none no-scrollbar hidden desktop:block border-l border-border-hard">
+    {/* Width comes from uiStore: drag the left border (or use arrow keys on
+        the handle) to resize; double-click the handle to reset. */}
+    <div
+      className="relative bg-surface-members flex-shrink-0 hidden desktop:block"
+      style={{ width: rightPanelWidth }}
+    >
+      <RightPanelResizeHandle label={t('spaces:members.resizeHandle')} />
+      <div className="h-full overflow-y-auto select-none no-scrollbar border-l border-border-hard">
       {showMemberSkeleton ? (
         <div className="px-3 pt-4" role="status" aria-label={t('spaces:members.loading')}>
           {/* Role group 1 */}
@@ -216,6 +228,7 @@ export function MemberSidebar() {
         )}
       </div>
       )}
+      </div>
     </div>
     </>
   );
