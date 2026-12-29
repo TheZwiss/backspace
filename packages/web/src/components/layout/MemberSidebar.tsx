@@ -8,6 +8,7 @@ import type { MemberWithUser, Activity } from '@backspace/shared';
 import { useFormatters } from '../../i18n/formatters';
 import { useSpaceStore } from '../../stores/spaceStore';
 import { useUIStore } from '../../stores/uiStore';
+import { usePanelBudget } from '../../hooks/usePanelBudget';
 import { useActivityStore, activitiesFor } from '../../stores/activityStore';
 import { Avatar } from '../ui/Avatar';
 import { ActivityCard, hasRichActivity, getActivityAccentClass } from '../ui/ActivityCard';
@@ -110,7 +111,9 @@ export function MemberSidebar() {
   const currentSpaceId = useSpaceStore((s) => s.currentSpaceId);
   const loadingSpaceId = useSpaceStore((s) => s.loadingSpaceId);
   const memberListOpen = useUIStore((s) => s.memberListOpen);
-  const rightPanelWidth = useUIStore((s) => s.rightPanelWidth);
+  // The width the column renders at: the saved preference, shrunk to the
+  // window's shared budget so the chat keeps its minimum (hooks/usePanelBudget).
+  const { effectiveRightWidth: rightPanelWidth } = usePanelBudget();
   const openUserProfile = useUIStore((s) => s.openUserProfile);
   const userActivities = useActivityStore((s) => s.userActivities);
 

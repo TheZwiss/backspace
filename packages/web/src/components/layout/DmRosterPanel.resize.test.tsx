@@ -16,7 +16,9 @@ import { useSpaceStore } from '../../stores/spaceStore';
 import { useAuthStore } from '../../stores/authStore';
 import { useUIStore } from '../../stores/uiStore';
 import { useSocialStore } from '../../stores/socialStore';
-import { RIGHT_PANEL_DEFAULT_WIDTH, RIGHT_PANEL_MAX_WIDTH } from '../../utils/rightPanelResize';
+import { RIGHT_PANEL_DEFAULT_WIDTH } from '../../utils/rightPanelResize';
+import { rightPanelMaxFor } from '../../utils/panelBudget';
+import { layoutPixels } from '../../platform/interfaceScale';
 import { dragBorder } from '../../test/pointerDrag';
 
 // The group-DM roster shares the right column with the space member list, so
@@ -80,10 +82,14 @@ describe('DmRosterPanel: drag-to-resize', () => {
     expect(useUIStore.getState().rightPanelWidth).toBe(RIGHT_PANEL_DEFAULT_WIDTH + 60);
   });
 
-  it('clamps the shared width at the configured maximum', () => {
+  it('clamps the shared width at the window budget maximum', () => {
     render(<MemoryRouter><DmRosterPanel /></MemoryRouter>);
     dragBorder(500, -4000);
-    expect(useUIStore.getState().rightPanelWidth).toBe(RIGHT_PANEL_MAX_WIDTH);
+    // The shared budget (not the static maximum) caps the column at the
+    // current window width (utils/panelBudget).
+    expect(useUIStore.getState().rightPanelWidth).toBe(
+      rightPanelMaxFor(layoutPixels(window.innerWidth), useUIStore.getState().leftPanelWidth),
+    );
   });
 
   it('restores the default width on double-click', () => {

@@ -40,6 +40,7 @@ import { useWebSocket } from '../../hooks/useWebSocket';
 import { useFederationToasts } from '../../hooks/useFederationToasts';
 import { useLiveKit } from '../../hooks/useLiveKit';
 import { useKeybinds } from '../../hooks/useKeybinds';
+import { usePanelBudget } from '../../hooks/usePanelBudget';
 import { useDeepLinkHandler } from '../../platform/deepLink';
 import { initActivityBridge, teardownActivityBridge } from '../../platform/activityBridge';
 import { useSpaceStore } from '../../stores/spaceStore';
@@ -241,7 +242,10 @@ export function AppLayout() {
   const setShowDms = useUIStore((s) => s.setShowDms);
 
   const sidebarOpen = useUIStore((s) => s.sidebarOpen);
-  const leftPanelWidth = useUIStore((s) => s.leftPanelWidth);
+  // The width the left column renders at: the saved preference, shrunk to the
+  // window's shared budget with the right column so the chat keeps its minimum
+  // at every window width (hooks/usePanelBudget, utils/panelBudget).
+  const { effectiveLeftWidth: leftPanelWidth } = usePanelBudget();
   const isMobile = useUIStore((s) => s.isMobile);
   
   const channels = useSpaceStore((s) => s.channels);
@@ -451,10 +455,12 @@ export function AppLayout() {
   // ── Desktop layout ──
   return (
     // The left column (space rail + channel/DM list) is user-resizable via the
-    // handle on its right border; the track reads the stored width here. The
-    // grid-template-columns style is inert below the desktop breakpoint, where
-    // the container is a flex column and the same width is applied inline to
-    // the slide-in wrapper below.
+    // handle on its right border; the track reads the width the column renders
+    // at from the shared panel budget — the saved preference shrunk by the
+    // window so the chat column keeps its minimum. The grid-template-columns
+    // style is inert below the desktop breakpoint, where the container is a
+    // flex column and the same width is applied inline to the slide-in wrapper
+    // below.
     <div className="h-full flex flex-col desktop:grid desktop:grid-rows-[minmax(0,1fr)] bg-surface-base overflow-hidden" style={{ gridTemplateColumns: `${leftPanelWidth}px 1fr` }}>
       {/* Space sidebar - always visible on desktop */}
       <div className={`fixed inset-y-0 left-0 z-40 flex transition-transform duration-200 ${sidebarOpen ? 'translate-x-0' : '-translate-x-full desktop:translate-x-0'} desktop:static desktop:z-auto desktop:w-auto desktop:transform-none`} style={{ width: leftPanelWidth }}>

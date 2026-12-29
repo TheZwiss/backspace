@@ -10,11 +10,13 @@ import { useLeftPanelResize } from '../../hooks/useLeftPanelResize';
  *
  * A 4px hit strip laid over the column's border line, following the ARIA
  * window-separator pattern: it is focusable and exposes aria-valuenow/min/max
- * in the same unit as the stored width (layout pixels). Keyboard users resize
- * with ArrowLeft/ArrowRight (Shift for a bigger step), and a double-click
- * restores the default width. Visual states stay quiet per the design system:
- * invisible at rest, a subtle brand-accent tint on hover/focus, stronger while
- * the drag is active.
+ * in the same unit as the stored width (layout pixels); min and max are the
+ * budget's live bounds, so they shrink with the window (utils/panelBudget).
+ * Keyboard users resize with ArrowLeft/ArrowRight (Shift for a bigger step)
+ * and restore the default width with Home — the keyboard equivalent of the
+ * double-click. Visual states stay quiet per the design system: invisible at
+ * rest, a subtle brand-accent tint on hover/focus, stronger while the drag is
+ * active.
  *
  * z-20 (one notch above the right-column handle's z-10): the channel sidebar's
  * sticky header row sits at z-10 and must not swallow the top of the strip.
@@ -31,6 +33,7 @@ export function LeftPanelResizeHandle({ label }: { label: string }) {
       aria-valuemin={min}
       aria-valuemax={max}
       aria-valuenow={width}
+      aria-keyshortcuts="ArrowRight ArrowLeft Home"
       tabIndex={0}
       title={label}
       className={[

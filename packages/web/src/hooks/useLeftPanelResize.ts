@@ -1,12 +1,26 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useUIStore } from '../stores/uiStore';
 import { layoutPixels } from '../platform/interfaceScale';
+import { usePanelBudget } from './usePanelBudget';
 import {
   LEFT_PANEL_DEFAULT_WIDTH,
   LEFT_PANEL_KEYBOARD_STEP,
-  LEFT_PANEL_MAX_WIDTH,
   LEFT_PANEL_MIN_WIDTH,
 } from '../utils/leftPanelResize';
+
+/** One live drag: its pointer, its start state, and every listener it owns. */
+interface ActiveDrag {
+  pointerId: number;
+  startWidth: number;
+  startX: number;
+  /** The budget maximum captured when the drag started (the window can change mid-drag). */
+  max: number;
+  element: HTMLElement;
+  move: (ev: PointerEvent) => void;
+  finish: (ev: PointerEvent) => void;
+  blur: () => void;
+  lostCapture: () => void;
+}
 
 /**
  * Drag-to-resize for the app-shell left column: the space channel list and the
@@ -17,67 +31,107 @@ import {
  * dragging left narrows it. The width itself lives in uiStore, so the
  * gesture only computes a delta — startWidth + (currentX − startX).
  *
+ * Width budget (hooks/usePanelBudget, utils/panelBudget): the rendered width
+ * and the maximum come from the shared budget of both columns, so the chat
+ * keeps its minimum at every window width. A saved preference wider than the
+ * window renders shrunk and is kept for wider windows; the drag starts from
+ * the rendered width, and drag steps and keyboard steps clamp to the live
+ * maximum, never the static one.
+ *
  * Interface scale: the app zooms `document.documentElement` with CSS zoom, so
- * DOM pointers report visual pixels while the column width is layout pixels.
+ * DOM pointers report visual pixels while the panel width is layout pixels.
  * Both coordinates go through layoutPixels() before subtraction, exactly like
  * the PictureInPicture drag (see platform/interfaceScale).
  *
  * Event plumbing: pointerdown takes pointer capture on the handle where the
  * API exists (real browsers) so the drag keeps flowing over iframes, and also
  * hangs move/up listeners on window. The window path is what jsdom tests drive
- * (jsdom has no setPointerCapture), and it also guarantees a stuck drag can
- * never outlive its pointerup. Both paths carry the same pointerId, and the
- * move handler ignores non-matching pointers, so a stray second finger or pen
- * never corrupts an active drag.
+ * (jsdom has no setPointerCapture). Both paths carry the same pointerId, and
+ * the move handler ignores non-matching pointers, so a stray second finger or
+ * pen never corrupts an active drag.
+ *
+ * Every way a drag can end — pointerup, pointercancel, the window losing
+ * focus, the pointer capture being lost, or the component unmounting (a panel
+ * swap mid-drag) — goes through the single `endDrag` cleanup path, so the
+ * window listeners, the body cursor and selection locks, and the width
+ * writes can never outlive the gesture, and a new drag can always start.
  */
 export function useLeftPanelResize() {
-  const width = useUIStore((s) => s.leftPanelWidth);
+  const { effectiveLeftWidth: width, leftMax: max } = usePanelBudget();
   const setLeftPanelWidth = useUIStore((s) => s.setLeftPanelWidth);
   const [isResizing, setIsResizing] = useState(false);
-  const drag = useRef<{ pointerId: number; startWidth: number; startX: number } | null>(null);
+  const drag = useRef<ActiveDrag | null>(null);
 
-  /** Drop the visual drag state and release the page-wide cursor lock. */
-  const stopDrag = useCallback((pointerId: number) => {
-    if (drag.current?.pointerId !== pointerId) return;
+  /**
+   * The one cleanup path: drop the drag state, remove every listener the drag
+   * added, release the pointer capture, and clear the page-wide cursor and
+   * selection locks. Idempotent and safe to call from any end route.
+   */
+  const endDrag = useCallback(() => {
+    const d = drag.current;
+    if (!d) return;
     drag.current = null;
-    setIsResizing(false);
+    window.removeEventListener('pointermove', d.move);
+    window.removeEventListener('pointerup', d.finish);
+    window.removeEventListener('pointercancel', d.finish);
+    window.removeEventListener('blur', d.blur);
+    d.element.removeEventListener('lostpointercapture', d.lostCapture);
+    if (typeof d.element.releasePointerCapture === 'function') {
+      try { d.element.releasePointerCapture(d.pointerId); } catch { /* the element may have dropped capture itself */ }
+    }
     document.body.style.cursor = '';
     document.body.style.userSelect = '';
+    setIsResizing(false);
   }, []);
 
   const onPointerDown = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
     // Primary button only; a second pointer while one drag runs is ignored.
     if (e.button !== 0 || drag.current) return;
-    drag.current = { pointerId: e.pointerId, startWidth: width, startX: e.clientX };
+    const element = e.currentTarget;
+    // The drag starts from the width the column renders at (the budget's
+    // effective width, the saved one shrunk by the window when it cannot
+    // show it whole), so the column does not jump on the first move.
+    const d: ActiveDrag = {
+      pointerId: e.pointerId,
+      startWidth: width,
+      startX: e.clientX,
+      max,
+      element,
+      move: (ev) => {
+        if (drag.current !== d || d.pointerId !== ev.pointerId) return;
+        // clientX is visual pixels (CSS zoom); convert both ends before the
+        // subtraction so the delta lands in the same unit as the column width.
+        const proposed = d.startWidth + (layoutPixels(ev.clientX) - layoutPixels(d.startX));
+        setLeftPanelWidth(Math.max(LEFT_PANEL_MIN_WIDTH, Math.min(d.max, proposed)));
+      },
+      finish: (ev) => {
+        if (drag.current === d && d.pointerId === ev.pointerId) endDrag();
+      },
+      blur: () => {
+        // The window lost focus mid-drag (alt-tab, devtools): the pointerup
+        // may never arrive, so end the gesture here instead of leaving the
+        // locks and listeners behind.
+        if (drag.current === d) endDrag();
+      },
+      lostCapture: () => {
+        // The browser cancelled the pointer capture mid-drag: same risk as a
+        // missing pointerup.
+        if (drag.current === d) endDrag();
+      },
+    };
+    drag.current = d;
 
-    const el = e.currentTarget;
     // jsdom (tests) has no pointer capture — the window listeners below carry
     // the drag there. Capture here is best-effort, never fatal.
-    if (typeof el.setPointerCapture === 'function') {
-      try { el.setPointerCapture(e.pointerId); } catch { /* capture is best-effort */ }
+    if (typeof element.setPointerCapture === 'function') {
+      try { element.setPointerCapture(e.pointerId); } catch { /* capture is best-effort */ }
     }
 
-    const move = (ev: PointerEvent) => {
-      const d = drag.current;
-      if (!d || d.pointerId !== ev.pointerId) return;
-      // clientX is visual pixels (CSS zoom); convert both ends before the
-      // subtraction so the delta lands in the same unit as the stored width.
-      setLeftPanelWidth(d.startWidth + (layoutPixels(ev.clientX) - layoutPixels(d.startX)));
-    };
-    const finish = (ev: PointerEvent) => {
-      if (drag.current?.pointerId !== ev.pointerId) return;
-      window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', finish);
-      window.removeEventListener('pointercancel', finish);
-      if (typeof el.releasePointerCapture === 'function') {
-        try { el.releasePointerCapture(ev.pointerId); } catch { /* element may have dropped capture itself */ }
-      }
-      stopDrag(ev.pointerId);
-    };
-
-    window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', finish);
-    window.addEventListener('pointercancel', finish);
+    window.addEventListener('pointermove', d.move);
+    window.addEventListener('pointerup', d.finish);
+    window.addEventListener('pointercancel', d.finish);
+    window.addEventListener('blur', d.blur);
+    element.addEventListener('lostpointercapture', d.lostCapture);
 
     // Lock the page cursor and kill text selection while dragging: the pointer
     // sweeps across arbitrary content, and the col-resize affordance must
@@ -85,7 +139,11 @@ export function useLeftPanelResize() {
     document.body.style.cursor = 'col-resize';
     document.body.style.userSelect = 'none';
     setIsResizing(true);
-  }, [width, setLeftPanelWidth, stopDrag]);
+  }, [width, max, setLeftPanelWidth, endDrag]);
+
+  // The component can go away mid-drag (panel swap, route change, unmount):
+  // never leave listeners, body locks, or width writes behind.
+  useEffect(() => endDrag, [endDrag]);
 
   /** Double-click restores the shipped default width. */
   const onDoubleClick = useCallback(() => {
@@ -94,25 +152,31 @@ export function useLeftPanelResize() {
 
   /**
    * Keyboard resize, per the ARIA window-separator pattern: ArrowRight moves
-   * the border right (wider), ArrowLeft moves it left (narrower), and Shift
-   * multiplies the step for large adjustments.
+   * the border right (wider), ArrowLeft moves it left (narrower), Shift
+   * multiplies the step for large adjustments, and Home restores the shipped
+   * default — the keyboard user's equivalent of the double-click reset. Steps
+   * clamp to the budget's live maximum, so keyboard users cannot squeeze the
+   * chat below its minimum either.
    */
   const onKeyDown = useCallback((e: React.KeyboardEvent<HTMLDivElement>) => {
     const step = (e.shiftKey ? 4 : 1) * LEFT_PANEL_KEYBOARD_STEP;
     if (e.key === 'ArrowRight') {
       e.preventDefault();
-      setLeftPanelWidth(width + step);
+      setLeftPanelWidth(Math.min(max, width + step));
     } else if (e.key === 'ArrowLeft') {
       e.preventDefault();
-      setLeftPanelWidth(width - step);
+      setLeftPanelWidth(Math.max(LEFT_PANEL_MIN_WIDTH, width - step));
+    } else if (e.key === 'Home') {
+      e.preventDefault();
+      setLeftPanelWidth(LEFT_PANEL_DEFAULT_WIDTH);
     }
-  }, [width, setLeftPanelWidth]);
+  }, [width, max, setLeftPanelWidth]);
 
   return {
     width,
     isResizing,
     min: LEFT_PANEL_MIN_WIDTH,
-    max: LEFT_PANEL_MAX_WIDTH,
+    max,
     handleProps: {
       onPointerDown,
       onDoubleClick,

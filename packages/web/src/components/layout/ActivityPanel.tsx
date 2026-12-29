@@ -2,6 +2,7 @@ import React, { useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSocialStore, type TaggedFriend } from '../../stores/socialStore';
 import { useUIStore } from '../../stores/uiStore';
+import { usePanelBudget } from '../../hooks/usePanelBudget';
 import { RightPanelResizeHandle } from './RightPanelResizeHandle';
 import { useActivityStore, activitiesFor } from '../../stores/activityStore';
 import { Avatar } from '../ui/Avatar';
@@ -69,7 +70,9 @@ export function ActivityPanel() {
   const friends = useSocialStore((s) => s.friends);
   const loadFriends = useSocialStore((s) => s.loadFriends);
   const memberListOpen = useUIStore((s) => s.memberListOpen);
-  const rightPanelWidth = useUIStore((s) => s.rightPanelWidth);
+  // The width the column renders at: the saved preference, shrunk to the
+  // window's shared budget so the chat keeps its minimum (hooks/usePanelBudget).
+  const { effectiveRightWidth: rightPanelWidth } = usePanelBudget();
   const openUserProfile = useUIStore((s) => s.openUserProfile);
   const userActivities = useActivityStore((s) => s.userActivities);
 

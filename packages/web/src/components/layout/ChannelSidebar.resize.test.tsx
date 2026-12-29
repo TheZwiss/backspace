@@ -1,5 +1,5 @@
 import { MemoryRouter } from 'react-router-dom';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, act } from '@testing-library/react';
 
 // Stub AudioManager to avoid AudioWorkletNode reference error in jsdom.
@@ -22,13 +22,30 @@ import {
   LEFT_PANEL_MAX_WIDTH,
   LEFT_PANEL_MIN_WIDTH,
 } from '../../utils/leftPanelResize';
+import { leftPanelMaxFor, resolveRightPanelWidth } from '../../utils/panelBudget';
+import { layoutPixels } from '../../platform/interfaceScale';
 import { firePointer, dragBorder } from '../../test/pointerDrag';
+import { setViewportWidth, resetViewportWidth } from '../../test/viewport';
 
 // The right border of the left column (space rail + channel/DM list) is a
 // drag handle: dragging it right widens the column, dragging left narrows it,
 // double-click restores the default, and the arrow keys resize it for
-// keyboard users. Width lives in uiStore and is applied by AppLayout's grid
-// track (desktop) and slide-in wrapper (below the desktop breakpoint).
+// keyboard users (Home restores the default). Width lives in uiStore and is
+// applied by AppLayout's grid track (desktop) and slide-in wrapper (below the
+// desktop breakpoint); the rendered width and the live maximum come from the
+// shared panel budget (utils/panelBudget).
+
+/**
+ * The budget maximum the left column gets at the current window width —
+ * resolved against the width the right column actually renders at (which the
+ * budget may have shrunk), the same order hooks/usePanelBudget uses.
+ */
+function expectedMax(): number {
+  const s = useUIStore.getState();
+  const shellWidth = layoutPixels(window.innerWidth);
+  const effRight = resolveRightPanelWidth(shellWidth, s.leftPanelWidth, s.rightPanelWidth);
+  return leftPanelMaxFor(shellWidth, effRight);
+}
 
 const SPACE_ID = 'space-1';
 
@@ -76,8 +93,15 @@ beforeEach(() => {
   seedHome();
 });
 
+afterEach(() => {
+  resetViewportWidth();
+});
+
 describe('ChannelSidebar: drag-to-resize (left column)', () => {
   it('renders the resize handle as a labelled separator carrying the width range', () => {
+    // At the 768px+ desktop widths the budget is generous: the range the
+    // handle exposes is the full configured one.
+    setViewportWidth(2560);
     renderSidebar();
     const handle = screen.getByRole('separator', { name: 'Resize direct messages' });
     expect(handle).toHaveAttribute('aria-orientation', 'vertical');
@@ -140,10 +164,13 @@ describe('ChannelSidebar: drag-to-resize (left column)', () => {
     expect(useUIStore.getState().leftPanelWidth).toBe(LEFT_PANEL_DEFAULT_WIDTH + 40);
   });
 
-  it('clamps the drag at the configured bounds', () => {
+  it('clamps the drag at the budget maximum and the column minimum', () => {
     renderSidebar();
     dragBorder(300, 8000);
-    expect(useUIStore.getState().leftPanelWidth).toBe(LEFT_PANEL_MAX_WIDTH);
+    // The window budget (not the static maximum) caps the column: at the
+    // 1024px default jsdom width the left column gets 464px next to the
+    // right column and the chat minimum.
+    expect(useUIStore.getState().leftPanelWidth).toBe(expectedMax());
     dragBorder(300, -8000);
     expect(useUIStore.getState().leftPanelWidth).toBe(LEFT_PANEL_MIN_WIDTH);
   });
@@ -189,5 +216,67 @@ describe('ChannelSidebar: drag-to-resize (left column)', () => {
     });
     fireEvent.keyDown(handle, { key: 'ArrowLeft' });
     expect(useUIStore.getState().leftPanelWidth).toBe(LEFT_PANEL_MIN_WIDTH);
+  });
+
+  it('restores the default width from the keyboard with Home', () => {
+    useUIStore.setState({ leftPanelWidth: 444 });
+    renderSidebar();
+    const handle = screen.getByRole('separator');
+    fireEvent.keyDown(handle, { key: 'Home' });
+    expect(useUIStore.getState().leftPanelWidth).toBe(LEFT_PANEL_DEFAULT_WIDTH);
+    expect(handle).toHaveAttribute('aria-keyshortcuts', expect.stringContaining('Home'));
+  });
+
+  it('shrinks the rendered width to the window budget without rewriting the saved preference', () => {
+    useUIStore.setState({ leftPanelWidth: LEFT_PANEL_MAX_WIDTH });
+    // The budget resolves right-first: with the left column saved at 492 the
+    // right column shrinks to its minimum (900 - 492 - 320 < 180), and the
+    // left column then gets 900 - 180 - 320 = 400 < the saved 492.
+    setViewportWidth(900);
+    renderSidebar();
+    const handle = screen.getByRole('separator');
+    // The saved preference stays in the store...
+    expect(useUIStore.getState().leftPanelWidth).toBe(LEFT_PANEL_MAX_WIDTH);
+    // ...but the panel renders shrunk, with aria-valuenow and the drag bounds
+    // following the budget.
+    expect(handle).toHaveAttribute('aria-valuenow', String(expectedMax()));
+    expect(handle).toHaveAttribute('aria-valuemax', String(expectedMax()));
+    // Widening the window restores the saved preference whole.
+    setViewportWidth(2560);
+    expect(handle).toHaveAttribute('aria-valuenow', String(LEFT_PANEL_MAX_WIDTH));
+  });
+
+  it('ends the drag, releases the locks and keeps later drags working when the window blurs mid-drag', () => {
+    renderSidebar();
+    const handle = screen.getByRole('separator');
+    firePointer(handle, 'pointerdown', { pointerId: 7, clientX: 300 });
+    firePointer(window, 'pointermove', { pointerId: 7, clientX: 340 });
+    // Alt-tab mid-drag: no pointerup is coming.
+    act(() => {
+      window.dispatchEvent(new Event('blur'));
+    });
+    expect(document.body.style.cursor).toBe('');
+    expect(document.body.style.userSelect).toBe('');
+    expect(useUIStore.getState().leftPanelWidth).toBe(LEFT_PANEL_DEFAULT_WIDTH + 40);
+    // Moves after the blur must not write widths...
+    firePointer(window, 'pointermove', { pointerId: 7, clientX: 900 });
+    expect(useUIStore.getState().leftPanelWidth).toBe(LEFT_PANEL_DEFAULT_WIDTH + 40);
+    // ...and a new drag can start and finish normally.
+    dragBorder(300, 340);
+    expect(useUIStore.getState().leftPanelWidth).toBe(LEFT_PANEL_DEFAULT_WIDTH + 80);
+  });
+
+  it('ends the drag when the component unmounts mid-drag', () => {
+    const view = renderSidebar();
+    const handle = screen.getByRole('separator');
+    firePointer(handle, 'pointerdown', { pointerId: 7, clientX: 300 });
+    firePointer(window, 'pointermove', { pointerId: 7, clientX: 340 });
+    // The view swaps out (route change, view toggled) mid-drag.
+    view.unmount();
+    expect(document.body.style.cursor).toBe('');
+    expect(document.body.style.userSelect).toBe('');
+    // Stray pointer events after the unmount must not write widths.
+    firePointer(window, 'pointermove', { pointerId: 7, clientX: 900 });
+    expect(useUIStore.getState().leftPanelWidth).toBe(LEFT_PANEL_DEFAULT_WIDTH + 40);
   });
 });

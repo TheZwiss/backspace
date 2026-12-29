@@ -4,6 +4,7 @@ import type { User } from '@backspace/shared';
 import { useChatStore } from '../../stores/chatStore';
 import { useSpaceStore } from '../../stores/spaceStore';
 import { useUIStore } from '../../stores/uiStore';
+import { usePanelBudget } from '../../hooks/usePanelBudget';
 import { RightPanelResizeHandle } from './RightPanelResizeHandle';
 import { useSocialStore } from '../../stores/socialStore';
 import { isMine, parseFederatedUsername, userKey } from '../../utils/identity';
@@ -26,7 +27,9 @@ import { pointAnchor } from '../../hooks/useFloatingPosition';
 export function DmRosterPanel() {
   const { t } = useTranslation(['dm', 'common']);
   const memberListOpen = useUIStore((s) => s.memberListOpen);
-  const rightPanelWidth = useUIStore((s) => s.rightPanelWidth);
+  // The width the column renders at: the saved preference, shrunk to the
+  // window's shared budget so the chat keeps its minimum (hooks/usePanelBudget).
+  const { effectiveRightWidth: rightPanelWidth } = usePanelBudget();
   const openUserProfile = useUIStore((s) => s.openUserProfile);
   const addToast = useUIStore((s) => s.addToast);
 

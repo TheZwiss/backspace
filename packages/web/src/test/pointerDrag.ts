@@ -12,7 +12,7 @@ import { act, screen } from '@testing-library/react';
  */
 export function firePointer(
   target: Window | Element,
-  type: 'pointerdown' | 'pointermove' | 'pointerup' | 'pointercancel',
+  type: 'pointerdown' | 'pointermove' | 'pointerup' | 'pointercancel' | 'blur' | 'lostpointercapture',
   init: { pointerId: number; clientX?: number; button?: number },
 ): void {
   const event = new MouseEvent(type, { bubbles: true, clientX: init.clientX, button: init.button ?? 0 });
