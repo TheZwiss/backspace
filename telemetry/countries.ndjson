@@ -663,3 +663,10 @@
 {"snapshot_date":"2026-12-29","dimension":"DE","title":"","count":6,"uniques":6}
 {"snapshot_date":"2026-12-29","dimension":"US","title":"","count":6,"uniques":6}
 {"snapshot_date":"2026-12-29","dimension":"AT","title":"","count":3,"uniques":3}
+{"snapshot_date":"2026-12-30","dimension":"RU","title":"","count":20,"uniques":20}
+{"snapshot_date":"2026-12-30","dimension":"other","title":"","count":15,"uniques":15}
+{"snapshot_date":"2026-12-30","dimension":"BR","title":"","count":8,"uniques":8}
+{"snapshot_date":"2026-12-30","dimension":"DE","title":"","count":6,"uniques":6}
+{"snapshot_date":"2026-12-30","dimension":"FR","title":"","count":6,"uniques":6}
+{"snapshot_date":"2026-12-30","dimension":"US","title":"","count":6,"uniques":6}
+{"snapshot_date":"2026-12-30","dimension":"AT","title":"","count":3,"uniques":3}
