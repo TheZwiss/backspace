@@ -670,3 +670,10 @@
 {"snapshot_date":"2026-12-30","dimension":"FR","title":"","count":6,"uniques":6}
 {"snapshot_date":"2026-12-30","dimension":"US","title":"","count":6,"uniques":6}
 {"snapshot_date":"2026-12-30","dimension":"AT","title":"","count":3,"uniques":3}
+{"snapshot_date":"2026-12-31","dimension":"RU","title":"","count":19,"uniques":19}
+{"snapshot_date":"2026-12-31","dimension":"other","title":"","count":17,"uniques":17}
+{"snapshot_date":"2026-12-31","dimension":"BR","title":"","count":8,"uniques":8}
+{"snapshot_date":"2026-12-31","dimension":"US","title":"","count":7,"uniques":7}
+{"snapshot_date":"2026-12-31","dimension":"DE","title":"","count":6,"uniques":6}
+{"snapshot_date":"2026-12-31","dimension":"FR","title":"","count":6,"uniques":6}
+{"snapshot_date":"2026-12-31","dimension":"AT","title":"","count":3,"uniques":3}

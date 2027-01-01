@@ -333,3 +333,6 @@
 {"snapshot_date":"2026-12-30","dimension":"desktop","title":"","count":101,"uniques":101}
 {"snapshot_date":"2026-12-30","dimension":"web","title":"","count":95,"uniques":95}
 {"snapshot_date":"2026-12-30","dimension":"mobile","title":"","count":26,"uniques":26}
+{"snapshot_date":"2026-12-31","dimension":"web","title":"","count":109,"uniques":109}
+{"snapshot_date":"2026-12-31","dimension":"desktop","title":"","count":101,"uniques":101}
+{"snapshot_date":"2026-12-31","dimension":"mobile","title":"","count":30,"uniques":30}
